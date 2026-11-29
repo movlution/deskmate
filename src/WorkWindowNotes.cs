@@ -87,7 +87,7 @@ namespace Deskmate
             noteStatsTimer.Stop();
             if (current == null) { noteMetaLine = ""; return; }
             string body = editor.Text;
-            noteMetaLine = noteModified.ToString("d MMM", CultureInfo.CurrentCulture) + "  \u00B7  " + Lang.F("{0} kata", CountWords(body));
+            noteMetaLine = noteModified.ToString("d MMM", Fmt.Id) + "  \u00B7  " + Lang.F("{0} kata", CountWords(body));
             int done, total;
             CountChecklist(body, out done, out total);
             if (total > 0) noteMetaLine += "  \u00B7  " + Lang.F("{0}/{1} selesai", done, total);

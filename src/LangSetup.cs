@@ -48,7 +48,7 @@ namespace Deskmate
             AddOnce(en, "Tiap 20 menit, lihat jauh selama 20 detik", "Every 20 minutes, look far away for 20 seconds");
             AddOnce(en, "Pet di dock", "Dock pet");
             AddOnce(en, "Hewan kecil yang berjalan di atas dock, atau di tepi bawah layar tanpa dock", "A small animal that walks on the dock, or along the bottom edge without one");
-            AddOnce(en, "Combo Ketikan", "Typing Combo");
+            AddOnce(en, "Combo ketikan", "Typing Combo");
             AddOnce(en, "Hitungan combo, peringkat, dan efek seru saat mengetik cepat", "Combo count, ranks, and fun effects when you type fast");
             AddOnce(en, "Rapikan Downloads", "Tidy Downloads");
             AddOnce(en, "Berkas lepas dipindah ke folder per jenis; bisa diurungkan 1 jam", "Loose files move into folders by type; undo within 1 hour");

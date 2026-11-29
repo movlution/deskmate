@@ -102,12 +102,8 @@ namespace Deskmate
                     var ci = Fmt.Id;
                     var prev = PrevRect();
                     var next = NextRect();
-                    if (hotCell == -2)
-                        using (var pth = Ink.Round(prev, 7 * s))
-                        using (var b = new SolidBrush(KitInk.Hover)) g.FillPath(b, pth);
-                    if (hotCell == -3)
-                        using (var pth = Ink.Round(next, 7 * s))
-                        using (var b = new SolidBrush(KitInk.Hover)) g.FillPath(b, pth);
+                    if (hotCell == -2) KitInk.FillRound(g, prev, 7 * s, KitInk.Hover);
+                    if (hotCell == -3) KitInk.FillRound(g, next, 7 * s, KitInk.Hover);
                     KitInk.Draw(g, "‹", fTitle, KitInk.Text, prev, ContentAlignment.MiddleCenter);
                     KitInk.Draw(g, "›", fTitle, KitInk.Text, next, ContentAlignment.MiddleCenter);
                     var titleRect = new RectangleF(prev.Right + 4 * s, 8 * s, next.Left - prev.Right - 8 * s, 28 * s);
@@ -132,31 +128,21 @@ namespace Deskmate
                         bool isToday = day == today;
                         bool inMonth = day.Month == shownMonth.Month;
                         if (isSel)
-                        {
-                            using (var b = new SolidBrush(KitInk.Accent)) g.FillEllipse(b, pill);
-                        }
+                            g.FillEllipse(KitInk.BrushOf(KitInk.Accent), pill);
                         else if (hotCell == i)
-                        {
-                            using (var b = new SolidBrush(KitInk.Hover)) g.FillEllipse(b, pill);
-                        }
+                            g.FillEllipse(KitInk.BrushOf(KitInk.Hover), pill);
                         if (isToday && !isSel)
-                        {
-                            using (var pen = new Pen(KitInk.Accent, 1.4f)) g.DrawEllipse(pen, pill);
-                        }
+                            g.DrawEllipse(KitInk.PenOf(KitInk.Accent, 1.4f), pill);
                         Color fg = isSel ? KitInk.OnAccent : isToday ? KitInk.Accent : inMonth ? KitInk.Text : KitInk.Faint;
                         KitInk.Draw(g, day.Day.ToString(CultureInfo.InvariantCulture), fNum, fg, pill, ContentAlignment.MiddleCenter);
                     }
 
                     var tr = TodayRect();
-                    using (var pth = Ink.Round(tr, tr.Height / 2f))
-                    {
-                        using (var b = new SolidBrush(hotCell == -4 ? KitInk.Hover : KitInk.Group)) g.FillPath(b, pth);
-                        using (var pen = new Pen(KitInk.Line, 1f)) g.DrawPath(pen, pth);
-                    }
+                    KitInk.FillRound(g, tr, tr.Height / 2f, hotCell == -4 ? KitInk.Hover : KitInk.Group);
+                    KitInk.StrokeRound(g, tr, tr.Height / 2f, KitInk.Line, 1f);
                     KitInk.Draw(g, Lang.T("Hari ini"), fDay, KitInk.Accent, tr, ContentAlignment.MiddleCenter);
 
-                    using (var pen = new Pen(KitInk.Line, 1f))
-                        g.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+                    g.DrawRectangle(KitInk.PenOf(KitInk.Line, 1f), 0, 0, Width - 1, Height - 1);
                 }
 
                 protected override void Dispose(bool disposing)
@@ -179,6 +165,7 @@ namespace Deskmate
                 readonly float s;
                 readonly Action<int> onPick;
                 readonly Font fHead, fCell;
+                readonly string quarterLabel;
                 bool fineQuarter;
                 int hotIndex = -1; // 0..47 slots, -2 quarter toggle, -3 23:59
 
@@ -195,6 +182,10 @@ namespace Deskmate
                     SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
                     fHead = new Font(Ink.MenuFamily, 12f * s, FontStyle.Bold, GraphicsUnit.Pixel);
                     fCell = new Font(Ink.MenuFamily, 11.5f * s, GraphicsUnit.Pixel);
+                    // Same separator as the cell labels: Fmt.Clock is "H.mm" without am/pm
+                    string sample = Fmt.Clock(DateTime.Today.AddMinutes(15));
+                    string sep = sample.Substring(sample.Length - 3, 1);
+                    quarterLabel = sep + "15 / " + sep + "45";
                     float w = (Pad * 2 + 4 * CellW + 3 * Gap) * s;
                     float gridH = (12 * CellH + 11 * Gap) * s;
                     float footH = minHighlightAfter >= 0 ? 32f * s : 8f * s;
@@ -252,14 +243,11 @@ namespace Deskmate
                     var qr = QuarterRect();
                     KitInk.Draw(g, headerTitle, fHead, KitInk.Text, new RectangleF(Pad * s, 8 * s, qr.Left - Pad * s - 4 * s, 22 * s), ContentAlignment.MiddleLeft);
 
-                    using (var qp = Ink.Round(qr, qr.Height / 2f))
-                    {
-                        Color qbg = fineQuarter ? KitInk.Accent : (hotIndex == -2 ? KitInk.Hover : KitInk.Group);
-                        using (var b = new SolidBrush(qbg)) g.FillPath(b, qp);
-                        if (!fineQuarter) using (var pen = new Pen(KitInk.Line, 1f)) g.DrawPath(pen, qp);
-                    }
-                    KitInk.Draw(g, ":15 / :45", fCell, fineQuarter ? KitInk.OnAccent : KitInk.Sub, qr, ContentAlignment.MiddleCenter);
+                    KitInk.FillRound(g, qr, qr.Height / 2f, fineQuarter ? KitInk.Accent : (hotIndex == -2 ? KitInk.Hover : KitInk.Group));
+                    if (!fineQuarter) KitInk.StrokeRound(g, qr, qr.Height / 2f, KitInk.Line, 1f);
+                    KitInk.Draw(g, quarterLabel, fCell, fineQuarter ? KitInk.OnAccent : KitInk.Sub, qr, ContentAlignment.MiddleCenter);
 
+                    var midnight = DateTime.Today;
                     for (int i = 0; i < 48; i++)
                     {
                         int mins = SlotMinutes(i);
@@ -269,13 +257,10 @@ namespace Deskmate
                         bool dimmed = minHighlightAfter >= 0 && mins <= minHighlightAfter;
                         Color bg = isSel ? KitInk.Accent : isHot ? KitInk.Hover : dimmed ? KitInk.Window : KitInk.Group;
                         Color fg = isSel ? KitInk.OnAccent : dimmed && !isHot ? KitInk.Faint : KitInk.Text;
-                        using (var pth = Ink.Round(r, 6 * s))
-                        {
-                            using (var b = new SolidBrush(bg)) g.FillPath(b, pth);
-                            if (!isSel && !dimmed)
-                                using (var pen = new Pen(KitInk.Line, 1f)) g.DrawPath(pen, pth);
-                        }
-                        string lbl = (mins / 60).ToString("00") + ":" + (mins % 60).ToString("00");
+                        KitInk.FillRound(g, r, 6 * s, bg);
+                        if (!isSel && !dimmed)
+                            KitInk.StrokeRound(g, r, 6 * s, KitInk.Line, 1f);
+                        string lbl = Fmt.Hm(midnight.AddMinutes(mins));
                         KitInk.Draw(g, lbl, fCell, fg, r, ContentAlignment.MiddleCenter);
                     }
 
@@ -283,16 +268,12 @@ namespace Deskmate
                     {
                         var er = EndDayRect();
                         bool selEnd = selectedMinutes == 23 * 60 + 59;
-                        using (var pth = Ink.Round(er, 6 * s))
-                        {
-                            using (var b = new SolidBrush(selEnd ? KitInk.Accent : hotIndex == -3 ? KitInk.Hover : KitInk.Group)) g.FillPath(b, pth);
-                            if (!selEnd) using (var pen = new Pen(KitInk.Line, 1f)) g.DrawPath(pen, pth);
-                        }
-                        KitInk.Draw(g, "23:59", fCell, selEnd ? KitInk.OnAccent : KitInk.Sub, er, ContentAlignment.MiddleCenter);
+                        KitInk.FillRound(g, er, 6 * s, selEnd ? KitInk.Accent : hotIndex == -3 ? KitInk.Hover : KitInk.Group);
+                        if (!selEnd) KitInk.StrokeRound(g, er, 6 * s, KitInk.Line, 1f);
+                        KitInk.Draw(g, Fmt.Hm(midnight.AddMinutes(23 * 60 + 59)), fCell, selEnd ? KitInk.OnAccent : KitInk.Sub, er, ContentAlignment.MiddleCenter);
                     }
 
-                    using (var pen = new Pen(KitInk.Line, 1f))
-                        g.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+                    g.DrawRectangle(KitInk.PenOf(KitInk.Line, 1f), 0, 0, Width - 1, Height - 1);
                 }
 
                 protected override void Dispose(bool disposing)

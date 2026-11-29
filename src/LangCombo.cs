@@ -9,7 +9,7 @@ namespace Deskmate
         static void AddCombo(Dictionary<string, string> en)
         {
             // Typing combo gamification
-            en.Add("Combo Ketikan", "Typing Combo");
+            en.Add("Combo ketikan", "Typing Combo");
             en.Add("Hitungan combo, peringkat, dan efek seru saat mengetik cepat", "Combo counter, rank tiers, and fun effects when typing fast");
             en.Add("Efek suara combo", "Combo sound effects");
             en.Add("Bunyi saat naik peringkat combo", "Play a sound when reaching a higher combo rank");
@@ -29,7 +29,7 @@ namespace Deskmate
             en.Add("Gamifikasi Ketikan", "Typing Gamification");
             en.Add("Gamifikasi", "Gamification");
             en.Add("Ketikan", "Typing");
-            en.Add("Combo ketikan, XP, Sprint 30 detik, dan pet yang menemani di dock", "Typing combos, XP, 30s Sprint, and the pet that keeps you company on the dock");
+            en.Add("Combo ketikan, XP, dan pet", "Typing combos, XP, and pet");
             en.Add("Combo, suara mekanikal/arcade, Fever Mode, penalti, XP, dan Sprint 30 detik", "Combos, mechanical/arcade sounds, Fever Mode, penalties, XP, and 30s Sprint");
             en.Add("Kustomisasi gamifikasi", "Customize gamification");
             en.Add("Suara, Fever Mode, penalti, XP, dan Sprint 30 detik", "Sound, Fever Mode, penalty, XP, and 30s Sprint");
@@ -58,19 +58,17 @@ namespace Deskmate
             en.Add("Target ketikan harian", "Daily keystrokes goal");
             en.Add("Target 100x combo harian", "Daily 100x combo goal");
             en.Add("Statistik & Mini-Game", "Stats & Mini-Game");
-            en.Add("Progres & Rekor", "Progress & Records");
+            en.Add("Progres & rekor", "Progress & Records");
             en.Add("Rekor {0}x · Puncak {1} WPM · Sprint {2} WPM · Hari ini {3} ketikan", "Best {0}x · Peak {1} WPM · Sprint {2} WPM · Today {3} keystrokes");
             en.Add("Lv.{0} · {1} ({2} XP)", "Lv.{0} · {1} ({2} XP)");
             en.Add("Lv.{0} · {1}", "Lv.{0} · {1}");
             en.Add("Lencana", "Badges");
             en.Add("lencana", "badges");
-            en.Add("Typing Sprint 30 Detik", "30-Second Typing Sprint");
+            en.Add("Typing Sprint 30 detik", "30-Second Typing Sprint");
             en.Add("Uji kecepatan WPM selama 30 detik di island", "Test your WPM speed for 30 seconds in the island");
-            en.Add("Mulai Sprint", "Start Sprint");
-            en.Add("Reset statistik ketikan", "Reset typing stats");
+            en.Add("Mulai sprint", "Start Sprint");
+            en.Add("Setel ulang statistik ketikan", "Reset typing stats");
             en.Add("Hapus semua XP, level, rekor combo, WPM, dan lencana", "Clear all XP, level, combo records, WPM, and badges");
-            en.Add("Reset", "Reset");
-            en.Add("Klik sekali lagi dalam 4 detik untuk menghapus statistik", "Click once more within 4 seconds to clear stats");
             en.Add("Statistik ketikan, level XP, dan Sprint 30 detik", "Typing stats, XP level, and 30-second Sprint");
             en.Add("Klik untuk atur & nyalakan", "Click to configure & turn on");
             en.Add("30s Sprint", "30s Sprint");
@@ -89,7 +87,7 @@ namespace Deskmate
             en.Add("Critical Finisher", "Critical Finisher");
             en.Add("Sprint Pro (80+ WPM)", "Sprint Pro (80+ WPM)");
             en.Add("Lencana Terbuka!", "Badge Unlocked!");
-            en.Add("Naik Level! Lv.{0}", "Level Up! Lv.{0}");
+            en.Add("Naik ke level {0}", "Reached level {0}");
             en.Add("Target Harian Tercapai!", "Daily Goal Reached!");
             en.Add("SPRINT 30s", "30s SPRINT");
             en.Add("huruf", "chars");
@@ -101,7 +99,7 @@ namespace Deskmate
             en.Add("Keyboard", "Keyboard");
             en.Add("Hari ini {0}", "Today {0}");
             en.Add("Rekor {0}x · {1} WPM · Sprint {2} WPM · {3} hr ini", "Best {0}x · {1} WPM · Sprint {2} WPM · {3} today");
-            en.Add("3 Prioritas Hari Ini", "Today's Top 3");
+            en.Add("3 prioritas hari ini", "Today's Top 3");
             en.Add("Checklist 3 target utama hari ini di Ringkasan", "Check off your top 3 priorities right in Overview");
             en.Add("Fokus & Progres", "Focus & Progress");
             en.Add("Menit fokus, streak harian, dan grafik 7 hari", "Focus minutes, daily streak, and 7-day chart");
@@ -120,7 +118,7 @@ namespace Deskmate
             en.Add("Fokus & Prioritas", "Focus & Priorities");
             en.Add("Notifikasi biasa ditunda sampai sesi fokus selesai", "Regular notifications are held until focus ends");
             en.Add("{0}/{1} selesai hari ini", "{0}/{1} completed today");
-            en.Add("Statistik Fokus", "Focus Stats");
+            en.Add("Statistik fokus", "Focus Stats");
             en.Add("Hari ini {0} mnt · Minggu ini {1} mnt · Streak {2} hari · {3} tugas", "Today {0} min · Week {1} min · Streak {2} days · {3} tasks");
             en.Add("Deep Worker (Fokus)", "Deep Worker (Focus)");
             en.Add("3/3 Prioritas Tuntas", "3/3 Priorities Done");
@@ -192,7 +190,7 @@ namespace Deskmate
             en.Add("Tidak ada adaptor Wi-Fi", "No Wi-Fi adapter");
             en.Add("Tidak ada adaptor Bluetooth", "No Bluetooth adapter");
             en.Add("Perlu izin lokasi Windows", "Windows location permission needed");
-            en.Add("Pengaturan Lokasi", "Location settings");
+            en.Add("Pengaturan lokasi", "Location settings");
             en.Add("Memindai perangkat…", "Scanning for devices…");
             en.Add("Tidak ada perangkat ditemukan", "No devices found");
             en.Add("Tersanding", "Paired");
@@ -243,10 +241,10 @@ namespace Deskmate
             en.Add("Integrasi dan kalender", "Integrations and calendar");
             en.Add("HP Android", "Android phone");
             en.Add("Versi {0}", "Version {0}");
-            en.Add("Letak, ukuran, perilaku, saat diam, serta tab dan kartu panel", "Placement, size, behavior, idle, and panel tabs and cards");
-            en.Add("Tugas, fokus, catatan, serta Kulia, Notion, Todoist, dan iCal", "Tasks, focus, notes, plus Kulia, Notion, Todoist, and iCal");
-            en.Add("Layanan AI, dikte, teleprompter, dan rapat", "AI services, dictation, teleprompter, and meetings");
-            en.Add("HUD keyboard, baterai, flashdisk, dan HP Android", "Keyboard HUD, battery, USB drives, and Android phone");
+            en.Add("Letak, ukuran, perilaku, dan tab", "Placement, size, behavior, and tabs");
+            en.Add("Tugas, fokus, catatan, dan integrasi", "Tasks, focus, notes, and integrations");
+            en.Add("Layanan AI, dikte, dan rapat", "AI services, dictation, and meetings");
+            en.Add("HUD, baterai, flashdisk, dan HP", "HUD, battery, USB drives, and phone");
             en.Add("Status", "Status");
             en.Add("Pintasan cepat", "Quick jumps");
 
@@ -255,10 +253,10 @@ namespace Deskmate
             en.Add("Lokasi & Cuaca", "Location & Weather");
             en.Add("Letak & Ukuran", "Placement & Size");
             en.Add("Perilaku & Fokus", "Behavior & Focus");
-            en.Add("Saat Diam", "When Idle");
-            en.Add("Kartu Ringkasan", "Overview Cards");
+            en.Add("Kartu ringkasan", "Overview Cards");
             en.Add("Pintasan keyboard", "Keyboard shortcuts");
             en.Add("Daftar", "List");
+            en.Add("Papan", "Board");
             en.Add("Tampilan tugas", "Task view");
             en.Add("Tandai belum selesai", "Mark incomplete");
             en.Add("Hapus bintang", "Unstar");
@@ -276,7 +274,7 @@ namespace Deskmate
             en.Add("Gagal memuat catatan Google Drive", "Failed to load Google Drive notes");
             en.Add("Sinkronkan Google Tasks", "Sync Google Tasks");
             en.Add("Sinkron dua arah tugas dengan Google Tasks", "Two-way sync tasks with Google Tasks");
-            en.Add("Sinkronkan Catatan ke Google Drive", "Sync Notes to Google Drive");
+            en.Add("Sinkronkan catatan ke Google Drive", "Sync Notes to Google Drive");
             en.Add("Simpan & sinkron catatan Markdown di folder Deskmate Catatan", "Save & sync Markdown notes in the Deskmate Catatan Drive folder");
             en.Add("Tersinkron", "Synced");
             en.Add("Semua tugas", "All tasks");
@@ -372,6 +370,25 @@ namespace Deskmate
             en.Add("Judul catatan", "Note title");
             en.Add("Isi catatan", "Note body");
             en.Add("Filter warna catatan", "Note color filter");
+            en.Add("Pencapaian", "Milestones");
+            en.Add("Belum ada yang terbuka. Tandai satu tugas selesai untuk membuka yang pertama.", "Nothing unlocked yet. Mark one task done to unlock the first.");
+            en.Add("Pencapaian terbuka: {0}", "Milestone unlocked: {0}");
+            en.Add("{0} pencapaian terbuka", "{0} milestones unlocked");
+            en.Add("Lihat di Pengaturan", "See Settings");
+            en.Add("Terkunci", "Locked");
+            en.Add("Sudah tercapai", "Already reached");
+            en.Add("Tercapai {0}", "Reached {0}");
+            en.Add("Tugas pertama selesai", "First task done");
+            en.Add("10 tugas selesai", "10 tasks done");
+            en.Add("Sesi fokus pertama", "First focus session");
+            en.Add("Fokus 3 hari beruntun", "3-day focus streak");
+            en.Add("Fokus 7 hari beruntun", "7-day focus streak");
+            en.Add("Agen pertama selesai", "First agent run finished");
+            en.Add("{0} dari {1} tugas", "{0} of {1} tasks");
+            en.Add("{0} dari {1} sesi", "{0} of {1} sessions");
+            en.Add("{0} dari {1} hari", "{0} of {1} days");
+            en.Add("Level {0} dari {1}", "Level {0} of {1}");
+            en.Add("{0} dari {1} kali agen selesai", "{0} of {1} agent runs finished");
         }
     }
 }

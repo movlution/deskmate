@@ -45,4 +45,31 @@ Describe "Tier 4 Scenario: S01 First-Run Onboarding" {
         Assert-Equal 20.0 ([double](Get-DeskmateStaticField "Ink" "RadiusModule")) "Module radius token must be 20px"
         Assert-Equal 12.0 ([double](Get-DeskmateStaticField "Ink" "RadiusControl")) "Control radius token must be 12px"
     }
+
+    It "points the default onboarding tour directly to Coding Agents settings" {
+        $type = Get-DeskmateType "Island"
+        $prefsType = Get-DeskmateType "PrefsWindow"
+        $isle = [Activator]::CreateInstance($type, $true)
+        $prefs = $null
+        try {
+            Set-DeskmateStaticField "Lang" "English" $false
+            $settings = $type.GetField("settings", $flags).GetValue($isle)
+            $settings.Set("settings.v", 3)
+            [void]$type.GetMethod("LoadLayout", $flags).Invoke($isle, $null)
+            $enabled = $type.GetField("tabs", $flags).GetValue($isle)
+            $agent = $type.GetField("PageAgents", $flags).GetValue($null)
+            Assert-False ($enabled -contains $agent) "The fresh profile does not show the optional Agents tab"
+            $step = $type.GetMethod("TourSteps", $flags).Invoke($isle, $null) | Where-Object { $_.Title -eq "Agen coding" }
+            Assert-True ($step.Body.Contains("Pengaturan $([char]0x203A) Agen Coding")) "Setup does not assume the optional Agents tab is enabled"
+            Assert-True ($step.Body.Contains("Cara pasang")) "The copy explains what to do if the agent is missing"
+            $prefs = [Activator]::CreateInstance($prefsType, $flags, $null, @($isle), $null)
+            $type.GetField("prefs", $flags).SetValue($isle, $prefs)
+            $step.OpenSettings.Invoke()
+            Assert-Equal ($prefsType.GetField("section", $flags).GetValue($prefs)) "agents" "The tour action opens the existing Settings route"
+        }
+        finally {
+            if ($prefs) { $prefs.Dispose() }
+            $isle.Dispose()
+        }
+    }
 }

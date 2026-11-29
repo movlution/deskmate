@@ -18,8 +18,9 @@ namespace Deskmate
             readonly KitText box = new KitText();
             readonly KitButton eye = new KitButton();
             readonly KitButton join = new KitButton { Primary = true };
+            readonly KitButton cancel = new KitButton();
             bool revealed;
-            Font fBox, fJoin, fHead, fHint;
+            RectangleF well, head;
 
             public WifiPassBox(Wifi.Net net, Action<Wifi.Net, string> done)
             {
@@ -35,6 +36,8 @@ namespace Deskmate
                 box.UseSystemPasswordChar = true;
                 box.AccessibleName = Lang.T("Kata sandi");
                 join.Text = Lang.T("Sambungkan");
+                cancel.Text = Lang.T("Batal");
+                cancel.Click += delegate { Close(); };
                 join.Enabled = false;
                 UpdateEye();
                 eye.Click += delegate
@@ -57,6 +60,7 @@ namespace Deskmate
                 };
                 Controls.Add(box);
                 Controls.Add(eye);
+                Controls.Add(cancel);
                 Controls.Add(join);
                 Deactivate += delegate { if (!IsDisposed) Close(); };
             }
@@ -82,23 +86,27 @@ namespace Deskmate
             {
                 float s = Ui;
                 BackColor = KitInk.Window;
-                ClientSize = new Size((int)(360 * s), (int)(128 * s));
-                DisposeFonts();
-                fBox = UiFont(14f);
-                fJoin = UiFont(12.5f);
-                fHead = UiFont(13f);
-                fHint = UiFont(11.5f);
-                box.Font = fBox;
+                int width = (int)(360 * s);
+                // Cached fonts carry the Windows text size; every box below is sized from them
+                box.Font = Ink.Text(14f * s);
+                join.Font = cancel.Font = Ink.Text(12.5f * s);
+                head = new RectangleF(16 * s, 12 * s, width - 32 * s, Math.Max(20 * s, Ink.Text(13f * s).Height));
+                float boxH = box.PreferredHeight;
+                well = new RectangleF(16 * s, head.Bottom + 6 * s, width - 32 * s, Math.Max(42 * s, boxH + 18 * s));
                 box.BackColor = KitInk.Group;
                 box.ForeColor = KitInk.Text;
-                box.SetBounds((int)(28 * s), (int)(48 * s), ClientSize.Width - (int)(86 * s), (int)(22 * s));
+                int eyeD = (int)(30 * s);
+                box.SetBounds((int)(28 * s), (int)(well.Y + (well.Height - boxH) / 2), width - (int)(86 * s), (int)boxH);
                 Native.SetCue(box.Handle, Lang.T("Kata sandi"));
                 eye.Font = Ink.Icons(14f * s);
-                eye.SetBounds(ClientSize.Width - (int)(50 * s), (int)(44 * s), (int)(30 * s), (int)(30 * s));
-                join.Font = fJoin;
-                int jw = TextRenderer.MeasureText(join.Text, fJoin).Width + (int)(32 * s);
-                join.Size = new Size(Math.Max((int)(104 * s), jw), (int)(30 * s));
-                join.Location = new Point(ClientSize.Width - join.Width - (int)(16 * s), ClientSize.Height - (int)(42 * s));
+                eye.SetBounds((int)(well.Right - 4 * s) - eyeD, (int)(well.Y + (well.Height - eyeD) / 2), eyeD, eyeD);
+                // Dismiss left, confirm right, both on the field's edges
+                int rowY = (int)(well.Bottom + 12 * s), rowH = join.PreferredControlHeight((int)(36 * s), s);
+                int jw = Math.Max((int)(104 * s), TextRenderer.MeasureText(join.Text, join.Font).Width + (int)(32 * s));
+                int cw = Math.Max((int)(82 * s), TextRenderer.MeasureText(cancel.Text, cancel.Font).Width + (int)(32 * s));
+                join.SetBounds((int)well.Right - jw, rowY, jw, rowH);
+                cancel.SetBounds((int)well.X, rowY, cw, rowH);
+                ClientSize = new Size(width, rowY + rowH + (int)(16 * s));
                 Invalidate();
             }
 
@@ -114,17 +122,10 @@ namespace Deskmate
                 g.Clear(KitInk.Window);
                 KitInk.Smooth(g);
                 float s = Ui;
-                KitInk.Draw(g, Ink.Str(Ink.IcoLock), Ink.Icons(12.5f * s), KitInk.Sub, new RectangleF(16 * s, 12 * s, 18 * s, 20 * s), ContentAlignment.MiddleCenter);
-                if (fHead != null)
-                    KitInk.Draw(g, net.Ssid, fHead, KitInk.Text, new RectangleF(38 * s, 12 * s, ClientSize.Width - 54 * s, 20 * s), ContentAlignment.MiddleLeft);
-                var well = new RectangleF(16 * s, 38 * s, ClientSize.Width - 32 * s, 42 * s);
-                using (var path = Ink.Round(well, 12 * s))
-                {
-                    using (var b = new SolidBrush(KitInk.Group)) g.FillPath(b, path);
-                    using (var pen = new Pen(KitInk.Faint, 1.2f)) g.DrawPath(pen, path);
-                }
-                if (fHint != null)
-                    KitInk.Draw(g, Lang.T("Esc batal"), fHint, KitInk.Sub, new RectangleF(18 * s, ClientSize.Height - 42 * s, 160 * s, 30 * s), ContentAlignment.MiddleLeft);
+                KitInk.Draw(g, Ink.Str(Ink.IcoLock), Ink.Icons(12.5f * s), KitInk.Sub, new RectangleF(head.X, head.Y, 18 * s, head.Height), ContentAlignment.MiddleCenter);
+                KitInk.Draw(g, net.Ssid, Ink.Text(13f * s), KitInk.Text, new RectangleF(head.X + 22 * s, head.Y, head.Width - 22 * s, head.Height), ContentAlignment.MiddleLeft);
+                KitInk.FillRound(g, well, 12 * s, KitInk.Group);
+                KitInk.StrokeRound(g, well, 12 * s, KitInk.Faint, 1.2f);
             }
 
             void Commit()
@@ -133,20 +134,6 @@ namespace Deskmate
                 string pass = box.Text;
                 Close();
                 done(net, pass);
-            }
-
-            void DisposeFonts()
-            {
-                if (fBox != null) { fBox.Dispose(); fBox = null; }
-                if (fJoin != null) { fJoin.Dispose(); fJoin = null; }
-                if (fHead != null) { fHead.Dispose(); fHead = null; }
-                if (fHint != null) { fHint.Dispose(); fHint = null; }
-            }
-
-            protected override void Dispose(bool disposing)
-            {
-                if (disposing) DisposeFonts();
-                base.Dispose(disposing);
             }
         }
     }

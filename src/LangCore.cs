@@ -20,7 +20,7 @@ namespace Deskmate
             en.Add("Belum ada aplikasi", "No apps yet");
             en.Add("Klik kanan pesan di Island untuk mengatur aplikasi pengirim.", "Right-click a message in the Island to manage its app.");
             en.Add("Pengaturan umum", "General settings");
-            en.Add("Notifikasi pesan, aturan aplikasi, mode berbagi layar, VIP, dan Senyap", "Message notifications, app rules, screen sharing, VIP, and Quiet mode");
+            en.Add("Notifikasi, VIP, dan Senyap", "Notifications, VIP, and Quiet");
             en.Add("baru saja", "just now");
             en.Add(" mnt lalu", " min ago");
             en.Add(" jam lalu", " h ago");
@@ -139,9 +139,9 @@ namespace Deskmate
             en.Add("Selesai · ", "Done · ");
             en.Add("Menunggu balasanmu", "Waiting for your reply");
             en.Add("Kirim", "Send");
-            en.Add("Kirim ke agent", "Send to agent");
+            en.Add("Kirim ke agen", "Send to agent");
             en.Add("Chat", "Chat");
-            en.Add("Chat dengan agent", "Chat with agent");
+            en.Add("Chat dengan agen", "Chat with agent");
             en.Add("Terminal tidak bisa dibuka", "Couldn't bring the terminal forward");
             en.Add("Jendela ini punya beberapa sesi. Teks masuk ke tab yang sedang aktif.", "This window has several sessions. The text goes to the active tab.");
             en.Add("Isi pesan", "Message text");
@@ -167,7 +167,7 @@ namespace Deskmate
             en.Add("Baris baru", "New line");
             en.Add("Delete menghapus templat", "Delete removes the template");
             en.Add("Tutup", "Close");
-            en.Add("Agent minta izin. Buka tab Agen atau jawab di terminal.", "An agent asks for permission. Open the Agents tab or answer in the terminal.");
+            en.Add("Agen minta izin. Buka tab Agen atau jawab di terminal.", "An agent asks for permission. Open the Agents tab or answer in the terminal.");
             en.Add("Jaringan terputus", "Network disconnected");
             en.Add("Tanpa internet", "No internet");
             en.Add("Wi-Fi tersambung", "Wi-Fi connected");
@@ -239,6 +239,28 @@ namespace Deskmate
             en.Add("batal", "cancelled");
             en.Add("ujian", "exam");
             en.Add("tenggat", "deadline");
+            en.Add("Tekan", "Press");
+            en.Add("Tahan {0}, bicara, lalu lepas: teksnya ditempel di aplikasi aktif.", "Hold {0}, speak, then release: the text is pasted into the active app.");
+            en.Add("{0} merekam rapat tanpa bot.", "{0} records meetings without a bot.");
+            en.Add("Rekam rapat tanpa bot lewat ikon Deskmate di tray.", "Record meetings without a bot from the Deskmate tray icon.");
+            en.Add("Tahan Shift+{0} lalu ucapkan perintah.", "Hold Shift+{0} and say a command.");
+            en.Add("Tekan {0} lalu ketik perintah.", "Press {0} and type a command.");
+            en.Add("Ketik perintah di Suruh Deskmate dari dock atau tray.", "Type a command in Ask Deskmate from the dock or tray.");
+            en.Add("Misalnya \"timer 25 menit\" atau \"catat beli galon\", tanpa internet.", "For example \"timer 25 minutes\" or \"note buy water\", no internet needed.");
+            en.Add("Ikon Deskmate di tray membuka timer, teleprompter, catatan kilat, cermin kamera, dan Pengaturan.", "The Deskmate tray icon opens the timer, teleprompter, quick note, camera mirror, and Settings.");
+            en.Add("{0} memakai island dengan keyboard.", "{0} drives the island with the keyboard.");
+            en.Add("Dock sedang mati. Nyalakan di Pengaturan › Dock & Taskbar.", "The Dock is off. Turn it on in Settings › Dock & Taskbar.");
+            en.Add("Dock menggantikan taskbar Windows: klik ikon untuk membuka, klik kanan untuk menyematkan. Atur di Pengaturan › Dock & Taskbar.", "The Dock replaces the Windows taskbar: click an icon to open, right-click to pin. Adjust it in Settings › Dock & Taskbar.");
+            en.Add("Dock di tepi bawah menampung aplikasi, jendela terbuka, dan widget. Atur di Pengaturan › Dock & Taskbar.", "The Dock at the bottom holds apps, open windows, and widgets. Adjust it in Settings › Dock & Taskbar.");
+            en.Add("Island di tepi atas membesar saat ada yang terjadi: lagu, pesan, izin agen, unduhan, atau flashdisk.", "The island at the top grows when something happens: music, messages, agent permissions, downloads, or a USB drive.");
+            en.Add("Tekan {0} untuk membuka Tugas dan catatan: daftar tugas dan catatan dalam satu jendela.", "Press {0} to open Tasks and notes: task lists and notes in one window.");
+            en.Add("Buka Tugas dan catatan dari dock atau ikon tray: daftar tugas dan catatan dalam satu jendela.", "Open Tasks and notes from the dock or tray icon: task lists and notes in one window.");
+            en.Add("Arahkan kursor ke island di atas. Panelnya terbuka sendiri.", "Point at the island above. The panel opens by itself.");
+            en.Add("Scroll di atas panel atau klik ikon di atasnya untuk pindah tab: {0}.", "Scroll over the panel or click the icons at its top to switch tabs: {0}.");
+            en.Add("Atur agen", "Set up agents");
+            en.Add("Sambungkan Claude Code, Codex, Antigravity, atau Copilot CLI di Pengaturan › Agen Coding. Belum terpasang? Pilih Cara pasang.", "Connect Claude Code, Codex, Antigravity, or Copilot CLI in Settings › Coding Agents. Not installed yet? Choose How to install.");
+            en.Add("Tugas dari Kulia, Notion, Todoist, atau iCal masuk ke tab Kerja; pesan dikelompokkan per pengirim. Sambungkan di Pengaturan › Tugas & Kalender.", "Tasks from Kulia, Notion, Todoist, or iCal land in the Work tab; messages are grouped by sender. Connect them in Settings › Tasks & Calendar.");
+            en.Add("Seret berkas ke island, lalu lepas di Taruh di rak untuk menyimpan, atau di Ubah format untuk mengonversi.", "Drag a file onto the island, then drop it on Put on shelf to keep it, or on Convert to convert it.");
         }
     }
 }

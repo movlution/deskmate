@@ -170,8 +170,8 @@ namespace Deskmate
                 Invalidate();
             };
 
-            stepResetBtn.Text = Lang.T("Reset #1");
-            stepResetBtn.AccessibleDescription = Lang.T("Reset nomor langkah ke 1");
+            stepResetBtn.Text = Lang.T("Setel ulang #1");
+            stepResetBtn.AccessibleDescription = Lang.T("Setel ulang nomor langkah ke 1");
             stepResetBtn.Click += delegate
             {
                 stepFloorIndex = edits.Count;
@@ -194,9 +194,9 @@ namespace Deskmate
             {
                 Lang.T("Tanpa"),
                 Lang.T("Kartu"),
-                Lang.T("Gradien Biru"),
-                Lang.T("Gradien Senja"),
-                Lang.T("Gradien Mint"),
+                Lang.T("Gradien biru"),
+                Lang.T("Gradien senja"),
+                Lang.T("Gradien mint"),
                 Lang.T("Gelap")
             };
             framePopup.Selected = 0;
@@ -207,12 +207,12 @@ namespace Deskmate
             turn.AccessibleDescription = Lang.T("Putar 90 derajat searah jarum jam");
             turn.Click += delegate { AddEdit(new Edit { Kind = EditKind.Turn }); };
 
-            mirrorX.Text = Lang.T("Balik ⇆");
-            mirrorX.AccessibleName = Lang.T("Balik kiri-kanan");
+            mirrorX.Text = Lang.T("Balik horizontal");
+            mirrorX.AccessibleName = Lang.T("Balik horizontal");
             mirrorX.Click += delegate { AddEdit(new Edit { Kind = EditKind.MirrorX }); };
 
-            mirrorY.Text = Lang.T("Balik ⇅");
-            mirrorY.AccessibleName = Lang.T("Balik atas-bawah");
+            mirrorY.Text = Lang.T("Balik vertikal");
+            mirrorY.AccessibleName = Lang.T("Balik vertikal");
             mirrorY.Click += delegate { AddEdit(new Edit { Kind = EditKind.MirrorY }); };
 
             hint.UseMnemonic = false;
@@ -240,7 +240,7 @@ namespace Deskmate
             redoBtn.Text = Lang.T("Ulangi");
             redoBtn.Click += delegate { Redo(); };
 
-            resetBtn.Text = Lang.T("Reset");
+            resetBtn.Text = Lang.T("Setel ulang");
             resetBtn.AccessibleDescription = Lang.T("Kembalikan gambar ke awal");
             resetBtn.Click += delegate { ResetAll(); };
 
@@ -270,7 +270,7 @@ namespace Deskmate
             tips.SetToolTip(mirrorX, Lang.T("Balik kiri-kanan"));
             tips.SetToolTip(mirrorY, Lang.T("Balik atas-bawah"));
             tips.SetToolTip(framePopup, Lang.T("Bingkai"));
-            tips.SetToolTip(stepResetBtn, Lang.T("Reset nomor langkah ke 1"));
+            tips.SetToolTip(stepResetBtn, Lang.T("Setel ulang nomor langkah ke 1"));
             tips.SetToolTip(applyCropBtn, Lang.T("Terapkan") + " (Enter)");
             tips.SetToolTip(cancelCropBtn, Lang.T("Batal potong") + " (Esc)");
             tips.SetToolTip(zoomOutBtn, Lang.T("Perkecil") + " (Ctrl+-)");
@@ -646,6 +646,16 @@ namespace Deskmate
             checkerBrush = new TextureBrush(checkerBmp, WrapMode.Tile);
         }
 
+        // Selection and marquee outlines: flat-capped dashes, recoloured per stroke
+        readonly Pen dashPen = new Pen(Color.White, 1f) { DashStyle = DashStyle.Dash };
+
+        Pen Dash(Color c, float width)
+        {
+            dashPen.Color = c;
+            dashPen.Width = width;
+            return dashPen;
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
@@ -656,7 +666,7 @@ namespace Deskmate
             var vpRect = new RectangleF(viewport.X, viewport.Y, viewport.Width, viewport.Height);
             using (var vpPath = Ink.Round(vpRect, 10f * Ui))
             {
-                using (var bg = new SolidBrush(KitInk.Side)) g.FillPath(bg, vpPath);
+                g.FillPath(KitInk.BrushOf(KitInk.Side), vpPath);
 
                 var st = g.Save();
                 g.SetClip(vpPath, CombineMode.Intersect);
@@ -690,7 +700,7 @@ namespace Deskmate
 
                 g.Restore(st);
 
-                using (var border = new Pen(KitInk.Line, 1f)) g.DrawPath(border, vpPath);
+                g.DrawPath(KitInk.PenOf(KitInk.Line, 1f), vpPath);
             }
         }
 
@@ -747,8 +757,8 @@ namespace Deskmate
                 Color fillCol = redactMode.Selected == (int)RedactMode.Block
                     ? Color.FromArgb(140, inkColor.Value)
                     : Color.FromArgb(44, KitInk.Text);
-                using (var fill = new SolidBrush(fillCol)) g.FillRectangle(fill, r);
-                using (var pen = new Pen(KitInk.Text, 1.5f * Ui) { DashStyle = DashStyle.Dash }) g.DrawRectangle(pen, r.X, r.Y, r.Width, r.Height);
+                g.FillRectangle(KitInk.BrushOf(fillCol), r);
+                g.DrawRectangle(Dash(KitInk.Text, 1.5f * Ui), r.X, r.Y, r.Width, r.Height);
             }
         }
 
@@ -756,28 +766,24 @@ namespace Deskmate
         {
             var r = ToScreen(crop);
             using (var dim = new Region(canvas))
-            using (var shade = new SolidBrush(Color.FromArgb(150, 0, 0, 0)))
             {
                 dim.Exclude(r);
-                g.FillRegion(shade, dim);
+                g.FillRegion(KitInk.BrushOf(Color.FromArgb(150, 0, 0, 0)), dim);
             }
 
             // Rule-of-thirds gridlines
             if (r.Width > 24 && r.Height > 24)
             {
-                using (var grid = new Pen(Color.FromArgb(110, 255, 255, 255), 1f))
-                {
-                    float x1 = r.X + r.Width / 3f, x2 = r.X + r.Width * 2f / 3f;
-                    float y1 = r.Y + r.Height / 3f, y2 = r.Y + r.Height * 2f / 3f;
-                    g.DrawLine(grid, x1, r.Y, x1, r.Bottom);
-                    g.DrawLine(grid, x2, r.Y, x2, r.Bottom);
-                    g.DrawLine(grid, r.X, y1, r.Right, y1);
-                    g.DrawLine(grid, r.X, y2, r.Right, y2);
-                }
+                var grid = KitInk.PenOf(Color.FromArgb(110, 255, 255, 255), 1f);
+                float x1 = r.X + r.Width / 3f, x2 = r.X + r.Width * 2f / 3f;
+                float y1 = r.Y + r.Height / 3f, y2 = r.Y + r.Height * 2f / 3f;
+                g.DrawLine(grid, x1, r.Y, x1, r.Bottom);
+                g.DrawLine(grid, x2, r.Y, x2, r.Bottom);
+                g.DrawLine(grid, r.X, y1, r.Right, y1);
+                g.DrawLine(grid, r.X, y2, r.Right, y2);
             }
 
-            using (var pen = new Pen(Color.White, 1.5f * Ui))
-                g.DrawRectangle(pen, r.X, r.Y, r.Width, r.Height);
+            g.DrawRectangle(KitInk.PenOf(Color.White, 1.5f * Ui), r.X, r.Y, r.Width, r.Height);
 
             // 8 draggable handles
             var handles = GetRectHandles(r);
@@ -785,18 +791,14 @@ namespace Deskmate
 
             // Live W x H pill
             string size = crop.Width + " × " + crop.Height;
-            using (var f = UiFont(11f))
-            {
-                var sz = TextRenderer.MeasureText(g, size, f, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
-                float pw = sz.Width + 14f * Ui, ph = sz.Height + 6f * Ui;
-                float px = Math.Max(viewport.X + 4, Math.Min(viewport.Right - pw - 4, r.X + 6f * Ui));
-                float py = r.Y - ph - 6f * Ui >= viewport.Y + 4 ? r.Y - ph - 6f * Ui : r.Y + 6f * Ui;
-                var pill = new RectangleF(px, py, pw, ph);
-                using (var p = Ink.Round(pill, ph / 2f))
-                using (var bg = new SolidBrush(Color.FromArgb(205, 16, 16, 20)))
-                    g.FillPath(bg, p);
-                TextRenderer.DrawText(g, size, f, Rectangle.Round(pill), Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
-            }
+            var f = Ink.Text(11f * Ui);
+            var sz = TextRenderer.MeasureText(g, size, f, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
+            float pw = sz.Width + 14f * Ui, ph = sz.Height + 6f * Ui;
+            float px = Math.Max(viewport.X + 4, Math.Min(viewport.Right - pw - 4, r.X + 6f * Ui));
+            float py = r.Y - ph - 6f * Ui >= viewport.Y + 4 ? r.Y - ph - 6f * Ui : r.Y + 6f * Ui;
+            var pill = new RectangleF(px, py, pw, ph);
+            KitInk.FillRound(g, pill, ph / 2f, Color.FromArgb(205, 16, 16, 20));
+            TextRenderer.DrawText(g, size, f, Rectangle.Round(pill), Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
         }
 
         void PaintSelectionOverlay(Graphics g, Edit e)
@@ -804,12 +806,8 @@ namespace Deskmate
             if (e.Kind == EditKind.Line || e.Kind == EditKind.Arrow)
             {
                 PointF sa = ToScreen(e.A), sb = ToScreen(e.B);
-                using (var halo = new Pen(Color.FromArgb(140, 0, 0, 0), 3f * Ui) { DashStyle = DashStyle.Dash })
-                using (var pen = new Pen(Color.White, 1.5f * Ui) { DashStyle = DashStyle.Dash })
-                {
-                    g.DrawLine(halo, sa, sb);
-                    g.DrawLine(pen, sa, sb);
-                }
+                g.DrawLine(Dash(Color.FromArgb(140, 0, 0, 0), 3f * Ui), sa, sb);
+                g.DrawLine(Dash(Color.White, 1.5f * Ui), sa, sb);
                 DrawHandles(g, new[] { sa, sb });
                 return;
             }
@@ -817,12 +815,8 @@ namespace Deskmate
             RectangleF imgBounds = GetEditBounds(e);
             if (imgBounds.Width < 1 && imgBounds.Height < 1) return;
             var r = ToScreen(imgBounds);
-            using (var halo = new Pen(Color.FromArgb(130, 0, 0, 0), 2.5f * Ui) { DashStyle = DashStyle.Dash })
-            using (var pen = new Pen(Color.White, 1.4f * Ui) { DashStyle = DashStyle.Dash })
-            {
-                g.DrawRectangle(halo, r.X, r.Y, r.Width, r.Height);
-                g.DrawRectangle(pen, r.X, r.Y, r.Width, r.Height);
-            }
+            g.DrawRectangle(Dash(Color.FromArgb(130, 0, 0, 0), 2.5f * Ui), r.X, r.Y, r.Width, r.Height);
+            g.DrawRectangle(Dash(Color.White, 1.4f * Ui), r.X, r.Y, r.Width, r.Height);
             var all = GetRectHandles(r);
             if (e.Kind == EditKind.Rect || e.Kind == EditKind.Ellipse || e.Kind == EditKind.Redact)
                 DrawHandles(g, all);
@@ -833,15 +827,13 @@ namespace Deskmate
         void DrawHandles(Graphics g, PointF[] pts)
         {
             float hs = 8f * Ui;
-            using (var fill = new SolidBrush(Color.White))
-            using (var edge = new Pen(Color.FromArgb(220, 24, 24, 30), 1.4f * Ui))
+            var fill = KitInk.BrushOf(Color.White);
+            var edge = KitInk.PenOf(Color.FromArgb(220, 24, 24, 30), 1.4f * Ui);
+            for (int i = 0; i < pts.Length; i++)
             {
-                for (int i = 0; i < pts.Length; i++)
-                {
-                    var hr = new RectangleF(pts[i].X - hs / 2f, pts[i].Y - hs / 2f, hs, hs);
-                    g.FillEllipse(fill, hr);
-                    g.DrawEllipse(edge, hr);
-                }
+                var hr = new RectangleF(pts[i].X - hs / 2f, pts[i].Y - hs / 2f, hs, hs);
+                g.FillEllipse(fill, hr);
+                g.DrawEllipse(edge, hr);
             }
         }
 

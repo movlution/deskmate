@@ -353,12 +353,18 @@ namespace Deskmate
         public void Snap(float v) { Value = Target = v; Velocity = 0; }
     }
 
+    enum JuiceLevel { Calm = 0, Balanced = 1, Lively = 2 }
+
     // Reduced motion: Windows setting or Deskmate's
     static class Anim
     {
         public static bool Reduced;
         // motion.feel: tenang, bawaan, lincah
         public static float Pace = 1, Bounce = 1;
+        // motion.juice: tenang, seimbang, meriah
+        public static JuiceLevel Juice { get; private set; }
+        // Amplitude for one-shot effects; 0 means skip the effect
+        public static float JuiceScale { get { return Reduced || Juice == JuiceLevel.Calm ? 0f : Juice == JuiceLevel.Lively ? 1.6f : 1f; } }
 
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         static extern bool SystemParametersInfo(uint action, uint param, out bool value, uint winIni);
@@ -367,6 +373,8 @@ namespace Deskmate
         public static void Read(Settings settings)
         {
             string feel = settings.Get("motion.feel", "bawaan");
+            string juice = settings.Get("motion.juice", "seimbang");
+            Juice = juice == "tenang" ? JuiceLevel.Calm : juice == "meriah" ? JuiceLevel.Lively : JuiceLevel.Balanced;
             Pace = feel == "tenang" ? 1.15f : feel == "lincah" ? 0.88f : 1;
             Bounce = feel == "tenang" ? 0 : feel == "lincah" ? 0.85f : 1;
             string v = settings.Get("motion.reduce", "auto");

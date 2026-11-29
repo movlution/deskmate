@@ -192,31 +192,14 @@ namespace Deskmate
         // Rebuild on scale, language, theme change
         public virtual void Relayout() { }
 
-        public Font UiFont(float px) { return new Font(Ink.MenuFamily, px * Ui, GraphicsUnit.Pixel); }
+        // Reading text follows the Windows text size on top of the window DPI
+        public Font UiFont(float px) { return new Font(Ink.MenuFamily, px * Ui * Ink.TextScale, GraphicsUnit.Pixel); }
 
-        [DllImport("user32.dll")] static extern uint GetDpiForSystem();
-
-        // Scale pixel-laid dialogs to system DPI
-        public static void ScaleToDpi(Form f)
+        protected Size MaxClientArea()
         {
-            float s = 1f;
-            try { s = GetDpiForSystem() / 96f; } catch (EntryPointNotFoundException) { }
-            if (s < 1.01f) return;
-            f.AutoScaleMode = AutoScaleMode.None;
-            f.ClientSize = new Size((int)(f.ClientSize.Width * s), (int)(f.ClientSize.Height * s));
-            ScaleTree(f, s);
-            if (f.MinimumSize.Width > 0) f.MinimumSize = new Size((int)(f.MinimumSize.Width * s), (int)(f.MinimumSize.Height * s));
-        }
-
-        static void ScaleTree(Control parent, float s)
-        {
-            parent.Font = new Font(parent.Font.FontFamily, parent.Font.Size * s, parent.Font.Style, parent.Font.Unit);
-            foreach (Control c in parent.Controls)
-            {
-                if (!(c.Parent is Form) || c.Dock == DockStyle.None)
-                    c.Bounds = new Rectangle((int)(c.Left * s), (int)(c.Top * s), (int)(c.Width * s), (int)(c.Height * s));
-                ScaleTree(c, s);
-            }
+            var work = Screen.FromHandle(Handle).WorkingArea;
+            return new Size(Math.Max(1, work.Width - (Width - ClientSize.Width)),
+                Math.Max(1, work.Height - (Height - ClientSize.Height)));
         }
     }
 
@@ -224,17 +207,30 @@ namespace Deskmate
     sealed class KitAsk : KitWindow
     {
         readonly Label text = new Label { AutoSize = false };
-        readonly KitButton yes = new KitButton { Primary = true };
+        readonly Panel messageScroll = new Panel { AutoScroll = true };
+        readonly KitButton yes = new KitButton();
         readonly KitButton no = new KitButton { Text = "Batal" };
         readonly KitButton ok = new KitButton { Text = "Tutup", Visible = false };
-        bool two;
-        Font uiFont;
+        bool two, danger;
+        int fullMessageHeight;
 
-        // Esc and the close box mean no; only an explicit confirm proceeds
-        public static bool Confirm(Form owner, string message, string confirm = "Hapus", string dismiss = "Batal", string title = null)
+        // Esc and the close box mean no; only an explicit confirm proceeds.
+        // Destructive confirms paint Danger and open on the dismiss so Enter never deletes;
+        // pass danger:false for a safe go-ahead (Primary, focused).
+        public static bool Confirm(Form owner, string message, string confirm = "Hapus", string dismiss = "Batal", string title = null, bool danger = true)
         {
             using (var d = new KitAsk(message, true, confirm, dismiss, title))
+            {
+                d.SetDanger(danger);
                 return d.ShowDialog(owner ?? Form.ActiveForm) == DialogResult.Yes;
+            }
+        }
+
+        void SetDanger(bool on)
+        {
+            danger = on;
+            yes.Primary = !on;
+            yes.Danger = on;
         }
 
         public static void Notice(Form owner, string message, string title = null, string close = "Tutup")
@@ -251,6 +247,8 @@ namespace Deskmate
         KitAsk(string message, bool question, string confirm, string dismiss, string title, string close = "Tutup")
         {
             two = question;
+            // Questions default to destructive; Confirm(danger: false) switches to Primary
+            SetDanger(question);
             Text = string.IsNullOrEmpty(title) ? Lang.T(question ? "Konfirmasi" : "Pemberitahuan") : title;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = MinimizeBox = false;
@@ -264,7 +262,8 @@ namespace Deskmate
             yes.Click += delegate { DialogResult = DialogResult.Yes; Close(); };
             no.Click += delegate { DialogResult = DialogResult.No; Close(); };
             ok.Click += delegate { DialogResult = DialogResult.OK; Close(); };
-            Controls.AddRange(new Control[] { text, yes, no, ok });
+            messageScroll.Controls.Add(text);
+            Controls.AddRange(new Control[] { messageScroll, no, yes, ok });
             // Visibility is a post-parenting property; set it once the buttons are in the tree
             yes.Visible = two;
             no.Visible = two;
@@ -276,27 +275,63 @@ namespace Deskmate
         public override void Relayout()
         {
             if (!IsHandleCreated) return;
-            if (uiFont == null) { uiFont = UiFont(14f); text.Font = UiFont(14f); yes.Font = no.Font = ok.Font = UiFont(13f); }
-            Font = uiFont; BackColor = KitInk.Window; ForeColor = KitInk.Text;
             float s = Ui;
-            int w = (int)(420 * s);
-            int textW = w - (int)(40 * s);
-            var size = TextRenderer.MeasureText(text.Text, text.Font, new Size(textW, 0), TextFormatFlags.WordBreak);
-            int textH = Math.Max((int)(24 * s), size.Height);
-            int rowY = textH + (int)(58 * s);
-            text.SetBounds((int)(20 * s), (int)(22 * s), textW, textH);
-            no.Visible = two;
-            int right = w - (int)(20 * s) - (int)(96 * s);
-            if (two)
+            text.Font = Font = Ink.Text(14f * s);
+            yes.Font = no.Font = ok.Font = Ink.Text(13f * s);
+            messageScroll.BackColor = BackColor = KitInk.Window;
+            text.ForeColor = ForeColor = KitInk.Text;
+            Native.ThemeScroll(messageScroll);
+            var max = MaxClientArea();
+            int pad = (int)(20 * s), top = (int)(22 * s), gap = (int)(12 * s);
+            int w = Math.Min((int)(420 * s), max.Width);
+            int textW = Math.Max(1, w - pad * 2);
+            int firstW = ActionWidth(no, textW, s), lastW = ActionWidth(two ? yes : ok, textW, s);
+            int btnH = yes.PreferredControlHeight((int)(36 * s), s);
+            bool stacked = two && firstW + gap + lastW > textW;
+            int actionH = stacked ? btnH * 2 + gap : btnH;
+            int messageGap = (int)(36 * s);
+            int room = Math.Max(1, max.Height - top - actionH - pad - messageGap);
+            fullMessageHeight = MessageHeight(textW, s);
+            int scrollY = -messageScroll.AutoScrollPosition.Y;
+            messageScroll.AutoScrollPosition = Point.Empty;
+            messageScroll.SetBounds(pad, top, textW, Math.Min(room, fullMessageHeight));
+            if (fullMessageHeight > room)
             {
-                no.SetBounds(right, rowY, (int)(96 * s), (int)(36 * s));
-                yes.SetBounds(right - (int)(108 * s), rowY, (int)(96 * s), (int)(36 * s));
+                textW = Math.Max(1, textW - SystemInformation.VerticalScrollBarWidth);
+                fullMessageHeight = MessageHeight(textW, s);
             }
-            ok.SetBounds(right, rowY, (int)(96 * s), (int)(36 * s));
-            ClientSize = new Size(w, rowY + (int)(36 * s) + (int)(20 * s));
-            ActiveControl = two ? (Control)yes : ok;
+            text.SetBounds(0, 0, textW, fullMessageHeight);
+            messageScroll.AutoScrollPosition = new Point(0, scrollY);
+            int rowY = messageScroll.Bottom + messageGap;
+            int right = w - pad;
+            // Dismiss left, confirm right; on a narrow screen keep dismiss first.
+            yes.SetBounds(right - lastW, rowY + (stacked ? btnH + gap : 0), lastW, btnH);
+            no.SetBounds(right - firstW - (stacked ? 0 : lastW + gap), rowY, firstW, btnH);
+            ok.SetBounds(right - lastW, rowY, lastW, btnH);
+            ClientSize = new Size(w, rowY + actionH + pad);
+            if (ActiveControl == null) ActiveControl = !two ? ok : danger ? (Control)no : yes;
         }
 
-        protected override void Dispose(bool disposing) { base.Dispose(disposing); if (disposing && uiFont != null) uiFont.Dispose(); }
+        static int ActionWidth(KitButton action, int room, float s)
+        {
+            return Math.Min(room, Math.Max((int)(96 * s), TextRenderer.MeasureText(action.Text, action.Font).Width + (int)(12 * s)));
+        }
+
+        int MessageHeight(int width, float s)
+        {
+            return Math.Max((int)(24 * s), TextRenderer.MeasureText(text.Text, text.Font, new Size(width, 0),
+                TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height);
+        }
+
+        protected override bool ProcessDialogKey(Keys key)
+        {
+            if (fullMessageHeight > messageScroll.Height && (key == Keys.PageUp || key == Keys.PageDown))
+            {
+                int at = -messageScroll.AutoScrollPosition.Y;
+                messageScroll.AutoScrollPosition = new Point(0, Math.Max(0, at + (key == Keys.PageDown ? 1 : -1) * messageScroll.Height));
+                return true;
+            }
+            return base.ProcessDialogKey(key);
+        }
     }
 }

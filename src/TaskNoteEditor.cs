@@ -19,6 +19,7 @@ namespace Deskmate
             VerticalAlignment = Wpf.VerticalAlignment.Top, FontSize = 14
         };
         string initialMarkdown;
+        float noteScale = 1f;
         internal Action OpenBlockMenu, SaveTask, CancelTask;
         // The host's ribbon owns the insert buttons; these report back to it
         internal Action<bool> TableFocusChanged;
@@ -60,6 +61,16 @@ namespace Deskmate
             editor.PreviewMouseLeftButtonDown += ToggleChecklist;
             Wpf.DataObject.AddPastingHandler(editor, Paste);
             BuildTableTools();
+        }
+
+        internal void SetTextScale(float scale)
+        {
+            if (noteScale == scale) return;
+            noteScale = scale;
+            // Zoom the WPF reading viewport without changing document formatting or undo state.
+            var transform = new Media.ScaleTransform(scale, scale);
+            transform.Freeze();
+            editor.LayoutTransform = placeholder.LayoutTransform = transform;
         }
 
         internal void SetTheme(Color background, Color text, Color muted, Color header)

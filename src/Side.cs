@@ -128,7 +128,7 @@ namespace Deskmate
                 bool minutes = left.TotalSeconds >= 60;
                 int n = Math.Max(0, minutes ? (int)Math.Floor(left.TotalMinutes) : (int)Math.Ceiling(left.TotalSeconds));
                 p.TextCenter(n.ToString(), Ink.Display(15.5f), timerPaused ? p.T.Sub : p.T.Text, cx, 50);
-                p.TextCenter(minutes ? Lang.T("mnt") : Lang.T("dtk"), Ink.Small(10f), p.T.Sub, cx, 65);
+                p.TextCenter(minutes ? Lang.T("mnt") : Lang.T("dtk"), Ink.Small(11f), p.T.Sub, cx, 65);
             });
         }
 
@@ -161,7 +161,7 @@ namespace Deskmate
         void SideGlyph(float w, char glyph, string text)
         {
             p.Icon(glyph, 14f, p.T.Text, w / 2, 22);
-            if (text.Length > 0) p.TextCenter(text, Ink.SmallSemi(10.5f), p.T.Sub, w / 2, 46);
+            if (text.Length > 0) p.TextCenter(text, Ink.SmallSemi(11f), p.T.Sub, w / 2, 46);
         }
 
         // Tap mutes, like the wide call view
@@ -172,7 +172,7 @@ namespace Deskmate
             LiveRect(new RectangleF(2, 36, w - 4, 20), TickFps, t =>
             {
                 if (micSinceUtc == DateTime.MinValue) return;
-                p.TextCenter(((int)(DateTime.UtcNow - micSinceUtc).TotalMinutes) + Lang.T("m"), Ink.SmallSemi(10.5f), p.T.Sub, cx, 46);
+                p.TextCenter(((int)(DateTime.UtcNow - micSinceUtc).TotalMinutes) + Lang.T("m"), Ink.SmallSemi(11f), p.T.Sub, cx, 46);
             });
             AddHit(new RectangleF(0, 0, w, h), "meetMute", actMic);
         }
@@ -181,7 +181,7 @@ namespace Deskmate
         {
             float cx = w / 2;
             p.Circle(cx, 22, 5f, p.T.Negative);
-            LiveRect(new RectangleF(2, 36, w - 4, 20), TickFps, t => p.TextCenter(((int)(t - rapatStartUtc).TotalMinutes) + Lang.T("m"), Ink.SmallSemi(10.5f), p.T.Sub, cx, 46));
+            LiveRect(new RectangleF(2, 36, w - 4, 20), TickFps, t => p.TextCenter(((int)(t - rapatStartUtc).TotalMinutes) + Lang.T("m"), Ink.SmallSemi(11f), p.T.Sub, cx, 46));
         }
     }
 }

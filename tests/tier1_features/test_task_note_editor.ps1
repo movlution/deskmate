@@ -173,7 +173,8 @@ Describe "Task note editor" {
             Assert-Equal ($item.Due.AddDays(3)) $dialog.Due
             $date.Pick(10)
             Assert-Equal ($item.Due.AddDays(6)) $dialog.Due
-            Assert-Equal $dialog.Due.ToString("ddd, dd MMM") $date.Items[$date.Selected]
+            $culture = Get-DeskmateStaticProperty "Fmt" "Id"
+            Assert-Equal ($item.Due.AddDays(6).ToString("ddd, d MMM", $culture)) $date.Items[$date.Selected]
         }
         finally { $dialog.Dispose() }
     }

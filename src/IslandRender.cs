@@ -16,6 +16,14 @@ namespace Deskmate
     {
         // Rendering
 
+        // Room for the corner mascot in both the painted and target canvas.
+        float FrameExtra { get { return corner != null && current == View.Panel ? 20 : 0; } }
+
+        int FrameWidth(float half, float extra)
+        {
+            return Math.Min(canvasW - (canvasW & 1), 2 * (int)Math.Ceiling((Math.Min(half, canvasHalf) + Pad + extra) * scale));
+        }
+
         void Render(DateTime now)
         {
             float jelly = Anim.Reduced || PanelTransition ? 0 : 1;
@@ -27,9 +35,8 @@ namespace Deskmate
             // On a side the arrival dip pushes outward instead
             if (side) W += Math.Max(0, topGap.Value - Gap);
             float half = W / 2 + (pb > 0.001f ? BubbleGap + BubbleR * 2 : 0);
-            // Room for corner mascot
-            float extra = corner != null && current == View.Panel ? 20 : 0;
-            int pxW = Math.Min(canvasW - (canvasW & 1), 2 * (int)Math.Ceiling((Math.Min(half, canvasHalf) + Pad + extra) * scale));
+            float extra = FrameExtra;
+            int pxW = FrameWidth(half, extra);
             // Docked: no gap; the arrival dip stretches the island instead
             float gap = side ? Gap : Docked ? 0 : Math.Max(0, topGap.Value);
             if (Docked && !side) H += Math.Max(0, topGap.Value - Gap);
@@ -129,6 +136,7 @@ namespace Deskmate
             if (!bubbleRect.IsEmpty) DrawBubbleContent(now, rowCy, bx, br, Ease.Clamp01((pb - 0.5f) / 0.5f));
             DrawCorner(now);
             DrawFlyers(now, pxW);
+            DrawDropFx(now);
             t0 = Prof.T();
             FinishLive(now);
             Prof.Add("live", t0);
@@ -141,7 +149,10 @@ namespace Deskmate
             var src = new Native.POINT(0, 0);
             var blend = new Native.BLENDFUNCTION { SourceConstantAlpha = (byte)(255 * Ease.Clamp01(opacity.Value)), AlphaFormat = 1 };
             if (Native.UpdateLayeredWindow(Handle, IntPtr.Zero, ref dst, ref size, memDC, ref src, 0, ref blend, Native.ULW_ALPHA))
+            {
                 CountMotionPresent();
+                PublishHits();
+            }
             SyncIslandBackdrop(frameLeft, frameTop, pxW, pxH, R, gpuBridge);
             lastPresentTick = Environment.TickCount;
             presented.Set();
@@ -546,9 +557,22 @@ namespace Deskmate
             if (alpha <= 0.01f) return;
             var st = g.Save();
             float w = shell.Width, h = shell.Height;
-            if (v == View.Panel) w = sw.Target;
-            float x = shell.X + (shell.Width - w) / 2;
-            g.TranslateTransform(x, shell.Y);
+            float x;
+            if (v == View.Panel)
+            {
+                // Anchor to the final width on screen, not the centre of the growing shell.
+                // Keep the actual shell Y: side placements can rise to clear the monitor bottom.
+                w = sw.Target;
+                int width = FrameWidth(w / 2, FrameExtra);
+                float dx = CanvasLeft(width, w) - frameLeft + width / 2 - w * scale / 2;
+                x = dx / scale;
+                g.TranslateTransform(dx, shell.Y * scale, MatrixOrder.Append);
+            }
+            else
+            {
+                x = shell.X;
+                g.TranslateTransform(x, shell.Y);
+            }
             // Settles from 1.04 about the centre
             if (Math.Abs(zoom - 1) > 0.0005f)
             {

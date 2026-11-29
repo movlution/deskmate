@@ -15,7 +15,8 @@ namespace Deskmate
         // Suruh Deskmate window: header, chat, text box
         class ChatWindow : KitWindow
         {
-            const float HeadDip = 62;
+            // Header: 62 px at 100 %, taller when the title and status lines grow with Windows text size
+            float head = 62, faceRowH = 62;
             readonly Island island;
             readonly ChatList list;
             readonly ChatWell well = new ChatWell();
@@ -23,7 +24,11 @@ namespace Deskmate
             readonly KitButton send = new KitButton { Primary = true };
             readonly KitButton fresh = new KitButton();
             readonly Timer pulse = new Timer { Interval = 40 };
-            int lines = 1;
+            RectangleF titleBox, statusBox;
+            int maxInputLines = 1, shownInputLines = 1;
+            bool undoRoom;
+            bool UndoNeedsRoom { get { return Ink.TextScale > 1f && island.chatCleared != null; } }
+            string status = "";
             // Busy animation clock
             public float Phase;
 
@@ -94,8 +99,9 @@ namespace Deskmate
             {
                 base.OnActivated(e);
                 if (!IsHandleCreated) return;
+                RefreshStatus();
                 list.Relayout();
-                Invalidate(new Rectangle(0, 0, ClientSize.Width, (int)(HeadDip * Ui)));
+                Invalidate(new Rectangle(0, 0, ClientSize.Width, (int)head));
                 island.SyncSuruhDock();
             }
 
@@ -147,7 +153,8 @@ namespace Deskmate
                 fresh.Font = Ink.Text(12.5f * s);
                 fresh.Text = Lang.T("Obrolan baru");
                 list.AccessibleName = Lang.T("Obrolan");
-                lines = Math.Max(1, Math.Min(6, input.LineCount()));
+                status = island.ChatStatus();
+                Native.ThemeScroll(input);
                 Place();
                 list.Relayout();
                 Ready();
@@ -158,28 +165,52 @@ namespace Deskmate
             {
                 float s = Ui;
                 int w = ClientSize.Width, h = ClientSize.Height;
-                int lineH = input.Font.Height, inputH = lines * lineH + 2;
-                int wellH = inputH + (int)(28 * s);
+                int lineH = input.Font.Height, pad = (int)(12 * s), d = (int)(32 * s);
+                int low = Math.Max(2, (lineH + 2 + (int)(28 * s) - d) / 2);
+                int wellW = Math.Max(1, w - 2 * pad), ix = (int)(18 * s);
+                int inputW = Math.Max(10, wellW - low - (int)(2 * s) - d - (int)(8 * s) - ix);
+                var title = Ink.Semi(14.5f * s);
+                var note = Ink.Text(12f * s);
+                float titleH = KitInk.LineH(title, 20 * s, s), noteH = KitInk.LineH(note, 18 * s, s);
+                int fh = fresh.PreferredControlHeight((int)(30 * s), s);
                 int fw = TextRenderer.MeasureText(fresh.Text, fresh.Font).Width + (int)(26 * s);
-                fresh.SetBounds(w - (int)(16 * s) - fw, (int)(16 * s), fw, (int)(30 * s));
-                well.SetBounds((int)(12 * s), h - (int)(12 * s) - wellH, w - (int)(24 * s), wellH);
-                int head = (int)(HeadDip * s);
-                list.SetBounds(0, head, w, Math.Max(10, well.Top - (int)(6 * s) - head));
-                // Send: centred on one line, low as text grows
-                int d = (int)(32 * s), low = Math.Max(2, (lineH + 2 + (int)(28 * s) - d) / 2);
-                send.SetBounds(well.Width - low - (int)(2 * s) - d, wellH - low - d, d, d);
-                int ix = (int)(18 * s);
-                input.SetBounds(ix, (int)(14 * s), Math.Max(10, send.Left - (int)(8 * s) - ix), inputH);
+                int freshX = w - (int)(16 * s) - fw;
+                float tx = 58 * s, tw = freshX - 10 * s - tx;
+                bool stack = tw < TextRenderer.MeasureText("Deskmate", title).Width;
+                if (stack) tw = w - 16 * s - tx;
+                if (Ink.TextScale > 1f) noteH = Math.Max(noteH, KitInk.WrapH(status, note, (int)tw));
+                faceRowH = (int)Math.Max(62 * s, Math.Max(stack ? 0 : fh + 32 * s, 24 * s + titleH + noteH));
+                head = faceRowH + (stack ? fh + 12 * s : 0);
+                fresh.SetBounds(freshX, (int)(stack ? faceRowH : (faceRowH - fh) / 2), fw, fh);
+                float ty = (faceRowH - titleH - noteH) / 2;
+                titleBox = new RectangleF(tx, ty, Math.Max(1, tw), titleH);
+                statusBox = new RectangleF(tx, ty + titleH - s, Math.Max(1, tw), noteH);
+
+                // Keep conversation space at a short window height; the native edit scrolls after the last visible line.
+                undoRoom = UndoNeedsRoom;
+                int room = h - (int)head - pad - (int)(134 * s) - (undoRoom ? lineH : 0);
+                maxInputLines = Math.Max(1, Math.Min(6, (room - (int)(28 * s) - 2) / lineH));
+                input.Width = inputW;
+                int lines = input.LineCount();
+                var bars = lines > maxInputLines ? ScrollBars.Vertical : ScrollBars.None;
+                if (input.ScrollBars != bars) input.ScrollBars = bars;
+                shownInputLines = Math.Min(maxInputLines, input.LineCount());
+                int inputH = shownInputLines * lineH + 2;
+                int wellH = inputH + (int)(28 * s);
+                well.SetBounds(pad, h - pad - wellH, wellW, wellH);
+                int top = (int)head;
+                list.SetBounds(0, top, w, Math.Max(1, well.Top - (int)(6 * s) - top));
+                send.SetBounds(wellW - low - (int)(2 * s) - d, wellH - low - d, d, d);
+                input.SetBounds(ix, (int)(14 * s), inputW, inputH);
                 Invalidate();
             }
 
-            // The box grows to six lines
             void Fit()
             {
-                int n = Math.Max(1, Math.Min(6, input.LineCount()));
-                if (n == lines) return;
-                lines = n;
-                Place();
+                if (!IsHandleCreated) return;
+                int n = input.LineCount();
+                if (Math.Min(n, maxInputLines) != shownInputLines || (n > maxInputLines) != (input.ScrollBars == ScrollBars.Vertical))
+                    Place();
             }
 
             void Ready()
@@ -190,12 +221,21 @@ namespace Deskmate
                 else pulse.Stop();
             }
 
+            void RefreshStatus()
+            {
+                string next = island.ChatStatus();
+                bool reflow = Ink.TextScale > 1f && (next != status || undoRoom != UndoNeedsRoom);
+                status = next;
+                if (reflow) Place();
+            }
+
             // From the island: new message or busy changed
             public void Changed(ChatMsg added)
             {
+                RefreshStatus();
                 list.Reflow(added);
                 Ready();
-                Invalidate(new Rectangle(0, 0, ClientSize.Width, (int)(HeadDip * Ui)));
+                Invalidate(new Rectangle(0, 0, ClientSize.Width, (int)head));
                 if (added != null && !added.Mine && Form.ActiveForm == this) Say(ChatSummary(added));
             }
 
@@ -249,20 +289,21 @@ namespace Deskmate
                 FocusInput();
             }
 
-            RectangleF FaceRect() { float s = Ui; return new RectangleF(16 * s, 15 * s, 32 * s, 32 * s); }
+            RectangleF FaceRect() { float s = Ui; return new RectangleF(16 * s, (faceRowH - 32 * s) / 2, 32 * s, 32 * s); }
 
             protected override void OnPaintBackground(PaintEventArgs e)
             {
                 var g = e.Graphics;
                 g.Clear(KitInk.Window);
                 KitInk.Smooth(g);
-                float s = Ui, head = HeadDip * s;
+                float s = Ui;
                 var face = FaceRect();
                 DrawFace(g, face, island.suruhBusy && !Anim.Reduced ? (float)Math.Sin(Phase * 0.45f) : 0);
-                float tx = face.Right + 10 * s, tw = Math.Max(10, fresh.Left - 10 * s - tx);
-                KitInk.Draw(g, "Deskmate", Ink.Semi(14.5f * s), KitInk.Text, new RectangleF(tx, 12 * s, tw, 20 * s), ContentAlignment.MiddleLeft);
-                KitInk.Draw(g, island.ChatStatus(), Ink.Text(12f * s), KitInk.Sub, new RectangleF(tx, 31 * s, tw, 18 * s), ContentAlignment.MiddleLeft);
-                using (var pen = new Pen(KitInk.Line, 1f)) g.DrawLine(pen, 0, head - 1, ClientSize.Width, head - 1);
+                KitInk.Draw(g, "Deskmate", Ink.Semi(14.5f * s), KitInk.Text, titleBox, ContentAlignment.MiddleLeft);
+                var note = Ink.Text(12f * s);
+                if (Ink.TextScale > 1f) KitInk.DrawWrap(g, status, note, KitInk.Sub, statusBox, ContentAlignment.MiddleLeft);
+                else KitInk.Draw(g, status, note, KitInk.Sub, statusBox, ContentAlignment.MiddleLeft);
+                g.DrawLine(KitInk.PenOf(KitInk.Line, 1f), 0, head - 1, ClientSize.Width, head - 1);
             }
 
             protected override void Dispose(bool disposing) { if (disposing) pulse.Dispose(); base.Dispose(disposing); }

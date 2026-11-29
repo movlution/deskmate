@@ -409,22 +409,16 @@ Describe "Adversarial Suite M3: Island HUD & Interactive State Stress Testing" {
         Assert-Equal $paperTone.FillPressed.A 30 "Light mode FillPressed alpha must be 30 (14 * 2.2f)"
     }
 
-    It "S4.02: AST verification of all tab button rendering sites in src/Tabs.cs" {
+    It "S4.02: Verifies tab action fill ordering and guards against inverted fills in src/Tabs.cs" {
         $tabsSrc = Get-Content (Join-Path $PSScriptRoot "..\..\src\Tabs.cs") -Raw
 
-        # 1. Tab buttons loop (line 519)
-        Assert-True ($tabsSrc -match "Hover\(`"tab`"\s*\+\s*to\)\s*&&\s*to\s*!=\s*page\)\s*p\.FillRound\(rects\[i\],\s*TabH\s*/\s*2,\s*Pressed\(`"tab`"\s*\+\s*to\)\s*\?\s*p\.T\.FillPressed\s*:\s*p\.T\.FillHover\);") "Line 519 must use Pressed ? FillPressed : FillHover"
-
-        # 2. DrawDots hover fill (line 602)
-        Assert-True ($tabsSrc -match "Pressed\(hid\)\s*\?\s*p\.T\.FillPressed\s*:\s*p\.T\.FillHover") "Line 602 must use Pressed ? FillPressed : FillHover"
-
-        # 3. DrawPrefsButton (line 821)
+        # DrawPrefsButton
         Assert-True ($tabsSrc -match "Hover\(`"prefsOpen`"\)\)\s*p\.FillRound\(r,\s*TabH\s*/\s*2,\s*Pressed\(`"prefsOpen`"\)\s*\?\s*p\.T\.FillPressed\s*:\s*p\.T\.FillHover\);") "Line 821 must use Pressed ? FillPressed : FillHover"
 
-        # 4. TabButton (line 832)
+        # TabButton
         Assert-True ($tabsSrc -match "Hover\(id\)\)\s*p\.FillRound\(r,\s*TabH\s*/\s*2,\s*Pressed\(id\)\s*\?\s*p\.T\.FillPressed\s*:\s*p\.T\.FillHover\);") "Line 832 must use Pressed ? FillPressed : FillHover"
 
-        # 5. DrawTabAction musicView (line 847)
+        # DrawTabAction musicView
         Assert-True ($tabsSrc -match "Hover\(`"musicView`"\)\)\s*p\.FillRound\(r,\s*TabH\s*/\s*2,\s*Pressed\(`"musicView`"\)\s*\?\s*p\.T\.FillPressed\s*:\s*p\.T\.FillHover\);") "Line 847 must use Pressed ? FillPressed : FillHover"
 
         # Assert ZERO instances of inverted ternary logic in Tabs.cs
@@ -476,13 +470,5 @@ Describe "Adversarial Suite M3: Island HUD & Interactive State Stress Testing" {
 
             $bmpIdle.Dispose(); $bmpHover.Dispose(); $bmpPressed.Dispose()
         }
-    }
-
-    It "S4.04: Verifies active tab accent pill invariant (active page renders Accent, not hover/pressed)" {
-        $tabsSrc = Get-Content (Join-Path $PSScriptRoot "..\..\src\Tabs.cs") -Raw
-
-        # Active tab check
-        Assert-True ($tabsSrc -match "if\s*\(Hover\(`"tab`"\s*\+\s*to\)\s*&&\s*to\s*!=\s*page\)") "Hover and pressed fills must only apply when to != page"
-        Assert-True ($tabsSrc -match "p\.FillRound\(pill,\s*TabH\s*/\s*2,\s*p\.T\.Accent\);") "Active page tab must render Accent pill"
     }
 }

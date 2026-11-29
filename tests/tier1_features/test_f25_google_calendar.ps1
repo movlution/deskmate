@@ -563,7 +563,24 @@ END:VCALENDAR
                     $dur60 = $dlgType.GetField("dur60", $flags).GetValue($dlg)
                     $dur120 = $dlgType.GetField("dur120", $flags).GetValue($dlg)
 
-                    # Default future day is 09:00 -> 10:00 (60m)
+                    $fmt = Get-DeskmateType "Fmt"
+                    $hm = $fmt.GetMethod("Hm", $flags)
+                    $h24 = $fmt.GetField("H24", $flags)
+                    $was24 = $h24.GetValue($null)
+                    try {
+                        foreach ($mode in @($true, $false)) {
+                            $h24.SetValue($null, $mode)
+                            $dlgType.GetMethod("UpdateTimeState", $flags).Invoke($dlg, @()) | Out-Null
+                            $expectedStart = $hm.Invoke($null, @([DateTime]::Today.AddHours(9))) + "  ▾"
+                            $expectedEnd = $hm.Invoke($null, @([DateTime]::Today.AddHours(10))) + "  ▾"
+                            Assert-Equal $startBtn.Text $expectedStart "Start caption should use Fmt.Hm in clock mode $mode"
+                            Assert-Equal $endBtn.Text $expectedEnd "End caption should use Fmt.Hm in clock mode $mode"
+                        }
+                    } finally {
+                        $h24.SetValue($null, $was24)
+                    }
+
+                    # Default future day starts with a 60-minute interval.
                     $setStart.Invoke($dlg, @(14 * 60)) | Out-Null
                     Assert-Equal ($dlgType.GetField("startMinutes", $flags).GetValue($dlg)) 840 "SetStartMinutes(840) should set startMinutes=840"
                     Assert-Equal ($dlgType.GetField("endMinutes", $flags).GetValue($dlg)) 900 "SetStartMinutes should preserve 60m duration"

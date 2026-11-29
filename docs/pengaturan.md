@@ -2,9 +2,13 @@
 
 [← Kembali ke README](../README.md)
 
-Klik ikon gear di pojok kanan atas panel, atau klik kanan ikon Deskmate lalu **Pengaturan**. Jendelanya punya kolom cari dan bagian di samping; setiap perubahan langsung berlaku tanpa perlu menyimpan.
+Klik ikon gear di pojok kanan atas panel, atau klik kanan ikon Deskmate lalu **Pengaturan**. Jendelanya punya kolom cari di bilah atas; setiap perubahan langsung berlaku tanpa perlu menyimpan.
 
-Susunannya mengikuti System Settings di macOS. Di atas daftar samping ada kartu **Deskmate** (versi, pembaruan, tur, dan pembuat). Di bawahnya ada 13 halaman dengan ikon berwarna, dikelompokkan dengan jarak tanpa judul. Pengaturan terbuka di **Umum**. Setiap halaman diawali kartu judul berisi ikon dan ringkasannya; tombol panah atas dan bawah memindah pilihan di daftar samping.
+Cari nama pengaturan (misalnya **OTP** atau **Kode OTP**). Judul yang cocok persis tampil lebih dulu. Tautan kategori membuka halamannya dan tidak dihitung sebagai hasil pengaturan.
+
+Pengaturan terbuka di beranda berisi kartu kategori. Kartu **Deskmate** di depan (versi, pembaruan, tur, dan pembuat), lalu 13 halaman dengan ikon berwarna. Setiap halaman diawali kartu judul berisi ikon, ringkasan, dan statusnya; jejak di atas membawa kembali ke beranda, tombol sebelumnya dan berikutnya ada di bawah. Di halaman Dock, baris yang bergantung pada Dock redup selama Dock mati.
+
+Tombol yang menghapus atau menyetel ulang data (setel ulang pengaturan, reset statistik fokus dan ketikan, hapus daftar) selalu bertanya dulu. Tombol konfirmasinya merah dan pilihan awalnya **Batal**, jadi Enter atau Esc tidak menghapus apa pun.
 
 | Kelompok | Halaman | Isi |
 |---|---|---|
@@ -34,7 +38,7 @@ Halaman yang digabung menampilkan bagian keduanya di bawah judul bagian (huruf t
 - **Perilaku**: mode (Normal, Mini, Otomatis), notifikasi saat Mini, buka panel dengan arahkan kursor atau klik beserta jedanya, dan aplikasi yang membuat island menyingkir atau menahan notifikasi saat jendelanya di depan.
 - **Saat diam**: mata, mata mengikuti kursor, wajah saat diam (mata atau jam), serta isi kiri dan kanan (kosong, jam, tanggal, baterai, cuaca).
 - **Ringkasan**: urutan kartu (Otomatis: yang sedang berjalan naik; atau Sesuai daftar) dan kartu yang tampil beserta urutannya: kuota AI, musik, agen, timer, kuliah, pesan, rak, cuaca, baterai, clipboard, dan sholat. Klik kanan kartu di Ringkasan untuk menyembunyikannya.
-- **Tab panel**: gaya tab (otomatis, ikon, titik), pindah tab dengan klik atau cukup diarahkan kursor (gulir roda mouse selalu bisa), tab yang terbuka pertama, serta tab yang tampil beserta urutannya (seret pegangan di kiri ikon, atau fokuskan lalu tekan panah atas dan bawah).
+- **Tab panel**: pindah tab dengan klik atau cukup diarahkan kursor (gulir roda mouse selalu bisa), tab yang terbuka pertama, serta tab yang tampil beserta urutannya (seret pegangan di kiri ikon, atau fokuskan lalu tekan panah atas dan bawah). Deretan tab selalu tampil sebagai ikon; halaman yang tidak ada di deretan (misalnya dibuka dari pintasan) muncul sementara sebagai chip bernama di ujung kanan.
 
 ### Dock
 
@@ -46,10 +50,12 @@ Satu halaman untuk fitur yang dibuat seru: bagian **Ketikan** (combo, suara, Fev
 
 - **Pet di dock**: hewan piksel kecil yang berjalan di atas dock, atau di tepi bawah layar tanpa dock; mati sampai dinyalakan. Pilih hewan (kucing, anjing, atau pet buatan sendiri), warna bulu, ukuran (kecil, sedang, besar), dan kecepatan jalan. **Folder pet** membuka `%APPDATA%\Deskmate\pets\`; satu folder per pet berisi `sheet.png` dan `pet.json` dari **Export Sprite Sheet** di Aseprite (JSON Array atau Hash). Tag `walk` wajib, `idle`, `sit`, dan `sleep` boleh tidak ada; tanpa tag sama sekali, semua frame dipakai untuk berjalan. Pet yang gagal dimuat diganti kucing dan alasannya tampil di bawah **Hewan**. **Reaksi** (nyala secara bawaan) membuat pet kaget saat notifikasi masuk (kecuali saat Senyap), senang saat tugas, agen, atau fokus selesai, bergoyang selama musik diputar, dan tidur setelah 3 menit tanpa input. Saat kembali atau mengeklik pet yang tidur karena idle, pet bangun dan menggeliat tanpa melompat. Selama sesi fokus aktif, pet berhenti berjalan dan menahan reaksi otomatis, terlepas dari opsi tahan notifikasi dan sakelar Reaksi. Mengelus pet (gerakkan kursor bolak-balik di atasnya) memunculkan hati, dengan atau tanpa **Reaksi**. Kucing dan anjing bawaan punya pose sendiri untuk senang, kaget, menggeliat, diangkat, dan mencakar; bulu hitam memakai mata kuning agar matanya tetap terlihat. Pet buatan sendiri boleh punya tag `happy`, `surprised`, dan `stretch`; tanpa tag itu, pose berdiri dan duduk yang dipakai. **Kejar kursor otomatis** (mati secara bawaan) memicu kejaran hingga 1,5 detik saat kursor disapukan cepat menyamping di sepanjang dock (di atas ikon atau tepat di atas tepinya, bukan di jendela aplikasi), dengan jeda minimal 20 detik sebelum kejaran otomatis berikutnya; kejaran batal jika kursor menjauh, dan tidak tersedia saat fokus, layar penuh, atau **Kurangi gerak**. Untuk mengangkat pet, tahan klik kiri pada badannya lalu geser. Pet tetap di sekitar jalurnya dan jatuh dengan satu pantulan kecil ketika dilepas. Klik singkat tetap untuk melompat, sekaligus membuka bilah aksi (Elus, Lompat, Kejar, Tidur, Chat saat terhubung, Atur); klik kanan juga membukanya, dan klik pet sekali lagi menutupnya. Kejar dan lompatan tidak tersedia saat fokus atau **Kurangi gerak**. Angkat tidak tersedia saat fokus, layar penuh, atau **Kurangi gerak**. Pet kustom bisa menambahkan tag `held`; jika tidak ada, pose duduk dipakai. Jika **Reaksi** menyala, pet melompat kecil ke arah ikon aplikasi yang baru mulai berjalan atau mencakar udara sekali saat angka badge bertambah. Hanya ikon di dekat pet pada dock yang terlihat yang bisa memicu reaksi. Mode Senyap mematikan cakaran notifikasi; Fokus, layar penuh, dan **Kurangi gerak** mematikan kedua reaksi ikon. Tag `scratch` opsional untuk pose cakaran kustom.
 - **Teman pet (Online)**: **Nama tampilan** (yang dilihat teman; bawaannya "Teman"), **Terima custom pet dari teman**, **Jadi host (Internet)** untuk membuka ruang lewat Cloudflare Quick Tunnel dan **Salin kode** undangannya, serta **Gabung ke teman** untuk menempel kode `deskmate://…#PIN`. Satu ruang memuat sampai 4 pet. Jika `cloudflared.exe` belum ada, **Pasang & Host** mengunduhnya ke `%APPDATA%\Deskmate\tools\` dan menolaknya bila tidak bertanda tangan sah dari Cloudflare, Inc.
+- **Pencapaian**: delapan pencapaian di bagian **Ketikan**, dihitung dari angka yang memang tersimpan: tugas pertama dan ke-10 selesai, sesi fokus pertama, fokus 3 dan 7 hari beruntun, level 5 dan 10, serta agen pertama selesai. Tiap baris menampilkan kemajuan ("3 dari 7 hari") dan **Terkunci** atau tanggal tercapainya. Yang sudah benar sebelum fitur ini ada dicatat diam-diam sebagai **Sudah tercapai**, tanpa notifikasi. Saat ada yang terbuka, island menampilkan satu kartu "Pencapaian terbuka" (atau jumlahnya bila beberapa sekaligus). Tidak ada hadiah kosmetik.
 
 ### Tugas dan catatan
 
 * Buka dengan **Ctrl+Alt+J**, menu tray **Tugas dan catatan**, **Pengaturan › Tugas & Kalender › Tugas dan catatan › Buka**, atau tombol **Tugas dan catatan** di dock. **Ctrl+Alt+T** tetap untuk Rekam rapat.
+* Di **Island › Kerja › Tugas**, jika belum ada sumber eksternal, pilih **Buka tugas lokal** untuk langsung memakai daftar tugas. **Buka integrasi** opsional dan hanya diperlukan untuk menyambungkan sumber eksternal.
 * **Dock › Tombol tugas dan catatan** (`dockbar.work`, aktif secara bawaan) menyatukan pintasan dan jendelanya pada satu slot dock yang sama (seperti aplikasi tersemat): baik dibuka dari ikon dock maupun pintasan **Ctrl+Alt+J**, indikator aktif menyala tepat di bawah ikon tersebut tanpa memunculkan ikon jendela kedua di sisi kanan dock. Tombol **×** menyembunyikan jendela dan memadamkan indikatornya.
 * Tugas lokal: ketik lalu Enter untuk tambah cepat, atau **Tugas baru…** untuk formulir. Gunakan pensil di baris tugas, klik ganda, menu klik kanan, atau **F2/Enter** untuk mengubah judul, tenggat, prioritas, dan status. Filter: Semua, Aktif, Hari ini, Terlambat, Selesai. Sintaks cepat `@besok 09:00` tetap tersedia.
 * Catatan lokal: pilih catatan di kiri atau klik **Baru**. Baris pertama menjadi judul; isi tersimpan otomatis. Jika file berubah dari luar aplikasi, konfirmasi muncul sebelum draf menimpanya. Penghapusan memakai konfirmasi dan bisa dipulihkan dari Recycle Bin.
@@ -60,8 +66,9 @@ Satu halaman untuk fitur yang dibuat seru: bagian **Ketikan** (combo, suara, Fev
 - **Pesan**: notifikasi pesan dan isinya, aplikasi chat tambahan, pengirim prioritas (nama atau kata yang tetap muncul saat Senyap dan rapat). Banner pesan (Otomatis atau Deskmate) dan mode berbagi layar (Otomatis, Nyala, Mati). **Deskmate penerima utama** mematikan banner Windows untuk aplikasi chat, panggilan, dan Snipping Tool sekali klik (notifikasinya tetap di pusat notifikasi untuk dibaca Deskmate), dan **Kembalikan banner Windows** membatalkannya.
 - **Sistem**: HUD Caps Lock, Num Lock dan Scroll Lock, bahasa input; pengingat cabut charger di 80, 85, atau 90%, flashdisk; kelas yang berlangsung, progres unduhan, mode rapat.
 - **Rak dan berkas**: rak berkas, simpan isi rak, kosongkan rak otomatis; ubah format, riwayat clipboard, preview screenshot.
-- **Agen**: hubungkan atau lepas tiap agent, satu sakelar **Kuota agent** untuk kuota semua agent, suara saat agen minta izin atau selesai dan saat `--run` selesai (suara bawaan Windows, diam saat Senyap atau layar penuh), port server hook (termasuk **Ganti port acak**), dan berapa lama izin ditahan.
+- **Agen**: tur dan tombol **Atur agen** di Island membuka **Pengaturan › Agen Coding**. Pilih **Cara pasang** jika agen belum ditemukan, atau **Hubungkan** jika sudah terpasang. Di sini juga ada sakelar kuota, suara saat agen minta izin atau selesai dan saat `--run` selesai (diam saat Senyap atau layar penuh), port server hook, dan lama menahan permintaan izin.
 - **Dikte**: nyalakan dikte, tombol yang ditahan (Ctrl kanan atau Alt kanan), bahasa ucapan, mesin dikte (diatur di halaman AI), kamus dan snippet, buang kata pengisi, perintah baris baru, gaya per aplikasi, kecilkan musik, rekam rapat, ringkasan dan to-do, folder transkrip, serta hitungan kata.
+- Kartu **AI & Dikte** hanya menampilkan **Dikte aktif** saat dikte dinyalakan. Untuk memeriksa koneksi penyedia AI, gunakan tombol **Tes** pada layanannya.
 - **Ingatan**: memori aktivitas lokal (`ingat`, bawaan mati) beserta status dan **Jeda 1 jam**. Bagian yang dicatat: teks di layar (`ingat.text`), OCR cadangan (`ingat.ocr`), teks yang disalin (`ingat.clip`), percakapan dan orang (`ingat.chat`), isi kolom yang kamu tulis (`ingat.typed`), konteks saat menulis pesan (`ingat.assist`), rekam panggilan otomatis (`ingat.rapat`), dan pet yang memakai Ingatan (`ingat.pet`). Layanan AI (`ingat.ai`: `ollama` bawaan, `lmstudio`, `same`, `off`, atau id layanan cloud) dan model embedding (`ingat.embed`). Aplikasi dan situs dikecualikan (`ingat.block.apps`, `ingat.block.sites`), lama simpan (`ingat.keep.events`, `ingat.keep.days`), **Lupakan 1 jam terakhir**, **Hapus semua Ingatan**, salin konfigurasi MCP, dan folder data. Penjelasan lengkap ada di [`ingatan.md`](ingatan.md).
 - **Pengingat**: sholat (kota dan menit sebelum), cuaca dan hujan, minum (selang dan target), istirahat mata, peregangan, lama istirahat fokus, tahan notifikasi saat fokus.
 
@@ -92,6 +99,8 @@ Semua kunci di `%APPDATA%\Deskmate\settings.ini` (ubah saat Deskmate tidak berja
 | `agent.port` | acak | Port server hook; instalasi lama memakai `47821` |
 | `agent.wait` | `110` | Detik menahan permintaan izin |
 | `sound.agent` | `0` | Suara saat agen minta izin atau selesai, dan saat `--run` selesai |
+| `agent.done` | `0` | Berapa kali agen selesai tanpa gagal; dipakai pencapaian **Agen pertama selesai** |
+| `ach.init`, `ach.<id>` | kosong | Penanda pencapaian sudah dicatat, dan tanggal tiap pencapaian (`yyyy-MM-dd`, atau `lama` bila sudah benar sebelum fitur ada). `<id>`: `task1`, `task10`, `focus1`, `streak3`, `streak7`, `level5`, `level10`, `agent1` |
 | `update.check` | `1` | Cek versi baru sekali sehari |
 | `accent` | tidak ada (Ungu tenang `#AE9DEB`) | Warna aksen, misalnya `#8FB1E6`; kosong untuk Grafit (monokrom); `album` mengambil warna dari sampul lagu yang diputar. Preset jenuh dari versi lama dipindah otomatis ke versi tenangnya saat Deskmate dibuka |
 | `wall.sync` | `0` | Kaca notch, dock, dan kartu diwarnai dari wallpaper; Bening paling tembus pandang, Frost paling pekat; dock punya inti solid dan tepi tembus pandang agar latar belakang samar terlihat; perubahan wallpaper ikut terdeteksi; aksen ikut wallpaper selama `accent` belum diatur atau kosong; mati saat warna sendiri dipakai |
@@ -132,11 +141,10 @@ Semua kunci di `%APPDATA%\Deskmate\settings.ini` (ubah saat Deskmate tidak berja
 | `pet.link.custom` | `1` | Unduh pet buatan sendiri milik teman dan simpan di `%APPDATA%\Deskmate\pet-cache\` |
 | `notif.muted` | kosong | Aplikasi yang banner Windows-nya dimatikan oleh Deskmate penerima utama |
 | `panel.width` | `560` | Lebar panel, `440` sampai `640`; dari sekitar `570` Ringkasan memakai tiga kolom |
-| `panel.tabs` | semua | Tab yang tampil dan urutannya: `home`, `music`, `agents`, `class`, `messages`, `shelf`, `control`, `remind`, `convert`, `phone`. Kunci lama `tabs` dipindahkan sekali |
+| `panel.tabs` | `home,music,class,messages,shelf,control` | Tab yang tampil dan urutannya, dari `home`, `music`, `agents`, `class`, `messages`, `shelf`, `control`, `remind`, `phone`, `convert`, `suara`. Instalasi 2.x yang belum pernah menyimpan daftar tetap memakai sepuluh tab lamanya. Kunci lama `tabs` dipindahkan sekali |
 | `panel.first` | kosong | Tab yang terbuka pertama, misalnya `music`; kosong untuk tab pertama di urutan |
 | `panel.open`, `panel.delay` | `hover`, `330` | Panel terbuka saat kursor diam di island (`hover`) atau saat diklik (`click`); jeda hover dalam ms, `150` sampai `800` |
 | `island.except` | kosong | Aturan per aplikasi, dipisah koma: `exe:hide:Nama` menyembunyikan island, `exe:quiet:Nama` menahan notifikasi biasa selama jendela aplikasi itu di depan |
-| `tabs.style` | `auto` | `auto` (titik bila lebih dari tujuh tab), `icons`, atau `dots` |
 | `tabs.trigger` | `click` | `hover`: tab terbuka saat kursor diam sebentar di atasnya |
 | `mini` | `auto` | `normal`, `mini`, atau `auto` (Mini saat tepi atas tertutup atau setelah diam semenit) |
 | `mini.notif` | `1` | Notifikasi pesan tetap muncul saat Mini |
@@ -173,6 +181,7 @@ Semua kunci di `%APPDATA%\Deskmate\settings.ini` (ubah saat Deskmate tidak berja
 | `dnd.follow` | `0` | Senyap ikut menyala selama Jangan ganggu Windows aktif |
 | `motion.reduce` | `auto` | `auto` mengikuti efek animasi Windows, `1` selalu tenang, `0` selalu penuh |
 | `motion.feel` | `bawaan` | `tenang` (lebih lambat, tanpa pantulan), `bawaan`, atau `lincah` (lebih cepat, pantulan lebih besar). `motion.reduce` tetap menang |
+| `motion.juice` | `seimbang` | `tenang` (tanpa efek tambahan), `seimbang`, atau `meriah` (efek lebih besar). Efek hanya sekali jalan dan `motion.reduce` tetap menang |
 | `pray`, `pray.city`, `pray.before` | `0`, kosong, `10` | Pengingat sholat, kota, menit sebelum |
 | `drink`, `drink.every`, `drink.goal` | `0`, `60`, `8` | Pengingat minum, selang menit, target gelas |
 | `eyes` | `0` | Istirahat mata 20-20-20 |

@@ -58,5 +58,18 @@ namespace Deskmate
             ApplyThemeMode();
             Kick();
         }
+
+        // High Contrast on or off: rebuild every ink from scratch, drop glass, repaint all windows
+        void OnHighContrastChanged()
+        {
+            if (System.Windows.Forms.SystemInformation.HighContrast == Ink.HighContrast) return;
+            Ink.SetAccent(settings.Get("accent", ""));
+            Ink.Apply(ThemeLight());
+            WallApply();
+            ResetFrost();
+            RefreshDocks();
+            KitWindow.BroadcastThemeChange();
+            Kick();
+        }
     }
 }

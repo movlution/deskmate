@@ -8,6 +8,15 @@ namespace Deskmate
     {
         static void AddWhatsNew(Dictionary<string, string> en)
         {
+            // What's new 2.23.0
+            AddOnce(en, "Intensitas gerak", "Motion intensity");
+            AddOnce(en, "Pilih Tenang, Seimbang, atau Meriah di Pengaturan › Pintasan & Aksesibilitas. Dock, island, tombol, dan perayaan tugas kini bergerak lebih hidup.", "Choose Calm, Balanced, or Lively in Settings › Shortcuts & Accessibility. The Dock, island, buttons, and task celebrations now move with more life.");
+            AddOnce(en, "Kartu Dock yang datang dengan gerak", "Dock cards that arrive with motion");
+            AddOnce(en, "Start, Quick, Cuaca, Kalender, menu aplikasi, dan kartu jendela muncul dengan pantulan, blok bertahap, dan kilau, serta terasa lebih ringan.", "Start, Quick, Weather, Calendar, the app menu, and window cards appear with a spring, staggered blocks, and a sheen, and feel lighter.");
+            AddOnce(en, "Musik lebih berwarna", "More colorful music");
+            AddOnce(en, "Sampul bertukar halus saat lagu berganti, dan warnanya dipakai di bilah kemajuan serta visualizer panel musik.", "The cover swaps smoothly when the track changes, and its color is used for the progress bar and the visualizer on the music panel.");
+            AddOnce(en, "Pencapaian", "Milestones");
+            AddOnce(en, "Delapan pencapaian di Pengaturan › Gamifikasi, dihitung dari statistikmu sendiri.", "Eight milestones in Settings › Gamification, counted from your own stats.");
             // What's new 2.22.0
             AddOnce(en, "Ikon Dock khas Deskmate", "Deskmate Dock icons");
             AddOnce(en, "Tombol Start, Semua jendela, Tugas, Suruh, dan Rak di Dock kini memakai ikon bergambar sendiri yang serasi dengan gaya Deskmate.", "The Start, All windows, Tasks, Ask Deskmate and Shelf buttons in the Dock now use their own illustrated icons that match the Deskmate style.");
@@ -95,17 +104,17 @@ namespace Deskmate
             en.Add("Geser island dengan mouse", "Drag the island with the mouse");
             en.Add("Seret island ke mana pun di sepanjang tepi layar; posisinya tersimpan saat dilepas. Bisa dimatikan di Pengaturan › Island › Posisi.", "Drag the island anywhere along the screen edge; it stays where you let go. Turn it off in Settings › Island › Position.");
             en.Add("Ingatan lebih peka layar", "Memory reads the screen faster");
-            en.Add("Ingatan membaca layar aktif dalam hitungan ratusan milidetik dan menyusunnya per bagian, jadi jawaban tentang yang sedang Anda lihat lebih tepat, bahkan tanpa AI.", "Memory reads the active screen within a few hundred milliseconds and organizes it by section, so answers about what you are looking at are more accurate, even without AI.");
+            en.Add("Ingatan membaca layar aktif dalam hitungan ratusan milidetik dan menyusunnya per bagian, jadi jawaban tentang yang sedang kamu lihat lebih tepat, bahkan tanpa AI.", "Memory reads the active screen within a few hundred milliseconds and organizes it by section, so answers about what you are looking at are more accurate, even without AI.");
             // What's new 2.12.0 ("Ingatan" is translated with the Ingatan settings)
             en.Add("Pet bisa dibawa ke mana saja", "Carry the pet anywhere");
             en.Add("Seret pet ke mana pun di layar; saat dilepas ia jatuh kembali. Pilih Area jalan › Bawah layar agar pet berjalan selebar layar dan melompat naik ke dock.", "Drag the pet anywhere on the screen; let go and it drops back down. Choose Walking area › Screen bottom to let it walk the full width and hop up onto the Dock.");
             en.Add("Bar aksi pet", "Pet action bar");
             en.Add("Klik pet untuk membuka tombol besar: elus, lompat, kejar, tidur, tanya, chat, dan pengaturan.", "Click the pet for big buttons: pet, hop, chase, nap, ask, chat, and settings.");
             en.Add("Pet yang bereaksi", "A pet that reacts");
-            en.Add("Pet kaget oleh notifikasi, senang saat pekerjaan selesai, bergoyang saat musik, tenang saat fokus, dan tidur saat Anda pergi.", "The pet startles at notifications, cheers when work finishes, bobs to music, stays calm during focus, and naps while you're away.");
+            en.Add("Pet kaget oleh notifikasi, senang saat pekerjaan selesai, bergoyang saat musik, tenang saat fokus, dan tidur saat kamu pergi.", "The pet startles at notifications, cheers when work finishes, bobs to music, stays calm during focus, and naps while you're away.");
             en.Add("Teman pet online", "Pet friends online");
             en.Add("Sampai empat pet berbagi satu dock lewat internet, lengkap dengan chat, emote, dan pet buatan sendiri.", "Up to four pets share one Dock over the internet, with chat, emotes, and custom pets.");
-            en.Add("Deskmate bisa mengingat apa yang Anda kerjakan di laptop ini dan menjawab pertanyaan tentangnya. Mati secara bawaan; nyalakan di Pengaturan › Ingatan.", "Deskmate can remember what you work on, on this laptop, and answer questions about it. Off by default; turn it on in Settings › Memory.");
+            en.Add("Deskmate bisa mengingat apa yang kamu kerjakan di laptop ini dan menjawab pertanyaan tentangnya. Mati secara bawaan; nyalakan di Pengaturan › Ingatan.", "Deskmate can remember what you work on, on this laptop, and answer questions about it. Off by default; turn it on in Settings › Memory.");
             en.Add("Pemasang per pengguna", "Per-user installer");
             en.Add("Deskmate kini punya installer tanpa admin yang tercantum di Pengaturan › Aplikasi dan membersihkan dirinya saat dicopot.", "Deskmate now has an installer that needs no admin, appears in Settings › Apps, and cleans up after itself when removed.");
             // What's new 2.11.x
@@ -130,7 +139,7 @@ namespace Deskmate
             en.Add("Dock kini muncul di atas aplikasi maksimal ber-title bar kustom seperti ChatGPT, dan panel Clear tetap terbaca di atas jendela terang.", "The Dock now appears over maximized custom-titlebar apps like ChatGPT, and the Clear panel stays readable over bright windows.");
             // What's new 2.9.x
             en.Add("Notch di semua layar", "Notch on every display");
-            en.Add("Pilih Semua layar di Ukuran dan layar › Layar. Monitor lain menampilkan notch ringkas, dan panel terbuka di layar yang Anda arahkan atau klik.", "Choose All displays in Size and display › Display. Other monitors show a compact notch, and the panel opens on the screen you point at or click.");
+            en.Add("Pilih Semua layar di Ukuran dan layar › Layar. Monitor lain menampilkan notch ringkas, dan panel terbuka di layar yang kamu arahkan atau klik.", "Choose All displays in Size and display › Display. Other monitors show a compact notch, and the panel opens on the screen you point at or click.");
             en.Add("Ikon tersembunyi dari setiap Dock", "Hidden icons from every Dock");
             en.Add("Saat Dock menggantikan taskbar, tombol panah di setiap monitor membuka daftar ikon tersembunyi tepat di atas Dock itu.", "When the Dock replaces the taskbar, the arrow on every monitor opens the hidden-icon list right above that Dock.");
             en.Add("Pengaturan yang ditata ulang", "Redesigned Settings");

@@ -20,7 +20,7 @@ namespace Deskmate
 
         // Enum order: settings ids, names, settings notes
         static readonly string[] HomeIds = { "quota", "media", "agents", "timer", "class", "messages", "shelf", "weather", "battery", "clips", "pray", "combo", "priorities", "focus" };
-        static readonly string[] HomeNames = { "Kuota AI", "Musik", "Agen", "Timer", "Kuliah", "Pesan", "Rak", "Cuaca", "Baterai", "Clipboard", "Sholat", "Combo Ketikan", "3 Prioritas Hari Ini", "Fokus & Progres" };
+        static readonly string[] HomeNames = { "Kuota AI", "Musik", "Agen", "Timer", "Kuliah", "Pesan", "Rak", "Cuaca", "Baterai", "Clipboard", "Sholat", "Combo ketikan", "3 prioritas hari ini", "Fokus & Progres" };
         static readonly string[] HomeNotes =
         {
             "Saat pemakaian 70% ke atas", "Saat musik diputar", "Sesi agen dan izin yang menunggu", "Saat timer berjalan", "Kelas dan tenggat terdekat",
@@ -315,7 +315,7 @@ namespace Deskmate
             p.TextCenter(Lang.T("Tidak ada yang menunggu"), Ink.Small(11.5f), p.T.Faint, w / 2, cy + 56);
             if (Array.IndexOf(homeCards, HomeCard.Priorities) >= 0)
             {
-                string label = "+ " + Lang.T("3 Prioritas Hari Ini");
+                string label = "+ " + Lang.T("3 prioritas hari ini");
                 var bf = Ink.Small(11f);
                 float bw = p.Measure(label, bf) + 22f;
                 float bh = 22f;
@@ -568,7 +568,7 @@ namespace Deskmate
             if (pct < 0) return;
             string big = Ink.Percent(pct);
             var bf = Ink.Display(22f);
-            p.Text(big, bf, p.T.Text, r.X + 16, r.Y + 52, r.Width - 30, StringAlignment.Near);
+            DrawRolled(batteryRoll, big, 0, bf, p.T.Text, r.X + 16, r.Y + 52, r.Width - 30, StringAlignment.Near, DateTime.UtcNow);
             string state = hasBattery ? (onAc ? (pct >= 100 ? Lang.T("penuh") : Lang.T("mengisi daya")) : BatteryLeftText()) : lead;
             float bw = p.Measure(big, bf);
             if (!string.IsNullOrEmpty(state)) p.Text(state, Ink.Small(11.5f), p.T.Sub, r.X + 24 + bw, r.Y + 54, r.Width - bw - 38, StringAlignment.Near);
@@ -631,16 +631,16 @@ namespace Deskmate
             CardBase(r, "homeCombo", HomeCard.Combo, delegate { BeginInvoke(new Action(delegate { OpenPrefs("combo"); })); });
             if (!ComboOn && ComboXp == 0 && ComboAllTimeBest == 0 && !TypingSprintActive)
             {
-                CardCaption(r, '\uE7FC', Lang.T("Combo Ketikan"));
+                CardCaption(r, '\uE7FC', Lang.T("Combo ketikan"));
                 CardSetup(r, Lang.T("Combo Ketikan mati"), Lang.T("Klik untuk atur & nyalakan"));
                 return;
             }
             string sprintLabel = TypingSprintActive ? TypingSprintLeft.ToString("0") + "s" : Lang.T("30s Sprint");
-            var sf = Ink.Semi(10.5f);
+            var sf = Ink.Semi(11f);
             float bw = Math.Max(68f, p.Measure(sprintLabel, sf) + 16f);
             float bh = 22f;
             var btnRect = new RectangleF(r.Right - bw - 12f, r.Y + 11f, bw, bh);
-            string capText = ComboRpgOn ? Lang.F("Lv.{0} · {1}", ComboLevel, ComboLevelTitle) : Lang.T("Combo Ketikan");
+            string capText = ComboRpgOn ? Lang.F("Lv.{0} · {1}", ComboLevel, ComboLevelTitle) : Lang.T("Combo ketikan");
             p.Icon('\uE7FC', 12f, p.T.Sub, r.X + 22f, r.Y + 22f);
             p.Text(capText, Ink.Semi(11.5f), p.T.Sub, r.X + 34f, r.Y + 22f, Math.Max(30f, btnRect.Left - (r.X + 34f) - 6f), StringAlignment.Near);
             AddHit(btnRect, "homeSprint", delegate
@@ -670,7 +670,7 @@ namespace Deskmate
             {
                 var bar = new RectangleF(r.X + 16f, r.Bottom - 10f, r.Width - 32f, 3f);
                 p.FillRound(bar, 1.5f, p.T.Line);
-                float prog = Math.Max(0f, Math.Min(1f, ComboLevelProgress));
+                float prog = Math.Max(0f, Math.Min(1f, XpBarShown()));
                 if (prog > 0f)
                     p.FillRound(new RectangleF(bar.X, bar.Y, Math.Max(3f, bar.Width * prog), 3f), 1.5f, p.T.Accent);
             }
@@ -679,11 +679,11 @@ namespace Deskmate
         void DrawPrioritiesCard(RectangleF r)
         {
             CardBase(r, "homePriorities", HomeCard.Priorities, delegate { BeginInvoke(new Action(delegate { PromptAddPriority(); })); });
-            string cap = PriorityCount > 0 ? Lang.F("3 Prioritas · {0}/{1}", PriorityDoneCount, PriorityCount) : Lang.T("3 Prioritas Hari Ini");
+            string cap = PriorityCount > 0 ? Lang.F("3 Prioritas · {0}/{1}", PriorityDoneCount, PriorityCount) : Lang.T("3 prioritas hari ini");
             if (PriorityCount < 3)
             {
                 string addLabel = "+ " + Lang.T("Tambah");
-                var af = Ink.Semi(10.5f);
+                var af = Ink.Semi(11f);
                 float bw = Math.Max(64f, p.Measure(addLabel, af) + 16f);
                 float bh = 22f;
                 var addBtn = new RectangleF(r.Right - bw - 12f, r.Y + 11f, bw, bh);
@@ -729,7 +729,8 @@ namespace Deskmate
                 if (done)
                 {
                     p.Circle(chkX + 7f, chkY + 7f, 7f, p.T.Accent);
-                    p.Check(chkX + 7f, chkY + 7f, 8f, p.T.OnAccent, 1f);
+                    p.Check(chkX + 7f, chkY + 7f, 8f, p.T.OnAccent, PriorityTickProgress(i));
+                    PriorityDots(i, chkX + 7f, chkY + 7f);
                 }
                 else
                 {
@@ -773,7 +774,7 @@ namespace Deskmate
         {
             CardBase(r, "homeFocus", HomeCard.Focus, delegate { SetPage(PageControl, false); });
             string btnLabel = TimerOn ? Lang.T("Aktif") : Lang.T("Fokus 25m");
-            var sf = Ink.Semi(10.5f);
+            var sf = Ink.Semi(11f);
             float bw = Math.Max(52f, p.Measure(btnLabel, sf) + 16f);
             float bh = 22f;
             var btnRect = new RectangleF(r.Right - bw - 12f, r.Y + 11f, bw, bh);

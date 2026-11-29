@@ -10,7 +10,7 @@ namespace Deskmate
     partial class Island
     {
         const char IcoConvert = '', IcoAlert = '';
-        const float ConvertW = 420, ConvPad = 18, ConvChipH = 34, ConvGap = 8, ConvHead = 72;
+        const float ConvertW = 420, ConvPad = 18, ConvChipH = 34, ConvGap = 8, ConvHead = 72, ConvMissH = 44;
         const float ConvOptH = 28, ConvOptGap = 6, ConvOptLabelW = 104;
         const int ConvCols = 4;
         List<ShelfItem> convItems;
@@ -30,7 +30,7 @@ namespace Deskmate
         ConvJob convJob;
         DateTime convSeenUtc, convDoneUtc;
         // Worked out once per box, not per frame
-        string convKind = "", convMissing = "";
+        string convKind = "", convMissing = "", convInstallUrl = "";
         long convBytes;
         volatile int convIndexSeen = -1;
         volatile bool convKnownSeen;
@@ -73,6 +73,7 @@ namespace Deskmate
             convOptRows = ConvOptionRows();
             convKind = Converter.KindName(ConvPaths());
             convMissing = ConvMissing();
+            convInstallUrl = ConvInstallUrl();
             convBytes = ConvBytes();
             convJob = null;
             convSeenUtc = DateTime.UtcNow;
@@ -157,7 +158,7 @@ namespace Deskmate
 
         float ConvertHeight()
         {
-            if (convJob == null) return ConvChipsBottom() + (convMissing.Length > 0 ? 30 : 0) + ConvOptsHeight() + ConvPad;
+            if (convJob == null) return ConvChipsBottom() + (convMissing.Length > 0 ? ConvMissH : 0) + ConvOptsHeight() + ConvPad;
             if (!convJob.Finished) return 100;
             return ConvHead + ConvChipH + ConvPad;
         }
@@ -309,11 +310,12 @@ namespace Deskmate
             }
         }
 
-        // One track, the chosen part solid
+        // One track, the chosen part a raised lifted thumb, like KitSegmented
         void ConvSegment(RectangleF track, ConvOptRow row)
         {
             int n = row.Choices.Length, on = ConvOptValue(row);
-            p.Module(track, track.Height / 2, p.T.Fill);
+            float tr = Math.Min(track.Height * 0.35f, Ink.RadiusControl), ir = Math.Max(2f, tr - 2);
+            p.Module(track, tr, p.T.Fill);
             float sw = track.Width / n;
             for (int i = 0; i < n; i++)
             {
@@ -323,9 +325,9 @@ namespace Deskmate
                 var at = row;
                 AddHit(r, id, delegate { SetConvOpt(at, pick); });
                 bool sel = i == on;
-                if (sel) p.FillRound(r, r.Height / 2, p.T.Text);
-                else if (Hover(id)) p.FillRound(r, r.Height / 2, Pressed(id) ? p.T.FillPressed : p.T.FillHover);
-                p.Text(ConvOptChoice(row, i), Ink.Semi(12f), sel ? p.T.Bg : Hover(id) ? p.T.Text : p.T.Sub, r.X + r.Width / 2, r.Y + r.Height / 2, r.Width - 10, StringAlignment.Center);
+                if (sel) SegThumb(r, ir);
+                else if (Hover(id)) p.FillRound(r, ir, Pressed(id) ? p.T.FillPressed : p.T.FillHover);
+                p.Text(ConvOptChoice(row, i), Ink.Semi(12f), sel || Hover(id) ? p.T.Text : p.T.Sub, r.X + r.Width / 2, r.Y + r.Height / 2, r.Width - 10, StringAlignment.Center);
             }
         }
 
@@ -337,6 +339,19 @@ namespace Deskmate
                 foreach (var n in t.Needs)
                     if (Converter.Tool(n) == null && !names.Contains(Converter.ToolName(n))) names.Add(Converter.ToolName(n));
             return string.Join(", ", names);
+        }
+
+        // Download page for the first missing tool that has one (the OCR language comes from Windows Settings)
+        string ConvInstallUrl()
+        {
+            foreach (var t in convTargets)
+                foreach (var n in t.Needs)
+                {
+                    if (n == "ocr" || Converter.Tool(n) != null) continue;
+                    if (n == "soffice" || n == "pdfword") return "https://www.libreoffice.org/download/download-libreoffice/";
+                    return n == "pandoc" ? "https://pandoc.org/installing.html" : "https://ffmpeg.org/download.html";
+                }
+            return "";
         }
 
         // Compress that saved nothing: the original stays
@@ -416,8 +431,18 @@ namespace Deskmate
             string missing = convMissing;
             if (missing.Length > 0)
             {
-                p.Text(Lang.F("Yang redup perlu {0} terpasang", missing), Ink.Text(12f), p.T.Sub, ConvPad, y + 18, w - 2 * ConvPad, StringAlignment.Near);
-                y += 30;
+                // The dimmed chips name what they need and where to get it
+                float cy = y + ConvGap + ConvChipH / 2, textR = w - ConvPad;
+                if (convInstallUrl.Length > 0)
+                {
+                    string how = Lang.T("Cara pasang");
+                    float bw = p.Measure(how, Ink.Semi(13f)) + 28;
+                    string url = convInstallUrl;
+                    Pill(new RectangleF(w - ConvPad - bw, y + ConvGap, bw, ConvChipH), "convInstall", how, PillKind.Secondary, delegate { OpenUrl(url); });
+                    textR = w - ConvPad - bw - 10;
+                }
+                p.Text(Lang.F("Yang redup perlu {0} terpasang", missing), Ink.Text(12f), p.T.Sub, ConvPad, cy, textR - ConvPad, StringAlignment.Near);
+                y += ConvMissH;
             }
             DrawConvOptions(w, y + 10);
         }

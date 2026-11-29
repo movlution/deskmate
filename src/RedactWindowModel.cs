@@ -161,7 +161,7 @@ namespace Deskmate
             resetBtn.Enabled = edits.Count > 0;
         }
 
-        static Bitmap Apply(Bitmap b, Edit e)
+        Bitmap Apply(Bitmap b, Edit e)
         {
             switch (e.Kind)
             {
@@ -178,8 +178,7 @@ namespace Deskmate
                         var r = Rectangle.Intersect(e.Box, new Rectangle(0, 0, b.Width, b.Height));
                         if (r.Width > 0 && r.Height > 0)
                             using (var g = Graphics.FromImage(b))
-                            using (var br = new SolidBrush(Color.FromArgb(255, e.StrokeColor)))
-                                g.FillRectangle(br, r);
+                                g.FillRectangle(KitInk.BrushOf(Color.FromArgb(255, e.StrokeColor)), r);
                     }
                     return b;
 
@@ -219,7 +218,29 @@ namespace Deskmate
             return b;
         }
 
-        static void DrawEditVector(Graphics g, Edit e, float scale, PointF origin)
+        // Bold menu face per pixel size for text and step labels; freed with the window
+        readonly Dictionary<float, Font> boldFonts = new Dictionary<float, Font>();
+
+        Font BoldFont(float px)
+        {
+            Font f;
+            if (!boldFonts.TryGetValue(px, out f))
+            {
+                // Zooming walks through sizes; start over rather than keep every one
+                if (boldFonts.Count >= 32) FreeBoldFonts();
+                f = new Font(Ink.MenuFamily, px, FontStyle.Bold, GraphicsUnit.Pixel);
+                boldFonts[px] = f;
+            }
+            return f;
+        }
+
+        void FreeBoldFonts()
+        {
+            foreach (var f in boldFonts.Values) f.Dispose();
+            boldFonts.Clear();
+        }
+
+        void DrawEditVector(Graphics g, Edit e, float scale, PointF origin)
         {
             var prevSmooth = g.SmoothingMode;
             var prevOffset = g.PixelOffsetMode;
@@ -236,8 +257,7 @@ namespace Deskmate
                 switch (e.Kind)
                 {
                     case EditKind.Line:
-                        using (var p = new Pen(e.StrokeColor, w) { StartCap = LineCap.Round, EndCap = LineCap.Round })
-                            g.DrawLine(p, a, b);
+                        g.DrawLine(KitInk.PenOf(e.StrokeColor, w), a, b);
                         break;
 
                     case EditKind.Arrow:
@@ -249,13 +269,14 @@ namespace Deskmate
                             float headLen = Math.Min(dist * 0.65f, Math.Max(10f * scale, w * 3.3f));
                             float headHalfW = headLen * 0.44f;
                             PointF shaftEnd = new PointF(b.X - ux * headLen * 0.72f, b.Y - uy * headLen * 0.72f);
-                            using (var p = new Pen(e.StrokeColor, w) { StartCap = LineCap.Round, EndCap = LineCap.Flat })
-                                g.DrawLine(p, a, shaftEnd);
+                            var shaft = KitInk.PenOf(e.StrokeColor, w);
+                            shaft.EndCap = LineCap.Flat;
+                            g.DrawLine(shaft, a, shaftEnd);
+                            shaft.EndCap = LineCap.Round;
                             PointF basePt = new PointF(b.X - ux * headLen, b.Y - uy * headLen);
                             PointF left = new PointF(basePt.X - uy * headHalfW, basePt.Y + ux * headHalfW);
                             PointF right = new PointF(basePt.X + uy * headHalfW, basePt.Y - ux * headHalfW);
-                            using (var br = new SolidBrush(e.StrokeColor))
-                                g.FillPolygon(br, new[] { b, left, right });
+                            g.FillPolygon(KitInk.BrushOf(e.StrokeColor), new[] { b, left, right });
                             break;
                         }
 
@@ -263,9 +284,8 @@ namespace Deskmate
                         {
                             var r = RectangleF.FromLTRB(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Max(a.X, b.X), Math.Max(a.Y, b.Y));
                             if (e.Filled)
-                                using (var br = new SolidBrush(Color.FromArgb(68, e.StrokeColor))) g.FillRectangle(br, r);
-                            using (var p = new Pen(e.StrokeColor, w) { LineJoin = LineJoin.Round })
-                                g.DrawRectangle(p, r.X, r.Y, r.Width, r.Height);
+                                g.FillRectangle(KitInk.BrushOf(Color.FromArgb(68, e.StrokeColor)), r);
+                            g.DrawRectangle(KitInk.PenOf(e.StrokeColor, w), r.X, r.Y, r.Width, r.Height);
                             break;
                         }
 
@@ -273,9 +293,8 @@ namespace Deskmate
                         {
                             var r = RectangleF.FromLTRB(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Max(a.X, b.X), Math.Max(a.Y, b.Y));
                             if (e.Filled)
-                                using (var br = new SolidBrush(Color.FromArgb(68, e.StrokeColor))) g.FillEllipse(br, r);
-                            using (var p = new Pen(e.StrokeColor, w))
-                                g.DrawEllipse(p, r);
+                                g.FillEllipse(KitInk.BrushOf(Color.FromArgb(68, e.StrokeColor)), r);
+                            g.DrawEllipse(KitInk.PenOf(e.StrokeColor, w), r);
                             break;
                         }
 
@@ -285,30 +304,23 @@ namespace Deskmate
                             float fs = Math.Max(8f, e.FontSize * scale);
                             float px = origin.X + e.Pos.X * scale;
                             float py = origin.Y + e.Pos.Y * scale;
-                            using (var f = new Font(Ink.MenuFamily, fs, FontStyle.Bold, GraphicsUnit.Pixel))
+                            var f = BoldFont(fs);
+                            var sz = g.MeasureString(e.TextValue, f, PointF.Empty, StringFormat.GenericTypographic);
+                            float padX = e.Filled ? fs * 0.45f : fs * 0.15f;
+                            float padY = e.Filled ? fs * 0.28f : fs * 0.1f;
+                            var box = new RectangleF(px, py, Math.Max(14f * scale, sz.Width + padX * 2f), Math.Max(fs + padY * 2f, sz.Height + padY * 2f));
+                            if (e.Filled)
                             {
-                                var sz = g.MeasureString(e.TextValue, f, PointF.Empty, StringFormat.GenericTypographic);
-                                float padX = e.Filled ? fs * 0.45f : fs * 0.15f;
-                                float padY = e.Filled ? fs * 0.28f : fs * 0.1f;
-                                var box = new RectangleF(px, py, Math.Max(14f * scale, sz.Width + padX * 2f), Math.Max(fs + padY * 2f, sz.Height + padY * 2f));
-                                if (e.Filled)
-                                {
-                                    using (var path = Ink.Round(box, Math.Min(10f * scale, box.Height * 0.28f)))
-                                    using (var br = new SolidBrush(Color.FromArgb(240, e.StrokeColor)))
-                                        g.FillPath(br, path);
-                                    Color ink = ContrastInk(e.StrokeColor);
-                                    using (var br = new SolidBrush(ink))
-                                        g.DrawString(e.TextValue, f, br, new PointF(px + padX, py + padY), StringFormat.GenericTypographic);
-                                }
-                                else
-                                {
-                                    Color shadow = Island.Contrast(Color.Black, e.StrokeColor) >= 2.0 ? Color.FromArgb(120, 0, 0, 0) : Color.FromArgb(120, 255, 255, 255);
-                                    float off = Math.Max(1f, fs * 0.06f);
-                                    using (var sh = new SolidBrush(shadow))
-                                        g.DrawString(e.TextValue, f, sh, new PointF(px + padX + off, py + padY + off), StringFormat.GenericTypographic);
-                                    using (var br = new SolidBrush(e.StrokeColor))
-                                        g.DrawString(e.TextValue, f, br, new PointF(px + padX, py + padY), StringFormat.GenericTypographic);
-                                }
+                                KitInk.FillRound(g, box, Math.Min(10f * scale, box.Height * 0.28f), Color.FromArgb(240, e.StrokeColor));
+                                Color ink = ContrastInk(e.StrokeColor);
+                                g.DrawString(e.TextValue, f, KitInk.BrushOf(ink), new PointF(px + padX, py + padY), StringFormat.GenericTypographic);
+                            }
+                            else
+                            {
+                                Color shadow = Island.Contrast(Color.Black, e.StrokeColor) >= 2.0 ? Color.FromArgb(120, 0, 0, 0) : Color.FromArgb(120, 255, 255, 255);
+                                float off = Math.Max(1f, fs * 0.06f);
+                                g.DrawString(e.TextValue, f, KitInk.BrushOf(shadow), new PointF(px + padX + off, py + padY + off), StringFormat.GenericTypographic);
+                                g.DrawString(e.TextValue, f, KitInk.BrushOf(e.StrokeColor), new PointF(px + padX, py + padY), StringFormat.GenericTypographic);
                             }
                             break;
                         }
@@ -319,17 +331,15 @@ namespace Deskmate
                             float cx = origin.X + e.Pos.X * scale;
                             float cy = origin.Y + e.Pos.Y * scale;
                             var shadowRect = new RectangleF(cx - r, cy - r + 1.8f * scale, r * 2f, r * 2f);
-                            using (var sh = new SolidBrush(Color.FromArgb(65, 0, 0, 0))) g.FillEllipse(sh, shadowRect);
+                            g.FillEllipse(KitInk.BrushOf(Color.FromArgb(65, 0, 0, 0)), shadowRect);
                             var circle = new RectangleF(cx - r, cy - r, r * 2f, r * 2f);
-                            using (var br = new SolidBrush(Color.FromArgb(255, e.StrokeColor))) g.FillEllipse(br, circle);
+                            g.FillEllipse(KitInk.BrushOf(Color.FromArgb(255, e.StrokeColor)), circle);
                             Color ink = ContrastInk(e.StrokeColor);
-                            using (var ring = new Pen(Color.FromArgb(170, ink), Math.Max(1f, 1.4f * scale))) g.DrawEllipse(ring, circle);
+                            g.DrawEllipse(KitInk.PenOf(Color.FromArgb(170, ink), Math.Max(1f, 1.4f * scale)), circle);
                             string num = e.StepNumber.ToString();
                             float fs = num.Length > 1 ? r * 0.92f : r * 1.1f;
-                            using (var f = new Font(Ink.MenuFamily, Math.Max(8f, fs), FontStyle.Bold, GraphicsUnit.Pixel))
-                            using (var br = new SolidBrush(ink))
                             using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-                                g.DrawString(num, f, br, new RectangleF(circle.X, circle.Y + 0.5f * scale, circle.Width, circle.Height), sf);
+                                g.DrawString(num, BoldFont(Math.Max(8f, fs)), KitInk.BrushOf(ink), new RectangleF(circle.X, circle.Y + 0.5f * scale, circle.Width, circle.Height), sf);
                             break;
                         }
                 }
@@ -454,13 +464,12 @@ namespace Deskmate
                 if (!moved)
                 {
                     float cx = origin.X + pts[0].X * scale, cy = origin.Y + pts[0].Y * scale;
-                    using (var b = new SolidBrush(color)) g.FillEllipse(b, cx - w / 2f, cy - w / 2f, w, w);
+                    g.FillEllipse(KitInk.BrushOf(color), cx - w / 2f, cy - w / 2f, w, w);
                     return;
                 }
                 var mapped = new PointF[pts.Length];
                 for (int i = 0; i < pts.Length; i++) mapped[i] = new PointF(origin.X + pts[i].X * scale, origin.Y + pts[i].Y * scale);
-                using (var pen = new Pen(color, w) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
-                    g.DrawLines(pen, mapped);
+                g.DrawLines(KitInk.PenOf(color, w), mapped);
             }
             finally
             {
@@ -643,6 +652,8 @@ namespace Deskmate
             if (disposing)
             {
                 tips.Dispose();
+                FreeBoldFonts();
+                dashPen.Dispose();
                 if (checkerBrush != null) checkerBrush.Dispose();
                 if (checkerBmp != null) checkerBmp.Dispose();
                 if (baseWork != null) baseWork.Dispose();

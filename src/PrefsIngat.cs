@@ -63,7 +63,7 @@ namespace Deskmate
                     // Cloud means screen text leaves the laptop: say it once, plainly
                     if (prov != null && !prov.NoKey && id != "off" &&
                         !KitAsk.Confirm(this, Lang.F("Ringkasan dan jawaban Ingatan akan dikirim ke {0}. Teks layar yang sudah disaring (kata sandi, token, email, nomor HP dibuang) ikut terkirim. Lanjutkan?", Ai.Label(prov)),
-                            Lang.T("Lanjutkan"), Lang.T("Batal"), "Deskmate"))
+                            Lang.T("Lanjutkan"), Lang.T("Batal"), "Deskmate", danger: false))
                     {
                         RefreshContent();
                         return;

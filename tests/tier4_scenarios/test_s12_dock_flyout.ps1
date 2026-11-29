@@ -90,6 +90,8 @@ Describe "Tier 4 Scenario: S12 Dock Badge And Flyout" {
         $dockCardType.GetField("hits", $flags).SetValue($card, $hits)
         $dockCardType.GetField("collapseIndex", $flags).SetValue($card, -1)
         $dockCardType.GetField("scale", $flags).SetValue($card, [single]1)
+        $arriveField = $dockCardType.GetField("arrive", $flags)
+        $arriveField.SetValue($card, [Activator]::CreateInstance($arriveField.FieldType, $true))
         $draw = $dockCardType.GetMethod("DrawWindows", $flags)
         Assert-NotNull $draw "DockCard.DrawWindows must be available for the flyout render"
 

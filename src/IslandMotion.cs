@@ -134,6 +134,7 @@ namespace Deskmate
         void Kick()
         {
             if (IsDisposed || Disposing || g == null) return;
+            if (!inRender && canvas != null && ResizeIslandCanvas() && reservedPx > 0) ApplyReserve();
             frameDirty = true;
             if (fpsLog) CountKick();
             View want = DesiredView();
@@ -377,10 +378,14 @@ namespace Deskmate
             sw.Step(dt); sh.Step(dt); sr.Step(dt); bubble.Step(dt); opacity.Step(dt); topGap.Step(dt);
             StepPlace(dt);
             StepPanel(dt);
-            StepPrompter(dt);
-            StepViews(dt, now);
+            using (new Ink.LayoutText(true))
+            {
+                StepPrompter(dt);
+                StepViews(dt, now);
+            }
             StepSwitches(dt);
             collapse.Step(dt);
+            StepRitual(dt);
             tabNudge.Step(dt);
             float flipTarget = current == View.Approve ? 1 : 0;
             if (flipLinear != flipTarget) flipLinear = flipTarget > flipLinear ? Math.Min(1, flipLinear + dt / 0.55f) : Math.Max(0, flipLinear - dt / 0.45f);
@@ -414,7 +419,7 @@ namespace Deskmate
             if (!frameDirty && !moving && liveReady && wholePeriod <= 0 && !wholeLive)
             {
                 frameT = t;
-                LiveFrame(now, t);
+                using (new Ink.LayoutText(true)) LiveFrame(now, t);
                 DumpFrame();
                 return LiveMode();
             }
@@ -423,8 +428,10 @@ namespace Deskmate
             liveRecord = !moving && LiveAllowed();
             frameT = t;
             if (current == View.Prompter) prompterDrawn = PrompterKey();
-            try { Render(now); }
+            BeginHitFrame();
+            try { using (new Ink.LayoutText(true)) Render(now); }
             catch (Exception ex) { liveRecord = false; slotCount = 0; Log.Write("render: " + ex); }
+            finally { AbortHitFrame(); }
             // First painted frame: the startup timeline ends here
             if (!Boot.Logged) Boot.Ready();
             inRender = false;
@@ -453,7 +460,7 @@ namespace Deskmate
                    (flipLinear != 0 && flipLinear != 1) || (now - switchedUtc).TotalSeconds < (PanelTransition ? (Anim.Reduced ? 0 : 0.22) : 0.5) || snapshot != null ||
                    (toast != null && (now - toast.ShownUtc).TotalSeconds < 1.2) || PanelMoving() || ViewsMoving(now) || (current == View.Idle && clockRoller.Moving(now)) || ApproveArming(now) ||
                    ThemeMoving(now) ||
-                   FlyersMoving(now) || SwitchesMoving() || prompterSizeMoved || !collapse.Settled || !tabNudge.Settled || brightRoller.Moving(now) || !brightBar.Settled || EdgeMoving(now);
+                   FlyersMoving(now) || SwitchesMoving() || prompterSizeMoved || !collapse.Settled || !tabNudge.Settled || brightRoller.Moving(now) || !brightBar.Settled || EdgeMoving(now) || RitualMoving(now) || RollMoving(now) || DropFxMoving();
         }
     }
 }

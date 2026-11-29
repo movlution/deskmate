@@ -58,6 +58,11 @@ namespace Deskmate
             // Two-line widgets need a taller plate, so it sits closer to the edge
             const float WidgetIn = 6;
             float WidgetR { get { return Math.Max(4f, Curve - WidgetIn); } }
+            // Bar text follows the Windows text size as far as a two-line widget still fits the bar
+            // (the date line's foot sits 17.6 below centre at 100 %), like the Island's fit
+            float TextK { get { return Ink.TextScale <= 1f ? 1f : Math.Max(1f, Math.Min(Ink.TextScale, (BarH / 2 - WidgetIn - 1) / 17.6f)); } }
+            // The px to ask Ink for so bar text lands at TextK
+            float Tx(float px) { return px * TextK / Ink.TextScale; }
             // Radius per plate height, for plates that grow with a magnified icon
             float PlateK { get { return PlateR / PlateH; } }
             // Capsule ends: widgets and tray bring their own inset; an app slot
@@ -603,10 +608,10 @@ namespace Deskmate
             float ClockWidth()
             {
                 var now = DateTime.Now;
-                string key = Fmt.Clock(now) + now.Date.Ticks;
+                string key = Fmt.Clock(now) + now.Date.Ticks + "|" + Ink.Epoch + "|" + BarH;
                 if (key == clockFor) return clockW;
                 clockFor = key;
-                float a = p.Measure(Fmt.Clock(now), Ink.Semi(12.5f)), b = p.Measure(now.ToString("d MMM yyyy", Fmt.Id), Ink.Small(11f));
+                float a = p.Measure(Fmt.Clock(now), Ink.Semi(Tx(12.5f))), b = p.Measure(now.ToString("d MMM yyyy", Fmt.Id), Ink.Small(Tx(11f)));
                 return clockW = Math.Max(a, b) + 18;
             }
 
@@ -624,19 +629,27 @@ namespace Deskmate
                 return list;
             }
 
-            static float WidgetW(string id)
+            // Design width, wider when a line of its text needs it (larger text, 12-hour clock)
+            float WidgetW(string id)
             {
+                var now = DateTime.Now;
                 switch (id)
                 {
-                    case "clock": return 86;
+                    case "clock": return Fit(86, 14, Fmt.Clock(now), Ink.Display(Tx(18f)), now.ToString("ddd, d MMM", Fmt.Id), Ink.Small(Tx(11f)));
                     case "media": return 196;
-                    case "ai": return 108;
-                    case "timer": return 98;
-                    case "weather": return 92;
-                    case "system": return 106;
-                    case "battery": return 112;
+                    case "ai": { string big, small; AiText(out big, out small); return Fit(108, 44, big, Ink.Semi(Tx(13.5f)), small, Ink.Small(Tx(11f))); }
+                    case "timer": return Fit(98, 42, isle.TimerClock(), Ink.Semi(Tx(13.5f)), isle.TimerLabel(), Ink.Small(Tx(11f)));
+                    case "weather": return isle.weather == null ? 92 : Fit(92, 37, isle.weather.Temp + "°", Ink.Semi(Tx(14f)), WeatherWord(isle.weather.Code), Ink.Small(Tx(11f)));
+                    case "system": return 106 + 64 * (TextK - 1);
+                    case "battery": return Fit(112, 46, Ink.Percent(isle.battery), Ink.Semi(Tx(14f)), isle.onAc ? Lang.T("mengisi daya") : Lang.T("Baterai"), Ink.Small(Tx(11f)));
                 }
                 return 80;
+            }
+
+            // side: the text's left offset plus its right air; at most twice the design width, then ellipsis
+            float Fit(float min, float side, string a, Font fa, string b, Font fb)
+            {
+                return Math.Min(min * 2, Math.Max(min, side + (float)Math.Ceiling(Math.Max(p.Measure(a, fa), p.Measure(b, fb)))));
             }
 
             // Windows' own speaker, network and power icons: the status cluster shows those

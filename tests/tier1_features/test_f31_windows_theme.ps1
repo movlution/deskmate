@@ -128,4 +128,29 @@ Describe "Feature 31: Windows-aligned theme system" {
 
         Reset-DeskmateTheme -Light $false
     }
+
+    It "Keeps Windows high-contrast button, disabled, selection, and focus colors semantic" {
+        $kit = Get-DeskmateType "KitInk"
+        $hc = $inkType.GetField("HighContrast", $flags)
+        $prev = $hc.GetValue($null)
+        try {
+            $hc.SetValue($null, $true)
+            $pair = $kit.GetMethod("ButtonColors", $flags)
+            $colors = [object[]]@($true, $false, [Drawing.Color]::Empty, [Drawing.Color]::Empty)
+            [void]$pair.Invoke($null, $colors)
+            Assert-Equal ([Drawing.SystemColors]::ButtonFace.ToArgb()) $colors[2].ToArgb() "Resting button fill is ButtonFace, not the separator"
+            Assert-Equal ([Drawing.SystemColors]::ControlText.ToArgb()) $colors[3].ToArgb() "Resting ButtonFace uses ControlText"
+            $colors[1] = $true
+            [void]$pair.Invoke($null, $colors)
+            Assert-Equal ([Drawing.SystemColors]::Highlight.ToArgb()) $colors[2].ToArgb() "Selection fill uses Highlight"
+            Assert-Equal ([Drawing.SystemColors]::HighlightText.ToArgb()) $colors[3].ToArgb() "Highlight uses HighlightText"
+            $colors[0] = $false
+            [void]$pair.Invoke($null, $colors)
+            Assert-Equal ([Drawing.SystemColors]::ButtonFace.ToArgb()) $colors[2].ToArgb() "Disabled controls keep a neutral fill"
+            Assert-Equal ([Drawing.SystemColors]::GrayText.ToArgb()) $colors[3].ToArgb() "Disabled ink follows Windows GrayText"
+            Assert-Equal ([Drawing.SystemColors]::WindowText.ToArgb()) (Get-DeskmateStaticProperty "KitInk" "Line").ToArgb() "Separator stays WindowText"
+            Assert-Equal ([Drawing.SystemColors]::Highlight.ToArgb()) (Get-DeskmateStaticProperty "KitInk" "Focus").ToArgb() "Focus ring uses the Windows accent"
+        }
+        finally { $hc.SetValue($null, $prev) }
+    }
 }

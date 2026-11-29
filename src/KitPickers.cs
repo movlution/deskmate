@@ -312,7 +312,29 @@ namespace Deskmate
             if (h != null) h(v);
         }
 
-        float LabelW { get { return ShowValue ? 84 * Ui : 0; } }
+        float valueW = -1, valueUi;
+        int valueEpoch;
+
+        // Value text column; at larger text it fits the widest value, so no step is cut
+        internal float ValueWidth(float s)
+        {
+            if (!ShowValue) return 0;
+            if (Ink.TextScale <= 1f) return 84 * s;
+            if (valueW < 0 || valueUi != s || valueEpoch != Ink.Epoch)
+            {
+                var f = Ink.Text(12f * s);
+                int n = Step > 0 ? Math.Max(0, (Maximum - Minimum) / Step) : 0;
+                float w = TextRenderer.MeasureText(Format(Maximum), f).Width;
+                for (int i = 0; i <= n; i += Math.Max(1, n / 200))
+                    w = Math.Max(w, TextRenderer.MeasureText(Format(Minimum + i * Step), f).Width);
+                valueW = Math.Max(84 * s, w + 2 * s);
+                valueUi = s;
+                valueEpoch = Ink.Epoch;
+            }
+            return valueW;
+        }
+
+        float LabelW { get { return ValueWidth(Ui); } }
 
         RectangleF Track { get { float s = Ui, l = LabelW; return new RectangleF(l + 10 * s, Height / 2f - 2 * s, Width - l - 20 * s, 4 * s); } }
 
@@ -359,7 +381,12 @@ namespace Deskmate
             Fill(g, new RectangleF(t.X, t.Y, Math.Max(t.Height, t.Width * f), t.Height), t.Height / 2, Enabled ? KitInk.Accent : KitInk.Disabled);
             float r = (8f + (dragging ? 1.5f : 1.1f) * ht) * s, cx = t.X + t.Width * f, cy = t.Y + t.Height / 2;
             var knob = new RectangleF(cx - r, cy - r, r * 2, r * 2);
-            if (Enabled)
+            if (Ink.HighContrast)
+            {
+                KitInk.FillRound(g, knob, r, SystemColors.ButtonFace);
+                KitInk.ControlEdge(g, knob, r, Enabled ? SystemColors.ControlText : SystemColors.GrayText);
+            }
+            else if (Enabled)
             {
                 KitInk.Lift(g, knob, r, s * (1f + 0.25f * ht));
                 KitInk.FillRound(g, knob, r, KitInk.Knob);
@@ -368,7 +395,7 @@ namespace Deskmate
             }
             else KitInk.FillRound(g, knob, r, KitInk.Disabled);
             if (ShowValue)
-                TextRenderer.DrawText(g, Format(Value), Ink.Text(12f * s), new Rectangle(0, 0, (int)LabelW, Height), Enabled ? KitInk.Sub : KitInk.Faint,
+                TextRenderer.DrawText(g, Format(Value), Ink.Text(12f * s), new Rectangle(0, 0, (int)LabelW, Height), Enabled ? KitInk.Sub : KitInk.DisabledText,
                     TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
             Ring(g, new RectangleF(1, 1, Width - 3, Height - 3), Ink.RadiusControl * s);
         }

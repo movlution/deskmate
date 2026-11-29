@@ -9,7 +9,7 @@ namespace Deskmate
 {
     // Illustrated Dock system buttons (assets/dock): Start, Task view, Work, Suruh, Rak.
     // The atlas is embedded by build.cmd; cell order matches assets/dock/make_icons.py IDS.
-    // Scaled copies are cached per pixel size, so paints only blit. A missing atlas falls back to glyphs.
+    // Scaled copies are cached per pixel size, so paints only blit. A missing atlas, or High Contrast, falls back to glyphs.
     static class DockArt
     {
         static readonly string[] Ids = { "start", "taskview", "work", "suruh", "shelf" };
@@ -46,14 +46,14 @@ namespace Deskmate
 
         public static bool Has(string id)
         {
-            return Array.IndexOf(Ids, id) >= 0 && Atlas() != null;
+            return !Ink.HighContrast && Array.IndexOf(Ids, id) >= 0 && Atlas() != null;
         }
 
         // The tile for id at px × px device pixels, or null when there is no art.
         public static Bitmap Get(string id, int px)
         {
             int idx = Array.IndexOf(Ids, id);
-            if (idx < 0 || px < 4) return null;
+            if (idx < 0 || px < 4 || Ink.HighContrast) return null;
             var src = Atlas();
             if (src == null) return null;
             px = Math.Min(px, 512);

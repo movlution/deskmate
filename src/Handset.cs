@@ -270,7 +270,7 @@ namespace Deskmate
         {
             if (!PhonePaired)
             {
-                EmptyState(new RectangleF(0, PanelTop, w, h - PanelTop), IcoPhone, Lang.T("HP belum tersambung"), Lang.T("Tepi di Android, satu Wi-Fi dengan laptop"), Lang.T("Hubungkan"), "phoneLink", delegate { OpenPrefs("phone"); }, PillKind.Secondary);
+                EmptyState(new RectangleF(0, PanelTop, w, h - PanelTop), IcoPhone, Lang.T("HP belum tersambung"), Lang.T("Tepi di Android, satu Wi-Fi dengan laptop"), Lang.T("Hubungkan"), "phoneLink", delegate { OpenPrefs("phone"); }, PillKind.Primary);
                 return;
             }
             float x0 = Ink.ModuleInset, full = w - 2 * x0, y = PanelTop + 2, keep = p.Alpha, dy;
@@ -353,7 +353,7 @@ namespace Deskmate
                 if (ry + XferRowH > r.Bottom + 1) break;
                 p.Icon(t.Incoming ? '' : '', 13f, p.T.Sub, r.X + pad + 8, cy);
                 float tx = r.X + pad + 26, right = r.Right - pad;
-                string state = t.Failed ? Lang.T("Gagal") : t.Done ? (t.Incoming ? Lang.T("Di Rak") : Lang.T("Terkirim")) : Fmt.Bytes(t.Got) + " / " + Fmt.Bytes(t.Size);
+                string state = t.Failed ? Lang.T("Gagal") : t.Done ? (t.Incoming ? Lang.T("Di rak") : Lang.T("Terkirim")) : Fmt.Bytes(t.Got) + " / " + Fmt.Bytes(t.Size);
                 float sw = Math.Min(130, p.Measure(state, Ink.Small(11f))) + 4;
                 p.TextRight(state, Ink.Small(11f), t.Failed ? p.T.Negative : p.T.Sub, right, cy - (t.Done ? 0 : 5));
                 p.Text(t.Name, Ink.Text(12.5f), p.T.Text, tx, cy - (t.Done ? 0 : 5), right - sw - tx - 8, StringAlignment.Near);

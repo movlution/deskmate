@@ -19,6 +19,8 @@ namespace Deskmate
             {
                 bool on = settings.GetBool("dockbar.on", false), replacing = settings.GetBool("dockbar.replace", false);
                 var depControls = new List<System.Windows.Forms.Control>();
+                var depRows = new List<KitRow>();
+                Action<KitRow> addDep = r => { r.Enabled = on; depRows.Add(r); add(r); };
                 KitSlider revealDelay = null;
                 KitSwitch onDesk = null, reserve = null;
                 KitSegmented hideSeg = null;
@@ -27,6 +29,8 @@ namespace Deskmate
                     bool dockOn = settings.GetBool("dockbar.on", false);
                     string hideNow = settings.Get("dockbar.hide", "never");
                     foreach (var c in depControls) if (!c.IsDisposed) c.Enabled = dockOn;
+                    // Whole rows dim with the Dock switch, not just their controls
+                    foreach (var r in depRows) if (!r.IsDisposed) r.Enabled = dockOn;
                     if (revealDelay != null && !revealDelay.IsDisposed) revealDelay.Enabled = dockOn && hideNow != "never";
                     if (onDesk != null && !onDesk.IsDisposed) onDesk.Enabled = dockOn && hideNow == "auto";
                     if (reserve != null && !reserve.IsDisposed) reserve.Enabled = dockOn && !replacing && hideNow == "never";
@@ -40,19 +44,19 @@ namespace Deskmate
                 depControls.Add(replace);
                 var replaceRow = Row(Lang.T("Ganti taskbar Windows"), Lang.T("Ikon tray tersembunyi bisa dibuka dari setiap Dock"), replace);
                 replaceRow.Glyph = (char)0xE75B;
-                add(replaceRow);
+                addDep(replaceRow);
 
                 cap(Lang.T("Tampilan"));
                 string style = settings.Get("dockbar.style", "float");
                 var styleSeg = Seg(new[] { Lang.T("Mengambang"), Lang.T("Selebar layar") }, style == "full" ? 1 : 0, i => island.SetDockChoice("dockbar.style", i == 1 ? "full" : "float"));
                 styleSeg.Enabled = on;
                 depControls.Add(styleSeg);
-                add(Row(Lang.T("Bentuk"), null, styleSeg));
+                addDep(Row(Lang.T("Bentuk"), null, styleSeg));
                 string size = settings.Get("dockbar.size", "m");
                 var sizeSeg = Seg(new[] { Lang.T("Kecil"), Lang.T("Sedang"), Lang.T("Besar") }, size == "s" ? 0 : size == "l" ? 2 : 1, i => island.SetDockChoice("dockbar.size", i == 0 ? "s" : i == 2 ? "l" : "m"));
                 sizeSeg.Enabled = on;
                 depControls.Add(sizeSeg);
-                add(Row(Lang.T("Ukuran ikon"), null, sizeSeg));
+                addDep(Row(Lang.T("Ukuran ikon"), null, sizeSeg));
                 int mag = settings.GetBool("dockbar.magnify", true) ? settings.GetInt("dockbar.mag", 150) : 100;
                 var magSlider = Slider(100, 200, 10, mag, v => v <= 100 ? Lang.T("Mati") : v + "%", v =>
                 {
@@ -63,7 +67,7 @@ namespace Deskmate
                 depControls.Add(magSlider);
                 var magRow = Row(Lang.T("Perbesar saat disorot"), Lang.T("Ikon membesar seperti gelombang mengikuti kursor"), magSlider);
                 magRow.Glyph = (char)0xE8A3;
-                add(magRow);
+                addDep(magRow);
 
                 cap(Lang.T("Perilaku"));
                 string hide = settings.Get("dockbar.hide", "never");
@@ -74,70 +78,70 @@ namespace Deskmate
                 });
                 hideSeg.Enabled = on;
                 depControls.Add(hideSeg);
-                add(Row(Lang.T("Sembunyikan dock"), Lang.T("Muncul lagi saat kursor menyentuh tepi bawah"), hideSeg));
+                addDep(Row(Lang.T("Sembunyikan dock"), Lang.T("Muncul lagi saat kursor menyentuh tepi bawah"), hideSeg));
                 revealDelay = Slider(0, 2000, 100, Math.Max(0, Math.Min(2000, settings.GetInt("dockbar.revealdelay", 0))),
                     v => v == 0 ? Lang.T("Langsung") : v + " ms",
                     v => { settings.Set("dockbar.revealdelay", v); settings.SaveDeferred(); });
                 revealDelay.Enabled = on && hide != "never";
-                add(Row(Lang.T("Jeda sebelum muncul"), Lang.T("Berapa lama kursor harus berhenti di tepi bawah; klik tepi tetap langsung membuka"), revealDelay));
+                addDep(Row(Lang.T("Jeda sebelum muncul"), Lang.T("Berapa lama kursor harus berhenti di tepi bawah; klik tepi tetap langsung membuka"), revealDelay));
                 onDesk = Switch("dockbar.desktop", true, null);
                 onDesk.Enabled = on && hide == "auto";
-                add(Row(Lang.T("Tetap tampil di desktop kosong"), Lang.T("Saat sembunyi otomatis dan tidak ada jendela di depan"), onDesk));
+                addDep(Row(Lang.T("Tetap tampil di desktop kosong"), Lang.T("Saat sembunyi otomatis dan tidak ada jendela di depan"), onDesk));
                 var capture = Switch("dockbar.capture", false, null);
                 capture.Enabled = on;
                 depControls.Add(capture);
                 var captureRow = Row(Lang.T("Tampil di rekaman layar"), Lang.T("Ikut screenshot dan screen share, tanpa efek kaca"), capture);
                 captureRow.Glyph = (char)0xE722;
-                add(captureRow);
+                addDep(captureRow);
                 reserve = Switch("dockbar.reserve", true, null);
                 reserve.Enabled = on && !replacing && hide == "never";
-                add(Row(Lang.T("Sisakan ruang untuk dock"), replacing ? Lang.T("Selalu, selama menggantikan taskbar") : Lang.T("Jendela yang dimaksimalkan berhenti di atas dock"), reserve));
+                addDep(Row(Lang.T("Sisakan ruang untuk dock"), replacing ? Lang.T("Selalu, selama menggantikan taskbar") : Lang.T("Jendela yang dimaksimalkan berhenti di atas dock"), reserve));
                 var previews = Switch("dockbar.previews", true, null);
                 previews.Enabled = on;
                 depControls.Add(previews);
                 var previewRow = Row(Lang.T("Pratinjau jendela"), Lang.T("Isi jendela langsung, saat kursor di atas aplikasi yang terbuka"), previews);
                 previewRow.Glyph = (char)0xE7C4;
-                add(previewRow);
+                addDep(previewRow);
                 var cardMotion = Switch(DockWindowMotion.Setting, true, null);
                 cardMotion.Enabled = on;
                 depControls.Add(cardMotion);
-                add(Row(Lang.T("Animasi kartu jendela"), Lang.T("Efek kartu pada bingkai jendela dan ikon Dock"), cardMotion));
+                addDep(Row(Lang.T("Animasi kartu jendela"), Lang.T("Efek kartu pada bingkai jendela dan ikon Dock"), cardMotion));
                 var badges = Switch("dockbar.badges", true, null);
                 badges.Enabled = on;
                 depControls.Add(badges);
                 var badgeRow = Row(Lang.T("Angka notifikasi"), Lang.T("Jumlah notifikasi Windows di ikon aplikasinya"), badges);
                 badgeRow.Glyph = (char)0xEA8F;
-                add(badgeRow);
+                addDep(badgeRow);
                 if (replacing)
                 {
                     var view = Switch("dockbar.taskview", false, null);
                     view.Enabled = on;
                     depControls.Add(view);
-                    add(Row(Lang.T("Tombol semua jendela"), Lang.T("Task View, sama dengan Win+Tab"), view));
+                    addDep(Row(Lang.T("Tombol semua jendela"), Lang.T("Task View, sama dengan Win+Tab"), view));
                     var winkey = Switch("dockbar.winkey", true, null);
                     winkey.Enabled = on;
                     depControls.Add(winkey);
                     var winkeyRow = Row(Lang.T("Tombol Windows membuka Deskmate Start"), Lang.T("Juga Win+S, Win+A, Win+N, Win+W, Win+X, dan Ctrl+Esc; pintasan Win lain tetap jalan"), winkey);
                     winkeyRow.Glyph = (char)0xE765;
-                    add(winkeyRow);
+                    addDep(winkeyRow);
                 }
 
                 var work = Switch("dockbar.work", true, null);
                 work.Enabled = on;
                 depControls.Add(work);
-                add(Row(Lang.T("Tombol tugas dan catatan"), Lang.T("Satu tombol untuk mengakses Tugas dan catatan"), work));
+                addDep(Row(Lang.T("Tombol tugas dan catatan"), Lang.T("Satu tombol untuk mengakses Tugas dan catatan"), work));
                 var suruh = Switch("dockbar.suruh", true, null);
                 suruh.Enabled = on;
                 depControls.Add(suruh);
                 var suruhRow = Row(Lang.T("Tombol Suruh Deskmate"), Lang.T("Satu tombol untuk membuka obrolan Suruh Deskmate"), suruh);
                 suruhRow.Glyph = (char)0xE8F2;
-                add(suruhRow);
+                addDep(suruhRow);
                 var dockShelf = Switch("dockbar.shelf", true, null);
                 dockShelf.Enabled = on;
                 depControls.Add(dockShelf);
                 var dockShelfRow = Row(Lang.T("Rak di Dock"), Lang.T("Seret berkas, gambar, atau teks ke dock untuk menahannya, lalu seret ke aplikasi lain"), dockShelf);
                 dockShelfRow.Glyph = IcoShelf;
-                add(dockShelfRow);
+                addDep(dockShelfRow);
 
                 cap(Lang.T("Widget"));
                 string[] notes = { "Jam dan tanggal; klik membuka Ringkasan", "Sampul, judul, dan tombol putar", "Pemakaian tertinggi dan agen yang bekerja", "Saat timer berjalan", "Butuh kota di Pengaturan › Cuaca & Pengingat", "Hanya di laptop", "CPU dan RAM, dibaca tiap 3 detik" };
@@ -151,7 +155,7 @@ namespace Deskmate
                     depControls.Add(ws);
                     var wr = Row(Lang.T(DockWidgetNames[i]), Lang.T(notes[i]), ws);
                     wr.Glyph = glyphs[i];
-                    add(wr);
+                    addDep(wr);
                 }
 
                 cap(Lang.T("Aplikasi tersemat"));

@@ -20,9 +20,12 @@ namespace Deskmate
         readonly KitSwitch mirror = new KitSwitch();
         readonly Label title = new Label(), markHint = new Label(), count = new Label(), keysCap = new Label(), sizeHint = new Label();
         readonly KeyList keys = new KeyList();
+        // Everything above the footer; scrolls when large text outgrows the window
+        readonly Panel body = new Panel { AutoScroll = true };
         readonly List<string> names = new List<string>();
         readonly string lastText;
         readonly bool live;
+        bool layingOut;
         bool picking, ready;
 
         public event Action Changed;
@@ -47,7 +50,6 @@ namespace Deskmate
             TopMost = true;
 
             title.Text = Lang.T("Teleprompter");
-            title.AutoSize = true;
             title.UseMnemonic = false;
 
             library.AccessibleName = Lang.T("Daftar naskah");
@@ -80,8 +82,10 @@ namespace Deskmate
             mirror.CheckedChanged += delegate { Notify(); };
             foreach (var r in new[] { speedRow, sizeRow, shadeRow, mirrorRow }) { r.Controls.Add(r.Field); group.Controls.Add(r); }
 
-            Controls.AddRange(new Control[] { title, library, import, keep, remove, well, markHint, count, group, keysCap, keys, sizeHint, cancel, start });
+            body.Controls.AddRange(new Control[] { title, library, import, keep, remove, well, markHint, count, group, keysCap, keys });
+            Controls.AddRange(new Control[] { body, sizeHint, cancel, start });
             int tab = 0;
+            foreach (Control c in body.Controls) c.TabIndex = tab++;
             foreach (Control c in Controls) c.TabIndex = tab++;
             Fill(null);
             Count();
@@ -128,10 +132,8 @@ namespace Deskmate
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
-            // Small screens: shrink to fit
             var area = Screen.FromPoint(Cursor.Position).WorkingArea;
-            float fit = Math.Min((area.Width - 40) / (Ui * DesignW), (area.Height - 60) / (Ui * DesignH));
-            if (fit < 1) Ui *= fit;
+            Location = area.Location;
             Relayout();
             Location = new Point(area.X + (area.Width - Width) / 2, area.Y + (area.Height - Height) / 2);
         }
@@ -141,62 +143,166 @@ namespace Deskmate
         public override void Relayout()
         {
             float s = Ui;
-            Func<float, int> u = v => (int)Math.Round(v * s);
-            BackColor = KitInk.Window;
+            BackColor = body.BackColor = KitInk.Window;
             ForeColor = KitInk.Text;
             Native.DarkFrame(Handle, !Ink.Light);
-            ClientSize = new Size(u(DesignW), u(DesignH));
-            title.Font = UiFont(24f);
+            Native.ThemeScroll(body);
+            title.Font = Ink.Text(24f * s);
             title.ForeColor = KitInk.Text;
             title.BackColor = KitInk.Window;
-            title.Location = new Point(u(28), u(20));
-            foreach (var l in new[] { markHint, count, keysCap, sizeHint }) { l.Font = UiFont(12f); l.ForeColor = KitInk.Sub; l.BackColor = KitInk.Window; }
-
-            // Left: library and script
-            int left = u(28), leftW = u(428), top = u(74);
-            int x = left + leftW;
-            foreach (var b in new[] { remove, keep, import })
+            foreach (var l in new[] { markHint, count, keysCap, sizeHint }) { l.Font = Ink.Text(12f * s); l.ForeColor = KitInk.Sub; l.BackColor = KitInk.Window; }
+            foreach (var b in new KitButton[] { library, import, keep, remove }) b.Font = Ink.Text(12.5f * s);
+            start.Font = cancel.Font = Ink.Text(13f * s);
+            group.BackColor = KitInk.Group;
+            var max = MaxClientArea();
+            layingOut = true;
+            ClientSize = new Size(Math.Min((int)Math.Round(DesignW * s), max.Width), Math.Min((int)Math.Round(DesignH * s), max.Height));
+            int lack = Place();
+            if (lack > 0 && ClientSize.Height < max.Height)
             {
-                b.Font = UiFont(12.5f);
-                int bw = TextRenderer.MeasureText(b.Text, b.Font).Width + u(32);
-                x -= bw;
-                b.SetBounds(x, top, bw, u(30));
-                x -= u(8);
+                ClientSize = new Size(ClientSize.Width, Math.Min(max.Height, ClientSize.Height + lack));
+                Place();
             }
-            library.Font = UiFont(12.5f);
-            library.SetBounds(left, top, x - left, u(30));
-            int keysTop = u(358), keysH = u(198), bottom = keysTop + keysH;
-            well.SetBounds(left, u(116), leftW, bottom - u(28) - u(116));
-            well.Place(s);
-            markHint.SetBounds(left + u(4), well.Bottom + u(6), u(260), u(20));
-            count.SetBounds(left + leftW - u(164), well.Bottom + u(6), u(160), u(20));
+            layingOut = false;
+            Invalidate(true);
+        }
 
-            // Right: look rows and shortcuts
-            int right = u(480), rightW = u(312), y = 0;
+        protected override void OnResize(EventArgs e) { base.OnResize(e); if (IsHandleCreated && !layingOut) Place(); }
+
+        // Lays out to the client size; returns the height the body still lacks (it scrolls meanwhile)
+        int Place()
+        {
+            float s = Ui;
+            Func<float, int> u = v => (int)Math.Round(v * s);
+            int W = ClientSize.Width, H = ClientSize.Height, m = u(28);
+
+            // Footer: resize hint beside the actions, above them once it can't share the row
+            int bh = start.PreferredControlHeight(u(32), s);
+            int inner = Math.Max(1, W - 2 * m);
+            int sw = Math.Min(inner, Math.Max(u(96), TextRenderer.MeasureText(start.Text, start.Font).Width + u(36)));
+            int cw = Math.Min(inner, Math.Max(u(84), TextRenderer.MeasureText(cancel.Text, cancel.Font).Width + u(36)));
+            bool stackActions = sw + cw + u(8) > inner;
+            int hintW = inner - sw - cw - u(28);
+            bool hintAbove = stackActions || hintW < u(160);
+            if (hintAbove) hintW = Math.Max(1, inner - u(4));
+            int hintH = KitInk.WrapH(sizeHint.Text, sizeHint.Font, hintW);
+            int rowH = stackActions ? 2 * bh + u(8) : hintAbove ? bh : Math.Max(bh, hintH);
+            int by = H - u(22) - rowH;
+            start.SetBounds(W - m - sw, stackActions ? by + bh + u(8) : by + (rowH - bh) / 2, sw, bh);
+            cancel.SetBounds(stackActions ? W - m - cw : start.Left - u(8) - cw, stackActions ? by : start.Top, cw, bh);
+            int hy = hintAbove ? by - u(8) - hintH : by;
+            sizeHint.SetBounds(m + u(4), hy, hintW, hintAbove ? hintH : rowH);
+
+            body.SuspendLayout();
+            int scrollY = -body.AutoScrollPosition.Y;
+            body.AutoScrollPosition = Point.Empty;
+            body.SetBounds(0, 0, W, Math.Max(1, hy));
+            int need = Arrange(W, body.Height);
+            if (need > body.Height) need = Arrange(Math.Max(1, W - SystemInformation.VerticalScrollBarWidth), body.Height);
+            body.AutoScrollMinSize = need > body.Height ? new Size(0, need) : Size.Empty;
+            body.ResumeLayout();
+            body.AutoScrollPosition = new Point(0, scrollY);
+            return Math.Max(0, need - body.Height);
+        }
+
+        // Two panels across width w; the script well and key list fill height h. Returns the height used.
+        int Arrange(int w, int h)
+        {
+            float s = Ui;
+            Func<float, int> u = v => (int)Math.Round(v * s);
+            int m = u(28), gap = u(24);
+            int inner = Math.Max(1, w - 2 * m);
+            bool oneColumn = inner < u(520);
+            int rightW = oneColumn ? inner : Math.Min(u(312), (inner - gap) / 2);
+            int leftW = oneColumn ? inner : inner - gap - rightW;
+            int right = oneColumn ? m : m + leftW + gap;
+            title.SetBounds(m, u(20), inner, KitInk.WrapH(title.Text, title.Font, inner));
+            int top = Math.Max(u(74), title.Bottom + u(8));
+
+            // Left: library and its actions on one row, or the actions wrap below the library
+            int ch = KitInk.ControlH(library.Font, u(30), s), y = top, x = m + leftW, toolsW = -u(8);
+            var tools = new KitButton[] { import, keep, remove };
+            foreach (var b in tools)
+            {
+                b.Size = new Size(Math.Min(leftW, TextRenderer.MeasureText(b.Text, b.Font).Width + u(32)), ch);
+                toolsW += b.Width + u(8);
+            }
+            int libMin = Math.Max(u(120), TextRenderer.MeasureText(Lang.T("Naskah terakhir"), library.Font).Width + u(40));
+            if (libMin + u(8) + toolsW <= leftW)
+            {
+                for (int i = tools.Length - 1; i >= 0; i--) { x -= tools[i].Width; tools[i].Location = new Point(x, y); x -= u(8); }
+                library.SetBounds(m, y, x - m, ch);
+            }
+            else
+            {
+                library.SetBounds(m, y, leftW, ch);
+                y += ch + u(8);
+                x = m;
+                foreach (var b in tools)
+                {
+                    if (x > m && x + b.Width > m + leftW) { x = m; y += ch + u(8); }
+                    b.Location = new Point(x, y);
+                    x += b.Width + u(8);
+                }
+            }
+            int wellTop = y + ch + u(12);
+            int usable = Math.Max(1, leftW - u(8));
+            int countW = Math.Min(usable, Math.Max(u(160), TextRenderer.MeasureText(Lang.F("{0} kata · {1}", 99999, "999:59"), count.Font).Width));
+            int inlineMarkW = usable - countW - u(8);
+            // Use the reserved count width, not the changing text, so typing cannot shift the layout.
+            bool markAbove = inlineMarkW < u(80)
+                || (Ink.TextScale > 1f && TextRenderer.MeasureText(markHint.Text, markHint.Font).Width > inlineMarkW);
+            int markW = markAbove ? usable : inlineMarkW;
+            int markH = Math.Max(u(20), KitInk.WrapH(markHint.Text, markHint.Font, markW));
+            int countH = (int)KitInk.LineH(count.Font, u(20), s);
+            int hintRow = markAbove ? markH + u(4) + countH : Math.Max(markH, countH);
+            int minWell = Math.Max(u(120), Ink.Text(14f * s).Height * 3 + u(24));
+            int leftMin = wellTop + minWell + u(6) + hintRow + u(2) + u(22);
+            // An overflowing settings column must not stretch the script below the viewport.
+            int leftBottom = Math.Max(oneColumn ? 0 : h, leftMin) - u(22);
+            well.SetBounds(m, wellTop, leftW, leftBottom - u(2) - hintRow - u(6) - wellTop);
+            well.Place(s);
+            int markY = well.Bottom + u(6);
+            markHint.SetBounds(m + u(4), markY, markW, markAbove ? markH : hintRow);
+            count.SetBounds(m + leftW - countW - u(4), markAbove ? markHint.Bottom + u(4) : markY, countW, markAbove ? countH : hintRow);
+
+            // Right: look rows keep the control beside the text while both fit, else it goes below
+            int ry = 0;
+            Font titleFont = Ink.Text(13f * s), detailFont = Ink.Text(11.5f * s);
             foreach (Control c in group.Controls)
             {
                 var r = (KitRow)c;
-                r.SetBounds(0, y, rightW, u(60));
-                if (r.Field is KitSlider) r.Field.Size = new Size(u(136), u(30));
-                else r.Field.Size = new Size(u(46), u(26));
-                r.Field.Location = new Point(r.Width - r.Field.Width - u(16), (r.Height - r.Field.Height) / 2);
-                y += r.Height;
+                var slider = r.Field as KitSlider;
+                var fs = slider != null ? new Size(u(136), u(30)) : new Size(u(46), u(26));
+                int tx = (int)r.TextX(s), textW = rightW - fs.Width - u(28) - tx;
+                string detail = slider != null ? slider.Format(slider.Maximum) : r.Detail;
+                r.StackField = TextRenderer.MeasureText(r.Title, titleFont).Width > textW || TextRenderer.MeasureText(detail, detailFont).Width > textW;
+                int rh;
+                if (r.StackField)
+                {
+                    int block = r.TextBlockHeight(s, rightW - tx - u(16));
+                    r.Field.Bounds = new Rectangle(tx, u(8) + block + u(6), slider != null ? rightW - tx - u(16) : fs.Width, fs.Height);
+                    rh = r.Field.Bottom + u(12);
+                }
+                else
+                {
+                    rh = Math.Max(u(60), r.TextBlockHeight(s, textW) + u(16));
+                    r.Field.Bounds = new Rectangle(rightW - fs.Width - u(16), (rh - fs.Height) / 2, fs.Width, fs.Height);
+                }
+                r.SetBounds(0, ry, rightW, rh);
+                r.Invalidate();
+                ry += rh;
             }
-            group.BackColor = KitInk.Group;
-            group.SetBounds(right, top, rightW, y);
-            keysCap.SetBounds(right + u(12), group.Bottom + u(18), rightW - u(12), u(20));
-            keys.SetBounds(right, keysTop, rightW, keysH);
+            group.SetBounds(right, oneColumn ? count.Bottom + gap : top, rightW, ry);
+            int capW = rightW - u(12);
+            keysCap.SetBounds(right + u(12), group.Bottom + u(18), capW, Math.Max(u(20), KitInk.WrapH(keysCap.Text, keysCap.Font, capW)));
+            int keysTop = keysCap.Bottom + u(6);
+            int rightMin = keysTop + keys.MinHeight(rightW, s) + u(22);
 
-            // Footer: resize hint, then actions
-            int fy = bottom + u(22), bh = u(32);
-            start.Font = UiFont(13f);
-            cancel.Font = UiFont(13f);
-            int sw = Math.Max(u(96), TextRenderer.MeasureText(start.Text, start.Font).Width + u(36));
-            int cw = Math.Max(u(84), TextRenderer.MeasureText(cancel.Text, cancel.Font).Width + u(36));
-            start.SetBounds(right + rightW - sw, fy, sw, bh);
-            cancel.SetBounds(start.Left - u(8) - cw, fy, cw, bh);
-            sizeHint.SetBounds(left + u(4), fy, cancel.Left - left - u(20), bh);
-            Invalidate(true);
+            int used = Math.Max(h, Math.Max(leftMin, rightMin)), bottom = used - u(22);
+            keys.SetBounds(right, keysTop, rightW, bottom - keysTop);
+            keys.Invalidate();
+            return used;
         }
 
         void Submit()

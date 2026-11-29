@@ -70,6 +70,7 @@ Audio combo dipecah menjadi:
 - `src/ComboAudio.cs` — voice state, startup, dan lifecycle mixer.
 - `src/ComboAudioBackend.cs` — resampling, WASAPI, fallback waveOut, dan loop mixer.
 - `src/ComboSynth.cs` — efek suara dan sintesis waveform.
+- `src/Achievements.cs`: evaluator pencapaian dari statistik tersimpan, penyimpanan tanggal, dan kartu island saat terbuka.
 
 Jadwal kelas dan dialog kalender dipecah menjadi:
 
@@ -133,6 +134,11 @@ Render dock dipecah menjadi:
 - `src/DockPaintFlyer.cs` — animasi flyer dan shatter.
 - `src/DockPaintChrome.cs` — label atas, tray, status, jam, dan shell.
 - `src/DockPaintLeft.cs` — widget kiri, ghost, media, AI, dan meter.
+- `src/DockA11y.cs`: setiap item Dock (aplikasi, Start, Kerja, Suruh, Rak, tray) terbaca sebagai tombol oleh pembaca layar.
+- `src/DockArrival.cs`: kedatangan kartu dock sekali jalan, berupa blok bertahap, kilau, dan garis tepi bertint ikon aplikasi.
+- `src/DockWarm.cs`: kompilasi JIT jalur gambar kartu dock sekali saat idle, di luar thread UI, supaya kartu pertama tidak tersendat.
+- `src/Ritual.cs`, `src/RitualIsland.cs`: ritual selesai sekali jalan, berupa percikan centang, cincin timer, bar XP dengan pegas, dan kilau kartu naik level.
+- `src/RollDigits.cs`, `src/ShelfDropFx.cs`: angka yang bergulir saat berubah, dan pendaratan berkas yang dilepas ke Rak atau Ubah format.
 
 Input dock dipecah menjadi:
 
@@ -189,7 +195,6 @@ Pengaturan dipecah menjadi:
 - `src/PrefsWindow.cs` — state, konstruktor, layout, page builder, dan `PageHeader`.
 - `src/PrefsPages.cs` — isi halaman pengaturan per kategori.
 - `src/PrefsLayout.cs` — baris update, tab, `TabGrip`, urutan kartu, dan kontrol tampilan.
-- `src/PrefsSideList.cs` — sidebar kategori dan aksesibilitasnya.
 - `src/PrefsThemePicker.cs` — pemilih kartu tema.
 - `src/PrefsCitySuggest.cs` — saran nama kota.
 

@@ -30,12 +30,10 @@ namespace Deskmate
                 var w = FindForm() as KitWindow;
                 float s = w != null ? w.Ui : 1;
                 var r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-                using (var path = Ink.Round(r, Math.Min(20 * s, r.Height / 2)))
-                {
-                    using (var b = new SolidBrush(KitInk.Group)) g.FillPath(b, path);
-                    // Focus: a stronger rim
-                    using (var pen = new Pen(Lit ? KitInk.Sub : KitInk.Line, Math.Max(1f, 1.2f * s))) g.DrawPath(pen, path);
-                }
+                float radius = Math.Min(20 * s, r.Height / 2);
+                KitInk.FillRound(g, r, radius, KitInk.Group);
+                // Focus: a stronger rim
+                KitInk.StrokeRound(g, r, radius, Lit ? KitInk.Sub : KitInk.Line, Math.Max(1f, 1.2f * s));
             }
         }
     }

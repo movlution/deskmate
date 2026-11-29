@@ -272,6 +272,7 @@ namespace Deskmate
                 Render();
                 if (card != null && !card.IsDisposed) card.GlassChanged();
                 if (sheet != null && !sheet.IsDisposed) sheet.GlassChanged();
+                if (!Dry) SheetWarm.Start();
             }
 
             public void SetGlobalOwner(bool owner)

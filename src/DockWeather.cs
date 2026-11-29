@@ -36,6 +36,7 @@ namespace Deskmate
             protected override void Draw()
             {
                 if (!isle.WeatherOn) { DrawSetup(); return; }
+                Reveal(0);
                 var city = isle.PrayCity();
                 p.Icon((char)0xE707, 13f, p.T.Sub, Pad + 10, 26);
                 p.Text(city != null ? (string)city[0] : Lang.T("Cuaca"), Ink.Semi(14f), p.T.Text, Pad + 26, 26, W - Pad * 2 - 26, StringAlignment.Near);
@@ -45,9 +46,12 @@ namespace Deskmate
                     p.Text(Lang.T("Memuat cuaca…"), Ink.Small(12.5f), p.T.Sub, Pad + 4, 76, W - Pad * 2, StringAlignment.Near);
                     return;
                 }
+                Reveal(1);
                 DrawNow(w);
                 float y = 196;
+                Reveal(2);
                 if (w.Hours.Count > 0) { DrawHours(w, y); y += HourH + 12; }
+                Reveal(3);
                 DrawDays(w, y);
                 p.Text(Lang.F("Diperbarui {0}", Fmt.Ago(w.Utc)), Ink.Small(11f), p.T.Sub, Pad + 4, H - Foot / 2, 200, StringAlignment.Near);
                 p.TextRight("Open-Meteo", Ink.Small(11f), p.T.Sub, W - Pad - 4, H - Foot / 2);
@@ -56,12 +60,23 @@ namespace Deskmate
             void DrawSetup()
             {
                 Caption(Lang.T("Cuaca"), Pad + 4, 26);
-                p.Text(Lang.T("Pilih kota dulu, untuk cuaca dan peringatan hujan"), Ink.Small(12f), p.T.Sub, Pad + 4, 60, W - Pad * 2, StringAlignment.Near);
+                string hint = Lang.T("Pilih kota dulu, untuk cuaca dan peringatan hujan");
+                var hintFont = Ink.Small(12f);
+                float hintW = W - 2 * Pad - 4;
+                float buttonY = 96;
+                if (p.Measure(hint, hintFont) <= hintW)
+                    p.Text(hint, hintFont, p.T.Sub, Pad + 4, 60, hintW, StringAlignment.Near);
+                else
+                {
+                    float hintH = p.WrapHeight(hint, hintFont, hintW) + 2;
+                    p.TextBox(hint, hintFont, p.T.Sub, new RectangleF(Pad + 4, 51, hintW, hintH));
+                    buttonY = Math.Max(buttonY, 51 + hintH + 10);
+                }
                 var f = Ink.Semi(12.5f);
                 string label = Lang.T("Pilih kota");
-                var b = new RectangleF(Pad, 96, p.Measure(label, f) + 36, 36);
+                var b = new RectangleF(Pad, buttonY, p.Measure(label, f) + 36, 36);
                 Hit(b, "setup");
-                p.FillRound(b, 18, hotId == "setup" ? KitInk.Deepen(p.T.Accent, p.T.OnAccent, 0.1f) : p.T.Accent);
+                p.FillRound(b, 12, hotId == "setup" ? KitInk.Deepen(p.T.Accent, p.T.OnAccent, 0.1f) : p.T.Accent);
                 p.TextCenter(label, f, p.T.OnAccent, b.X + b.Width / 2, b.Y + b.Height / 2);
             }
 

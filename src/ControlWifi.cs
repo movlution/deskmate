@@ -24,7 +24,7 @@ namespace Deskmate
             bool denied = !noAdapter && !radioOff && ctlWifiStatus == Wifi.ScanStatus.AccessDenied;
             if (noAdapter) { DrawControlSubNotice(listArea, Ink.IcoWifi, Lang.T("Tidak ada adaptor Wi-Fi"), null, null, null); return; }
             if (radioOff) { DrawControlSubNotice(listArea, Ink.IcoWifi, Lang.T("Wi-Fi mati"), Lang.T("Nyalakan Wi-Fi"), "ctlWifiPowerOn", actWifiPowerOn); return; }
-            if (denied) { DrawControlSubNotice(listArea, Ink.IcoLock, Lang.T("Perlu izin lokasi Windows"), Lang.T("Pengaturan Lokasi"), "ctlWifiLoc", actWifiLoc); return; }
+            if (denied) { DrawControlSubNotice(listArea, Ink.IcoLock, Lang.T("Perlu izin lokasi Windows"), Lang.T("Pengaturan lokasi"), "ctlWifiLoc", actWifiLoc); return; }
             if (ctlWifiNets.Count == 0)
             {
                 DrawControlSubNotice(listArea, Ink.IcoWifi, ctlWifiScanning ? Lang.T("Mencari jaringan…") : Lang.T("Tidak ada jaringan"), null, null, null);

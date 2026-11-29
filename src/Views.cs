@@ -12,7 +12,13 @@ namespace Deskmate
         float orbitPhase;
         const float LyricLineH = 30f;
 
+        // The layered viewport, not its reading fonts, owns the Island's text zoom.
         SizeF ViewSize(View v)
+        {
+            using (new Ink.LayoutText(true)) return MeasureView(v);
+        }
+
+        SizeF MeasureView(View v)
         {
             if (UprightNow(v)) return SideSize(v);
             switch (v)
@@ -83,6 +89,11 @@ namespace Deskmate
         }
 
         void DrawView(View v, float w, float h, DateTime now)
+        {
+            using (new Ink.LayoutText(true)) PaintView(v, w, h, now);
+        }
+
+        void PaintView(View v, float w, float h, DateTime now)
         {
             if (UprightNow(v)) { DrawSide(v, w, h, now); return; }
             switch (v)
@@ -251,7 +262,7 @@ namespace Deskmate
             string s = n > 9 ? "9+" : n.ToString();
             float r = 8.5f;
             p.Circle(cx, cy, r, p.T.Text);
-            p.TextCenter(s, Ink.Semi(10.5f), p.T.Bg, cx, cy);
+            p.TextCenter(s, Ink.Semi(11f), p.T.Bg, cx, cy);
         }
 
         // Music
@@ -269,6 +280,13 @@ namespace Deskmate
 
         readonly System.Collections.Generic.Dictionary<int, Bitmap> coverCache = new System.Collections.Generic.Dictionary<int, Bitmap>();
         Bitmap coverSource;
+        // The previous track's baked covers, kept under the new one while it fades in
+        readonly System.Collections.Generic.Dictionary<int, Bitmap> coverPrev = new System.Collections.Generic.Dictionary<int, Bitmap>();
+        DateTime coverSwapUtc = DateTime.MinValue;
+        const double CoverSeconds = 0.35;
+        System.Drawing.Imaging.ColorMatrix coverMx;
+        System.Drawing.Imaging.ImageAttributes coverAttr;
+        readonly PointF[] coverPts = new PointF[3];
 
         // Integer key: no string per frame
         int CoverKey(float size, float radius) { return ((int)Math.Round(size * 10) * 1000 + (int)Math.Round(radius * 10)) * 1000 + (int)Math.Round(scale * 100); }
@@ -287,18 +305,49 @@ namespace Deskmate
             return baked;
         }
 
+        // Calm, Reduced, High Contrast and a cover nobody sees swap at once, as before
+        void SwapCoverCache(Bitmap src)
+        {
+            ClearCoverPrev();
+            bool onScreen = current == View.Media || current == View.Lyric || current == View.Track || current == View.Panel;
+            bool fade = onScreen && coverSource != null && src != null && Anim.JuiceScale > 0f && !Ink.HighContrast;
+            foreach (var kv in coverCache)
+            {
+                if (fade) coverPrev[kv.Key] = kv.Value;
+                else kv.Value.Dispose();
+            }
+            coverCache.Clear();
+            coverSource = src;
+            coverSwapUtc = DateTime.UtcNow;
+        }
+
+        void ClearCoverPrev()
+        {
+            foreach (var b in coverPrev.Values) b.Dispose();
+            coverPrev.Clear();
+        }
+
+        bool CoverFading() { return coverPrev.Count > 0 && (DateTime.UtcNow - coverSwapUtc).TotalSeconds < CoverSeconds; }
+
+        void BlitCover(Bitmap baked, RectangleF dst, float alpha)
+        {
+            if (alpha >= 0.99f) { g.DrawImage(baked, dst); return; }
+            if (coverAttr == null) { coverMx = new System.Drawing.Imaging.ColorMatrix(); coverAttr = new System.Drawing.Imaging.ImageAttributes(); }
+            coverMx.Matrix33 = alpha;
+            coverAttr.SetColorMatrix(coverMx);
+            coverPts[0] = dst.Location;
+            coverPts[1] = new PointF(dst.Right, dst.Y);
+            coverPts[2] = new PointF(dst.X, dst.Bottom);
+            g.DrawImage(baked, coverPts, new RectangleF(0, 0, baked.Width, baked.Height), GraphicsUnit.Pixel, coverAttr);
+        }
+
         // Cover baked once per size
         void DrawCover(RectangleF r, float radius)
         {
             var src = mediaInfo.Cover;
             if (src != null)
             {
-                if (!ReferenceEquals(src, coverSource))
-                {
-                    foreach (var b in coverCache.Values) b.Dispose();
-                    coverCache.Clear();
-                    coverSource = src;
-                }
+                if (!ReferenceEquals(src, coverSource)) SwapCoverCache(src);
                 int key = CoverKey(r.Width, radius);
                 Bitmap baked;
                 if (!coverCache.TryGetValue(key, out baked))
@@ -309,14 +358,26 @@ namespace Deskmate
                 var mode = g.InterpolationMode;
                 g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
                 var dst = new RectangleF(r.X, r.Y, baked.Width / scale, baked.Height / scale);
-                if (p.Alpha >= 0.99f) g.DrawImage(baked, dst);
-                else
-                    using (var attr = new System.Drawing.Imaging.ImageAttributes())
+                float fadeIn = 1, settle = 0;
+                if (coverPrev.Count > 0)
+                {
+                    double t = (DateTime.UtcNow - coverSwapUtc).TotalSeconds / CoverSeconds;
+                    if (t >= 1) ClearCoverPrev();
+                    else
                     {
-                        attr.SetColorMatrix(new System.Drawing.Imaging.ColorMatrix { Matrix33 = p.Alpha });
-                        g.DrawImage(baked, new[] { dst.Location, new PointF(dst.Right, dst.Y), new PointF(dst.X, dst.Bottom) },
-                            new RectangleF(0, 0, baked.Width, baked.Height), GraphicsUnit.Pixel, attr);
+                        fadeIn = Ease.OutCubic((float)t);
+                        settle = 0.03f * Anim.JuiceScale * (1 - fadeIn);
+                        Bitmap old;
+                        if (coverPrev.TryGetValue(key, out old)) BlitCover(old, new RectangleF(r.X, r.Y, old.Width / scale, old.Height / scale), p.Alpha);
+                        else fadeIn = 1;
                     }
+                }
+                if (settle > 0)
+                {
+                    g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBilinear;
+                    dst.Inflate(dst.Width * settle / 2, dst.Height * settle / 2);
+                }
+                BlitCover(baked, dst, p.Alpha * fadeIn);
                 g.InterpolationMode = mode;
                 return;
             }
@@ -349,7 +410,7 @@ namespace Deskmate
             if (mediaInfo.DurationMs <= 0) return;
             float f = scrubbing ? scrubFrac : (float)(mediaInfo.Position(now) / mediaInfo.DurationMs);
             p.FillRound(new RectangleF(x0, y, x1 - x0, thickness), thickness / 2, p.T.Line);
-            p.FillRound(new RectangleF(x0, y, Math.Max(thickness, (x1 - x0) * Ease.Clamp01(f)), thickness), thickness / 2, p.T.Progress);
+            p.FillRound(new RectangleF(x0, y, Math.Max(thickness, (x1 - x0) * Ease.Clamp01(f)), thickness), thickness / 2, MusicAccent(now, p.T.Progress));
             if (thickness >= 3) DrawKnob(x0 + (x1 - x0) * Ease.Clamp01(f), y + thickness / 2, x0, x1);
         }
 
@@ -389,7 +450,8 @@ namespace Deskmate
             {
                 float f = Ease.Clamp01((float)(mediaInfo.Position(t) / mediaInfo.DurationMs));
                 p.FillRound(line, 1, Ink.A(p.T.Text, 0.1f));
-                p.FillRound(line, 1, p.Split(line.X, line.Width, line.X + line.Width * f, Ink.A(p.T.Text, 0.3f), Color.Transparent));
+                Color tone = MusicAccent(t, Color.Empty);
+                p.FillRound(line, 1, p.Split(line.X, line.Width, line.X + line.Width * f, tone.A > 0 ? Ink.A(tone, 0.6f) : Ink.A(p.T.Text, 0.3f), Color.Transparent));
             });
         }
 
@@ -504,7 +566,7 @@ namespace Deskmate
             if (n > 1) { p.TextRight("+" + (n - 1), Ink.Small(11.5f), p.T.Sub, right, cy); right -= 26; }
             // Plan: step, count, thin bottom bar
             string count = PlanCount(s), step = PlanNow(s);
-            if (count.Length > 0) { p.TextRight(count, Ink.Semi(11.5f), p.T.Text, right, cy); right -= p.Measure(count, Ink.Semi(11.5f)) + 10; }
+            if (count.Length > 0) { DrawRolled(s.PlanRoll, count, 0, Ink.Semi(11.5f), p.T.Text, right, cy, 2000, StringAlignment.Far, DateTime.UtcNow); right -= p.Measure(count, Ink.Semi(11.5f)) + 10; }
             if (step.Length > 0) p.Text(step, Ink.Text(12f), p.T.Sub, x, cy, right - x, StringAlignment.Near);
             else p.Text(AgentLine(s), Ink.Mono(12f), p.T.Sub, x, cy, right - x, StringAlignment.Near);
             // Edge light already traces the plan
@@ -806,7 +868,7 @@ namespace Deskmate
             float x = CenterStart(w, 44, title, semi, pct, semi, 60);
             p.Battery(x, cy, batteryFill.Value, onAc ? p.T.Positive : p.T.Text, onAc);
             p.Text(title, semi, p.T.Text, x + 44, cy, w - x - 60, StringAlignment.Near);
-            p.Text(pct, semi, p.T.Sub, x + 44 + p.Measure(title, semi) + 14, cy, 60, StringAlignment.Near);
+            DrawRolled(powerRoll, pct, 0, semi, p.T.Sub, x + 44 + p.Measure(title, semi) + 14, cy, 60, StringAlignment.Near, DateTime.UtcNow);
         }
 
         void DrawNetwork(float w, float h)
@@ -861,6 +923,7 @@ namespace Deskmate
         {
             if (toast == null) return;
             float cy = h / 2;
+            if (toast.LevelUpUtc != DateTime.MinValue) LevelSheen(w, h);
             var semi = Ink.Semi(13.5f);
             bool badge = toast.Emblem && emblem != null, gauge = !badge && toast.Glyph == IcoGauge, glyph = !badge && !gauge && toast.Glyph != '\0';
             float lead = badge ? 28 : gauge || glyph ? 26 : 0;

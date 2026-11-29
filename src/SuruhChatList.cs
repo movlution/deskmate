@@ -19,7 +19,7 @@ namespace Deskmate
             const TextFormatFlags Single = TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
             static readonly string[][] Ideas =
             {
-                new[] { "Ingetin minum 30 menit lagi", "" }, new[] { "Timer 25 menit", "" },
+                new[] { "Ingatkan minum 30 menit lagi", "" }, new[] { "Timer 25 menit", "" },
                 new[] { "15% dari 240.000", "" }, new[] { "Catat: beli kopi", "" },
             };
             readonly Island island;
@@ -37,7 +37,9 @@ namespace Deskmate
             // Thumb drag: pointer offset inside it
             float grab = -1;
             ChatMsg copied;
-            RectangleF emptyFace, titleRect, noteRect;
+            RectangleF emptyFace, titleRect, noteRect, banner, bannerText;
+            bool bannerInFlow;
+            float FlowInset { get { return bannerInFlow ? banner.Bottom : 0; } }
             string emptyNote = "";
 
             class Item
@@ -57,7 +59,7 @@ namespace Deskmate
                 public Action Act;
                 // Copy shows only over its own message
                 public int Item = -1;
-                // Undo banner: fixed, not scrolled
+                // A pinned Undo action does not scroll with the conversation.
                 public bool Fixed;
             }
 
@@ -73,7 +75,7 @@ namespace Deskmate
                     Invalidate();
                 };
                 tick.Tick += delegate { tick.Stop(); copied = null; Invalidate(); };
-                undoEnd.Tick += delegate { undoEnd.Stop(); island.chatCleared = null; Reflow(null); };
+                undoEnd.Tick += delegate { undoEnd.Stop(); island.chatCleared = null; win.Changed(null); };
             }
 
             List<ChatMsg> Chat { get { return island.chat ?? new List<ChatMsg>(); } }
@@ -81,6 +83,7 @@ namespace Deskmate
             Font MsgFont { get { return Ink.Text(14f * Ui); } }
             Font ChipFont { get { return Ink.Text(13f * Ui); } }
             Font ButtonFont { get { return Ink.Text(12.5f * Ui); } }
+            Font TitleFont { get { return Ink.Semi(17f * Ui); } }
             float MaxScroll { get { return Math.Max(0, contentH - Height); } }
 
             RectangleF On(RectangleF r) { return new RectangleF(r.X, r.Y - scroll, r.Width, r.Height); }
@@ -93,16 +96,19 @@ namespace Deskmate
                 taps.Clear();
                 laidW = Width;
                 laidH = Height;
+                LayoutBanner();
                 if (Empty) LayoutEmpty();
                 else LayoutChat();
-                LayoutBanner();
+                if (!banner.IsEmpty && !bannerInFlow) contentH += Height - banner.Top + 2 * Ui;
             }
 
             void LayoutChat()
             {
                 float s = Ui, w = Width, pad = 16 * s, lead = pad + 38 * s;
                 float maxW = Math.Max(140 * s, Math.Min(w * 0.82f, w - lead - pad - 36 * s));
-                float y = 10 * s;
+                float y = FlowInset + 10 * s, right = w - pad;
+                float chipH = KitInk.ControlH(ChipFont, (int)(32 * s), s), undoH = KitInk.ControlH(ButtonFont, (int)(26 * s), s);
+                float buttonH = KitInk.ControlH(ButtonFont, (int)(28 * s), s);
                 ChatMsg prev = null;
                 foreach (var m in Chat)
                 {
@@ -110,8 +116,9 @@ namespace Deskmate
                     if (prev == null || m.Utc.ToLocalTime().Date != prev.Utc.ToLocalTime().Date || (m.Utc - prev.Utc).TotalMinutes > 30)
                     {
                         if (prev != null) y += 8 * s;
-                        items.Add(new Item { Stamp = StampText(m.Utc), Box = new RectangleF(0, y, w, 26 * s) });
-                        y += 30 * s;
+                        float sh = KitInk.LineH(Ink.Small(11.5f * s), 26 * s, s);
+                        items.Add(new Item { Stamp = StampText(m.Utc), Box = new RectangleF(0, y, w, sh) });
+                        y += sh + 4 * s;
                     }
                     else y += (prev.Mine == m.Mine ? 6 : 14) * s;
                     int at = items.Count;
@@ -129,30 +136,41 @@ namespace Deskmate
                         taps.Add(new Tap { Id = "copy" + at, Glyph = IcoCopy, Rect = copy, Item = at, Act = delegate { Copy(msg); } });
                         y += bh;
                     }
+                    // A long activity description stays readable; its undo moves below when it cannot fit beside it.
                     for (int k = 0; k < m.Acts.Count; k++)
                     {
                         var a = m.Acts[k];
                         if (y > top) y += 6 * s;
                         float tw = Math.Min(maxW - 64 * s, TextRenderer.MeasureText(a.Text, ChipFont, Size.Empty, Single).Width);
-                        var chip = new RectangleF(0, y, tw + 54 * s, 32 * s);
-                        chip.X = m.Mine ? w - pad - chip.Width : lead;
+                        float cw = tw + 54 * s;
+                        float ch = Ink.TextScale > 1f ? Math.Max(chipH, KitInk.WrapH(ChipText(a), ChipFont, (int)(cw - 48 * s)) + 12 * s) : chipH;
+                        var chip = new RectangleF(m.Mine ? right - cw : lead, y, cw, ch);
                         it.Chips.Add(chip);
+                        y = chip.Bottom;
                         if (island.CanUndo(a))
                         {
                             var act = a;
                             string label = Lang.T("Batalkan");
                             float uw = TextRenderer.MeasureText(label, ButtonFont).Width + 22 * s;
-                            taps.Add(new Tap { Id = "undo" + at + "." + k, Label = label, Rect = new RectangleF(chip.Right + 6 * s, y + 3 * s, uw, 26 * s), Act = delegate { island.UndoAct(act); } });
+                            bool beside = chip.Right + 6 * s + uw <= right;
+                            float ux = beside ? chip.Right + 6 * s : m.Mine ? right - uw : lead;
+                            float uy = beside ? chip.Y + (ch - undoH) / 2 : chip.Bottom + 6 * s;
+                            taps.Add(new Tap { Id = "undo" + at + "." + k, Label = label, Rect = new RectangleF(ux, uy, uw, undoH), Act = delegate { island.UndoAct(act); } });
+                            y = Math.Max(y, uy + undoH);
                         }
-                        y += 32 * s;
                     }
                     if (m.Fix != null)
                     {
                         y += 8 * s;
                         float x = lead;
-                        if (m.Fix == "retry") x = AddButton("retry" + at, Lang.T("Coba lagi"), x, y, delegate { island.RetrySuruh(msg); }) + 6 * s;
-                        AddButton("ai" + at, Lang.T("Atur AI"), x, y, delegate { island.OpenPrefs("ai"); });
-                        y += 28 * s;
+                        string settings = Lang.T("Atur AI");
+                        if (m.Fix == "retry")
+                        {
+                            x = AddButton("retry" + at, Lang.T("Coba lagi"), x, y, delegate { island.RetrySuruh(msg); }) + 6 * s;
+                            if (x + ButtonWidth(settings) > right) { x = lead; y += buttonH + 6 * s; }
+                        }
+                        AddButton("ai" + at, settings, x, y, delegate { island.OpenPrefs("ai"); });
+                        y += buttonH;
                     }
                     if (!m.Mine) it.Face = new RectangleF(pad, top, 28 * s, 28 * s);
                     it.Box = new RectangleF(0, top, w, y - top);
@@ -165,14 +183,16 @@ namespace Deskmate
                     items.Add(new Item { Typing = true, Bubble = new RectangleF(lead, y, 62 * s, 38 * s), Face = new RectangleF(pad, y, 28 * s, 28 * s), Box = new RectangleF(0, y, w, 38 * s) });
                     y += 38 * s;
                 }
-                contentH = y + 18 * s + (island.chatCleared != null ? 60 * s : 0);
+                contentH = y + 18 * s;
             }
+
+            float ButtonWidth(string label) { return TextRenderer.MeasureText(label, ButtonFont).Width + 24 * Ui; }
 
             // Pill button; returns its right edge
             float AddButton(string id, string label, float x, float y, Action act)
             {
-                float bw = TextRenderer.MeasureText(label, ButtonFont).Width + 24 * Ui;
-                taps.Add(new Tap { Id = id, Label = label, Rect = new RectangleF(x, y, bw, 28 * Ui), Act = act });
+                float bw = ButtonWidth(label);
+                taps.Add(new Tap { Id = id, Label = label, Rect = new RectangleF(x, y, bw, KitInk.ControlH(ButtonFont, (int)(28 * Ui), Ui)), Act = act });
                 return x + bw;
             }
 
@@ -181,11 +201,12 @@ namespace Deskmate
             {
                 float s = Ui, w = Width, cx = w / 2;
                 bool ai = Ai.Ready(Ai.Text);
-                float y = Math.Max(20 * s, Height * 0.12f);
+                float y = FlowInset + Math.Max(20 * s, Height * 0.12f);
                 emptyFace = new RectangleF(cx - 30 * s, y, 60 * s, 60 * s);
                 y += 76 * s;
-                titleRect = new RectangleF(16 * s, y, w - 32 * s, 26 * s);
-                y += 32 * s;
+                float th = Math.Max(KitInk.LineH(TitleFont, 26 * s, s), KitInk.WrapH(Lang.T("Mau Deskmate bantu apa?"), TitleFont, (int)(w - 32 * s)));
+                titleRect = new RectangleF(16 * s, y, w - 32 * s, th);
+                y += th + 6 * s;
                 emptyNote = ai ? Lang.T("Tanya apa saja, atau suruh pasang pengingat, timer, dan catatan.") : Lang.T("Tanpa layanan AI, Deskmate paham timer, pengingat, catatan, dan hitungan.");
                 float nw = Math.Min(w - 48 * s, 340 * s);
                 var ns = TextRenderer.MeasureText(emptyNote, ChipFont, new Size((int)nw, int.MaxValue), Wrap | TextFormatFlags.HorizontalCenter);
@@ -194,20 +215,21 @@ namespace Deskmate
                 if (!ai)
                 {
                     string label = Lang.T("Sambungkan AI");
-                    float bw = TextRenderer.MeasureText(label, ButtonFont).Width + 28 * s;
-                    taps.Add(new Tap { Id = "connect", Label = label, Rect = new RectangleF(cx - bw / 2, y, bw, 30 * s), Act = delegate { island.OpenPrefs("ai"); } });
-                    y += 48 * s;
+                    float bw = TextRenderer.MeasureText(label, ButtonFont).Width + 28 * s, bh = KitInk.ControlH(ButtonFont, (int)(36 * s), s);
+                    taps.Add(new Tap { Id = "connect", Label = label, Rect = new RectangleF(cx - bw / 2, y, bw, bh), Act = delegate { island.OpenPrefs("ai"); } });
+                    y += bh + 18 * s;
                 }
                 // Ideas wrap into centred rows
                 var row = new List<Tap>();
-                float rowW = 0, gap = 8 * s, avail = w - 32 * s;
+                float rowW = 0, gap = 8 * s, avail = w - 32 * s, ideaH = KitInk.ControlH(ChipFont, (int)(34 * s), s);
                 for (int i = 0; i < Ideas.Length; i++)
                 {
                     string label = Lang.T(Ideas[i][0]);
-                    float iw = TextRenderer.MeasureText(label, ChipFont, Size.Empty, Single).Width + 44 * s;
+                    float iw = Math.Min(avail, TextRenderer.MeasureText(label, ChipFont, Size.Empty, Single).Width + 44 * s);
                     if (row.Count > 0 && rowW + gap + iw > avail) { y = PlaceRow(row, rowW, y, cx); row.Clear(); rowW = 0; }
                     rowW += (row.Count > 0 ? gap : 0) + iw;
-                    var tap = new Tap { Id = "idea" + i, Label = label, Glyph = Ideas[i][1][0], Rect = new RectangleF(0, 0, iw, 34 * s) };
+                    float ih = Ink.TextScale > 1f ? Math.Max(ideaH, KitInk.WrapH(label, ChipFont, (int)(iw - 38 * s)) + 12 * s) : ideaH;
+                    var tap = new Tap { Id = "idea" + i, Label = label, Glyph = Ideas[i][1][0], Rect = new RectangleF(0, 0, iw, ih) };
                     tap.Act = delegate { win.Suggest(tap.Label); };
                     row.Add(tap);
                     taps.Add(tap);
@@ -218,25 +240,42 @@ namespace Deskmate
 
             float PlaceRow(List<Tap> row, float rowW, float y, float cx)
             {
-                float x = cx - rowW / 2;
+                float x = cx - rowW / 2, h = 0;
                 foreach (var t in row)
                 {
                     t.Rect = new RectangleF(x, y, t.Rect.Width, t.Rect.Height);
+                    h = Math.Max(h, t.Rect.Height);
                     x += t.Rect.Width + 8 * Ui;
                 }
-                return y + 42 * Ui;
+                return y + h + 8 * Ui;
             }
-
-            RectangleF BannerRect() { float s = Ui; return new RectangleF(16 * s, Height - 58 * s, Width - 32 * s, 46 * s); }
 
             void LayoutBanner()
             {
+                banner = bannerText = RectangleF.Empty;
+                bannerInFlow = false;
                 if (island.chatCleared == null) return;
                 float s = Ui;
-                var bar = BannerRect();
-                string label = Lang.T("Urungkan");
-                float bw = TextRenderer.MeasureText(label, ButtonFont).Width + 24 * s;
-                taps.Add(new Tap { Id = "restore", Label = label, Fixed = true, Rect = new RectangleF(bar.Right - 9 * s - bw, bar.Y + (bar.Height - 28 * s) / 2, bw, 28 * s), Act = delegate { undoEnd.Stop(); island.RestoreChat(); } });
+                string label = Lang.T("Urungkan"), notice = Lang.T("Obrolan lama dihapus");
+                float bw = ButtonWidth(label), bh = KitInk.ControlH(ButtonFont, (int)(28 * s), s);
+                float bx = Width - 25 * s - bw, tx = 32 * s;
+                float tw = Math.Max(1, Math.Min(Width - 140 * s, bx - 8 * s) - tx);
+                bool scaled = Ink.TextScale > 1f;
+                if (scaled) tw = Math.Max(1, bx - 8 * s - tx);
+                bool stacked = scaled && TextRenderer.MeasureText(notice, ChipFont, Size.Empty, Single).Width > tw;
+                if (stacked) { tx = 26 * s; tw = Width - 52 * s; }
+                float textH = scaled ? KitInk.WrapH(notice, ChipFont, (int)tw) : 0;
+                float h = (stacked ? textH + 8 * s + bh : Math.Max(bh, textH)) + 18 * s;
+                // Leave a usable conversation viewport instead of covering it with a tall fixed notice.
+                bannerInFlow = scaled && Height < h + 112 * s;
+                float y = bannerInFlow ? 6 * s : Height - 12 * s - h;
+                banner = new RectangleF(16 * s, y, Width - 32 * s, h);
+                // If even the extra composer space cannot fit the notice, show the timed action first.
+                bool buttonFirst = stacked && bannerInFlow && banner.Bottom > Height;
+                float textY = y + 9 * s + (buttonFirst ? bh + 8 * s : 0);
+                bannerText = new RectangleF(tx, textY, tw, stacked ? textH : h - 18 * s);
+                float by = buttonFirst ? y + 9 * s : stacked ? bannerText.Bottom + 8 * s : y + (h - bh) / 2;
+                taps.Add(new Tap { Id = "restore", Label = label, Fixed = !bannerInFlow, Rect = new RectangleF(bx, by, bw, bh), Act = delegate { undoEnd.Stop(); island.RestoreChat(); } });
             }
 
             static string StampText(DateTime utc)
@@ -251,7 +290,7 @@ namespace Deskmate
 
             public void Reflow(ChatMsg added)
             {
-                bool stick = pinned || island.suruhBusy || (added != null && added.Mine);
+                bool stick = !Empty && (pinned || island.suruhBusy || (added != null && added.Mine));
                 Arrange();
                 ScrollTo(stick ? MaxScroll : target, added != null);
                 if (focus >= items.Count || (focus >= 0 && items[focus].Msg == null)) focus = -1;
@@ -261,12 +300,12 @@ namespace Deskmate
 
             public void Relayout()
             {
-                bool end = pinned;
+                bool end = !Empty && pinned;
                 Arrange();
                 ScrollTo(end ? MaxScroll : target, false);
             }
 
-            public void ToEnd() { if (laidW != Width) Arrange(); ScrollTo(MaxScroll, false); }
+            public void ToEnd() { if (laidW != Width || laidH != Height) Arrange(); ScrollTo(Empty ? 0 : MaxScroll, false); }
 
             public void Clear()
             {
@@ -274,6 +313,7 @@ namespace Deskmate
                 focus = -1;
                 undoEnd.Stop();
                 undoEnd.Start();
+                target = 0;
                 Reflow(null);
             }
 
@@ -290,7 +330,7 @@ namespace Deskmate
 
             protected override void OnResize(EventArgs e)
             {
-                bool end = pinned;
+                bool end = !Empty && pinned;
                 base.OnResize(e);
                 if (!IsHandleCreated || Width <= 0 || Height <= 0) return;
                 Arrange();
@@ -309,7 +349,11 @@ namespace Deskmate
             {
                 float s = Ui;
                 if (box.Top < target + 8 * s) ScrollTo(box.Top - 8 * s, true);
-                else if (box.Bottom > target + Height - 8 * s) ScrollTo(box.Bottom - Height + 8 * s, true);
+                else
+                {
+                    float bottom = banner.IsEmpty || bannerInFlow ? Height : banner.Top;
+                    if (box.Bottom > target + bottom - 8 * s) ScrollTo(box.Bottom - bottom + 8 * s, true);
+                }
             }
 
             // Painting
@@ -320,6 +364,7 @@ namespace Deskmate
                 KitInk.Smooth(g);
                 g.Clear(KitInk.Window);
                 if (laidW != Width || laidH != Height) Arrange();
+                if (bannerInFlow) DrawBanner(g);
                 if (Empty) DrawEmpty(g);
                 else
                     for (int i = 0; i < items.Count; i++)
@@ -330,14 +375,14 @@ namespace Deskmate
                     }
                 foreach (var t in taps) if (!t.Fixed && Shown(t)) DrawTap(g, t);
                 DrawThumb(g);
-                DrawBanner(g);
+                if (!bannerInFlow) DrawBanner(g);
             }
 
             void DrawEmpty(Graphics g)
             {
                 float s = Ui;
                 DrawFace(g, On(emptyFace), 0);
-                KitInk.Draw(g, Lang.T("Mau Deskmate bantu apa?"), Ink.Semi(17f * s), KitInk.Text, On(titleRect), ContentAlignment.MiddleCenter);
+                KitInk.DrawWrap(g, Lang.T("Mau Deskmate bantu apa?"), TitleFont, KitInk.Text, On(titleRect), ContentAlignment.MiddleCenter);
                 TextRenderer.DrawText(g, emptyNote, ChipFont, Rectangle.Round(On(noteRect)), KitInk.Sub, Wrap | TextFormatFlags.HorizontalCenter);
             }
 
@@ -353,8 +398,7 @@ namespace Deskmate
                     var b = On(it.Bubble);
                     float r = Math.Min(17 * s, b.Height / 2), tail = 6 * s;
                     // The corner nearest the speaker stays sharp
-                    using (var path = m.Mine ? Corners(b, r, r, tail, r) : Corners(b, tail, r, r, r))
-                    using (var br = new SolidBrush(m.Mine ? KitInk.Accent : DeskmateFill)) g.FillPath(br, path);
+                    g.FillPath(KitInk.BrushOf(m.Mine ? KitInk.Accent : DeskmateFill), m.Mine ? Corners(b, r, r, tail, r) : Corners(b, tail, r, r, r));
                     float inset = m.Fix != null ? 22 * s : 0;
                     if (m.Fix != null) KitInk.Draw(g, Ink.Str(IcoFail), Ink.Icons(13f * s), KitInk.Sub, new RectangleF(b.X + 11 * s, b.Y, 20 * s, Math.Min(b.Height, 38 * s)), ContentAlignment.MiddleCenter);
                     var tr = new RectangleF(b.X + 14 * s + inset, b.Y + 9 * s, b.Width - 28 * s - inset + 2, b.Height - 18 * s + 2);
@@ -365,36 +409,40 @@ namespace Deskmate
                 {
                     var first = On(!it.Bubble.IsEmpty ? it.Bubble : it.Chips.Count > 0 ? it.Chips[0] : it.Box);
                     first.Inflate(3 * s, 3 * s);
-                    using (var path = Ink.Round(first, Math.Min(20 * s, first.Height / 2)))
-                    using (var pen = new Pen(KitInk.Text, 2f)) g.DrawPath(pen, path);
+                    KitInk.StrokeRound(g, first, Math.Min(20 * s, first.Height / 2), KitInk.Text, 2f);
                 }
             }
+
+            static string ChipText(ChatAct a) { return a.Undone && Ink.TextScale > 1f ? a.Text + " (" + Lang.T("dibatalkan") + ")" : a.Text; }
 
             void DrawChip(Graphics g, RectangleF c, ChatAct a)
             {
                 float s = Ui;
-                using (var path = Ink.Round(c, c.Height / 2))
-                using (var pen = new Pen(KitInk.Line, Math.Max(1f, 1.2f * s))) g.DrawPath(pen, path);
+                KitInk.StrokeRound(g, c, c.Height / 2, KitInk.Line, Math.Max(1f, 1.2f * s));
                 Color ink = a.Undone ? KitInk.Sub : KitInk.Text;
                 KitInk.Draw(g, Ink.Str(a.Glyph), Ink.Icons(14f * s), ink, new RectangleF(c.X + 10 * s, c.Y, 22 * s, c.Height), ContentAlignment.MiddleCenter);
                 var tr = new RectangleF(c.X + 38 * s, c.Y, c.Width - 48 * s, c.Height);
+                if (Ink.TextScale > 1f)
+                {
+                    KitInk.DrawWrap(g, ChipText(a), ChipFont, ink, tr, ContentAlignment.MiddleLeft);
+                    return;
+                }
                 KitInk.Draw(g, a.Text, ChipFont, ink, tr, ContentAlignment.MiddleLeft);
-                // Cancelled: struck through, not only greyed
                 if (!a.Undone) return;
                 float tw = Math.Min(tr.Width, TextRenderer.MeasureText(a.Text, ChipFont, Size.Empty, Single).Width);
-                using (var pen = new Pen(ink, Math.Max(1f, s))) g.DrawLine(pen, tr.X + 3 * s, c.Y + c.Height / 2, tr.X + tw - 3 * s, c.Y + c.Height / 2);
+                g.DrawLine(KitInk.PenOf(ink, Math.Max(1f, s)), tr.X + 3 * s, c.Y + c.Height / 2, tr.X + tw - 3 * s, c.Y + c.Height / 2);
             }
 
             void DrawTyping(Graphics g, RectangleF b)
             {
                 float s = Ui, r = Math.Min(17 * s, b.Height / 2);
                 var fill = DeskmateFill;
-                using (var path = Corners(b, 6 * s, r, r, r)) using (var br = new SolidBrush(fill)) g.FillPath(br, path);
+                g.FillPath(KitInk.BrushOf(fill), Corners(b, 6 * s, r, r, r));
                 for (int k = 0; k < 3; k++)
                 {
                     float a = Anim.Reduced ? 0.6f : 0.3f + 0.7f * Math.Max(0, (float)Math.Sin(win.Phase - k * 0.8f));
                     float cx = b.X + b.Width / 2 + (k - 1) * 11 * s, cy = b.Y + b.Height / 2;
-                    using (var br = new SolidBrush(Ink.Mix(fill, KitInk.Text, a))) g.FillEllipse(br, cx - 3.5f * s, cy - 3.5f * s, 7 * s, 7 * s);
+                    g.FillEllipse(KitInk.BrushOf(Ink.Mix(fill, KitInk.Text, a)), cx - 3.5f * s, cy - 3.5f * s, 7 * s, 7 * s);
                 }
             }
 
@@ -413,19 +461,26 @@ namespace Deskmate
                 if (t.Item >= 0)
                 {
                     bool done = copied != null && t.Item < items.Count && items[t.Item].Msg == copied;
-                    if (over) using (var b = new SolidBrush(down ? KitInk.Line : KitInk.Hover)) g.FillEllipse(b, r);
+                    if (over) g.FillEllipse(KitInk.BrushOf(down ? KitInk.Line : KitInk.Hover), r);
                     KitInk.Draw(g, Ink.Str(done ? IcoDone : t.Glyph), Ink.Icons(13f * s), over || done ? KitInk.Text : KitInk.Sub, r, ContentAlignment.MiddleCenter);
                     return;
                 }
-                Color fill = down ? KitInk.Line : over ? KitInk.Hover : t.Glyph != '\0' ? KitInk.Window : KitInk.Group;
-                using (var path = Ink.Round(r, r.Height / 2))
+                if (t.Id == "connect")
                 {
-                    using (var b = new SolidBrush(fill)) g.FillPath(b, path);
-                    using (var pen = new Pen(KitInk.Line, Math.Max(1f, 1.2f * s))) g.DrawPath(pen, path);
+                    // The empty state's one action: primary squircle, not a chip
+                    Color bg = down ? KitInk.Deepen(KitInk.Accent, KitInk.OnAccent, 0.18f) : over ? KitInk.Deepen(KitInk.Accent, KitInk.OnAccent, 0.1f) : KitInk.Accent;
+                    KitInk.FillRound(g, r, r.Height * 0.3f, bg);
+                    KitInk.Draw(g, t.Label, ButtonFont, KitInk.OnAccent, r, ContentAlignment.MiddleCenter);
+                    return;
                 }
+                Color fill = down ? KitInk.Line : over ? KitInk.Hover : t.Glyph != '\0' ? KitInk.Window : KitInk.Group;
+                KitInk.FillRound(g, r, r.Height / 2, fill);
+                KitInk.StrokeRound(g, r, r.Height / 2, KitInk.Line, Math.Max(1f, 1.2f * s));
                 if (t.Glyph == '\0') { KitInk.Draw(g, t.Label, ButtonFont, KitInk.Text, r, ContentAlignment.MiddleCenter); return; }
                 KitInk.Draw(g, Ink.Str(t.Glyph), Ink.Icons(13f * s), KitInk.Sub, new RectangleF(r.X + 10 * s, r.Y, 20 * s, r.Height), ContentAlignment.MiddleCenter);
-                KitInk.Draw(g, t.Label, ChipFont, KitInk.Text, new RectangleF(r.X + 32 * s, r.Y, r.Width - 38 * s, r.Height), ContentAlignment.MiddleLeft);
+                var label = new RectangleF(r.X + 32 * s, r.Y, r.Width - 38 * s, r.Height);
+                if (Ink.TextScale > 1f) KitInk.DrawWrap(g, t.Label, ChipFont, KitInk.Text, label, ContentAlignment.MiddleLeft);
+                else KitInk.Draw(g, t.Label, ChipFont, KitInk.Text, label, ContentAlignment.MiddleLeft);
             }
 
             RectangleF Thumb()
@@ -442,21 +497,20 @@ namespace Deskmate
             {
                 var t = Thumb();
                 if (t.IsEmpty) return;
-                using (var path = Ink.Round(t, t.Width / 2))
-                using (var b = new SolidBrush(hot == "thumb" || grab >= 0 ? KitInk.Sub : KitInk.Faint)) g.FillPath(b, path);
+                KitInk.FillRound(g, t, t.Width / 2, hot == "thumb" || grab >= 0 ? KitInk.Sub : KitInk.Faint);
             }
 
             void DrawBanner(Graphics g)
             {
-                if (island.chatCleared == null) return;
+                if (banner.IsEmpty) return;
                 float s = Ui;
-                var bar = BannerRect();
-                using (var path = Ink.Round(bar, 14 * s))
-                {
-                    using (var b = new SolidBrush(KitInk.Group)) g.FillPath(b, path);
-                    using (var pen = new Pen(KitInk.Line, 1f)) g.DrawPath(pen, path);
-                }
-                KitInk.Draw(g, Lang.T("Obrolan lama dihapus"), ChipFont, KitInk.Text, new RectangleF(bar.X + 16 * s, bar.Y, bar.Width - 140 * s, bar.Height), ContentAlignment.MiddleLeft);
+                var plate = bannerInFlow ? On(banner) : banner;
+                var label = bannerInFlow ? On(bannerText) : bannerText;
+                KitInk.FillRound(g, plate, 14 * s, KitInk.Group);
+                KitInk.StrokeRound(g, plate, 14 * s, KitInk.Line, 1f);
+                string text = Lang.T("Obrolan lama dihapus");
+                if (Ink.TextScale > 1f) KitInk.DrawWrap(g, text, ChipFont, KitInk.Text, label, ContentAlignment.MiddleLeft);
+                else KitInk.Draw(g, text, ChipFont, KitInk.Text, label, ContentAlignment.MiddleLeft);
                 foreach (var t in taps) if (t.Fixed) DrawTap(g, t);
             }
 
@@ -464,7 +518,7 @@ namespace Deskmate
 
             Tap TapAt(Point pt)
             {
-                bool underBanner = island.chatCleared != null && BannerRect().Contains(pt);
+                bool underBanner = !bannerInFlow && banner.Contains(pt);
                 for (int i = taps.Count - 1; i >= 0; i--)
                 {
                     var t = taps[i];

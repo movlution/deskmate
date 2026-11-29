@@ -258,10 +258,10 @@ Describe "Feature 24: Quest-Driven Deep Work & Top-3 Daily Priorities" {
                 }
 
                 $glyphFor = $prefsType.GetMethod("GlyphFor", $flags)
-                $gPrio = $glyphFor.Invoke($null, @("3 Prioritas Hari Ini"))
-                $gFocus = $glyphFor.Invoke($null, @("Statistik Fokus"))
-                Assert-True ($gPrio -ne [char]0xE713) "GlyphFor('3 Prioritas Hari Ini') must return custom icon"
-                Assert-True ($gFocus -ne [char]0xE713) "GlyphFor('Statistik Fokus') must return custom icon"
+                $gPrio = $glyphFor.Invoke($null, @("3 prioritas hari ini"))
+                $gFocus = $glyphFor.Invoke($null, @("Statistik fokus"))
+                Assert-True ($gPrio -ne [char]0xE713) "GlyphFor('3 prioritas hari ini') must return custom icon"
+                Assert-True ($gFocus -ne [char]0xE713) "GlyphFor('Statistik fokus') must return custom icon"
 
                 # Portable allowlist
                 $portable = $islandType.GetField("Portable", $flags).GetValue($null)

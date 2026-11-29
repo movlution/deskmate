@@ -77,8 +77,13 @@ namespace Deskmate
         // Canvas origin for this frame's size
         Point CanvasAt(int pxW, float shellW, float shellH)
         {
-            if (PlaceNow == PlaceTop && Math.Abs(placeGlide.Value) < 0.5f) return new Point(WindowLeft(pxW), monitorPx.Top);
-            return new Point((int)Math.Round(MidX(shellW)) - pxW / 2, TopY(shellH));
+            return new Point(CanvasLeft(pxW, shellW), TopY(shellH));
+        }
+
+        int CanvasLeft(int pxW, float shellW)
+        {
+            if (PlaceNow == PlaceTop && Math.Abs(placeGlide.Value) < 0.5f) return WindowLeft(pxW);
+            return (int)Math.Round(MidX(shellW)) - pxW / 2;
         }
 
         GraphicsPath ShellPath(RectangleF r, float radius)

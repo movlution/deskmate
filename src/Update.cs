@@ -130,7 +130,7 @@ namespace Deskmate
             string url = newAsset, digest = newDigest, version = newVersion, releaseUrl = newUrl;
             if (!KitAsk.Confirm(owner,
                 Lang.F("Unduh dan pasang Deskmate {0} sekarang? Deskmate akan dibuka ulang setelah pemasangan.", version),
-                "Pasang", "Nanti", Lang.T("Perbarui Deskmate"))) return;
+                "Pasang", "Nanti", Lang.T("Perbarui Deskmate"), danger: false)) return;
 
             updating = true;
             if (UpdateChanged != null) UpdateChanged();

@@ -72,7 +72,10 @@ namespace Deskmate
         string noteMetaLine = "";
         bool loading, dirty;
 
-        Font fText, fSub, fSmall;
+        // Cached Ink fonts: already text-scaled and refreshed on every Relayout
+        Font fText { get { return Ink.Text(13.5f * Ui); } }
+        Font fSub { get { return Ink.Text(12.5f * Ui); } }
+        Font fSmall { get { return Ink.Text(11f * Ui); } }
 
         int Tab { get { return tabs.Selected; } }
         internal int CurrentTab { get { return tabs.Selected; } }
@@ -106,7 +109,7 @@ namespace Deskmate
 
             if (owner != null && owner.settings != null)
                 boardOrder.AddRange(owner.settings.Get("tasks.board_order", "").Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries));
-            taskMode.Items = new[] { Lang.T("Daftar"), "Board" };
+            taskMode.Items = new[] { Lang.T("Daftar"), Lang.T("Papan") };
             taskMode.AccessibleName = Lang.T("Tampilan tugas");
             taskMode.Selected = owner != null && owner.settings != null && owner.settings.GetBool("tasks.board", false) ? 1 : 0;
             taskMode.Changed += delegate
@@ -409,8 +412,6 @@ namespace Deskmate
                 saveTimer.Dispose(); noteStatsTimer.Dispose(); searchTimer.Dispose(); noteTips.Dispose(); completeTimer.Dispose();
             }
             base.Dispose(disposing);
-            if (disposing)
-                foreach (var f in new[] { fText, fSub, fSmall }) if (f != null) f.Dispose();
         }
 
         protected override bool ProcessCmdKey(ref Message msg, Keys key)
@@ -531,7 +532,7 @@ namespace Deskmate
             if (!IsHandleCreated) return;
             float s = Ui;
             int maxChipW = Math.Max((int)(80 * s), blockBtn.Left - wellEditor.X - (int)(24 * s));
-            int chipH = (int)(28 * s);
+            int chipH = NoteChipH(s);
             noteTagChip.SetBounds(wellEditor.X + (int)(Ink.Sp12 * s), editorHeaderRect.Y + (editorHeaderRect.Height - chipH) / 2, noteTagChip.PreferredWidth(maxChipW), chipH);
         }
 
@@ -543,28 +544,34 @@ namespace Deskmate
             BackColor = KitInk.Window;
             noteTips.BackColor = KitInk.Window;
             noteTips.ForeColor = KitInk.Text;
-            // Controls may retain an equivalent Font instance; never dispose a font
-            // still assigned to a hidden tab before its native handle is created.
-            if (fText == null)
-            {
-                fText = UiFont(Ink.Body.Size); fSub = UiFont(Ink.Callout.Size); fSmall = UiFont(Ink.Caption.Size);
-            }
             int pad = (int)(Ink.Sp16 * s), W = ClientSize.Width, H = ClientSize.Height;
-            // Toolbar controls on the 32 px step; buttons and inputs below take the 36 px target
-            int bar = (int)(Ink.Sp32 * s), target = (int)(36 * s);
+            // Toolbar controls on the 32 px step; buttons and inputs below take the 36 px target.
+            // At a larger Windows text size both grow with their measured fonts; icon buttons stay 32.
+            int iconSz = (int)(Ink.Sp32 * s);
+            int bar = KitInk.ControlH(Ink.Semi(12.5f * s), iconSz, s), target = KitInk.ControlH(fText, (int)(36 * s), s);
             tabs.Font = fSub;
             float tw = 0;
             foreach (var it in tabs.Items) tw = Math.Max(tw, TextRenderer.MeasureText(it, fSub).Width);
-            tabs.SetBounds(pad, pad, (int)((tw + Ink.Sp32 * s) * tabs.Items.Length), bar);
-            toolbarDividerY = tabs.Bottom + (int)(Ink.Sp12 * s);
-            int y0 = contentTop = toolbarDividerY + (int)(Ink.Sp20 * s);
+            int tabsW = (int)((tw + Ink.Sp32 * s) * tabs.Items.Length);
             int modeWidth = 2 * (Math.Max(TextRenderer.MeasureText(taskMode.Items[0], fSub).Width,
                 TextRenderer.MeasureText(taskMode.Items[1], fSub).Width) + (int)(Ink.Sp24 * s));
-            taskMode.SetBounds(W - pad - modeWidth, tabs.Top, modeWidth, tabs.Height);
             int gap = (int)(Ink.Sp12 * s), columnGap = (int)(Ink.Sp32 * s);
+            // Narrow window at a large text size: both segments share the row instead of overlapping
+            int toolRoom = W - 2 * pad - gap;
+            if (tabsW + modeWidth > toolRoom && toolRoom > 0)
+            {
+                int t = (int)((long)toolRoom * tabsW / (tabsW + modeWidth));
+                modeWidth = toolRoom - t;
+                tabsW = t;
+            }
+            tabs.SetBounds(pad, pad, tabsW, bar);
+            toolbarDividerY = tabs.Bottom + (int)(Ink.Sp12 * s);
+            int y0 = contentTop = toolbarDividerY + (int)(Ink.Sp20 * s);
+            taskMode.SetBounds(W - pad - modeWidth, tabs.Top, modeWidth, tabs.Height);
 
             // Tasks
-            bool compact = W < (int)(580 * s);
+            int railW = railLaidW = RailWidth(W, s);
+            bool compact = W - 2 * pad - railW - columnGap < (int)(316 * s);
             title.Compact = compact;
             int rx, rw;
             if (compact)
@@ -576,7 +583,6 @@ namespace Deskmate
             else
             {
                 rail.Visible = Tab == 0;
-                int railW = (int)(200 * s);
                 rail.SetBounds(pad, y0, railW, H - pad - y0);
                 rx = pad + railW + columnGap;
                 rw = W - pad - rx;
@@ -584,17 +590,18 @@ namespace Deskmate
 
             sidebarDividerX = compact ? 0 : rx - columnGap / 2;
 
-            int btnSz = bar;
+            int btnSz = iconSz;
             moreBtn.SetBounds(W - pad - btnSz, y0, btnSz, btnSz);
             searchBtn.SetBounds(moreBtn.Left - (int)(Ink.Sp4 * s) - btnSz, y0, btnSz, btnSz);
 
             int syncWidth = syncStatus.PreferredWidth();
-            syncStatus.SetBounds(searchBtn.Left - gap - syncWidth, y0 + (btnSz - (int)(28 * s)) / 2, syncWidth, (int)(28 * s));
+            int syncH = (int)KitInk.LineH(Ink.Text(12f * s), 28 * s, s);
+            syncStatus.SetBounds(searchBtn.Left - gap - syncWidth, y0 + (btnSz - syncH) / 2, syncWidth, syncH);
 
             int titleRight = (syncStatus.Visible ? syncStatus.Left - gap : searchBtn.Left - gap);
             int titleW = Math.Max(100, titleRight - rx);
             // Title line, then the subtitle on its own line with air between them
-            title.SetBounds(rx, y0, titleW, (int)(56 * s));
+            title.SetBounds(rx, y0, titleW, TaskTitle.PreferredHeight(s));
 
             // Composer: a calm input field one tone step off the canvas; the accent shows on focus
             wellAdd = new Rectangle(rx, title.Bottom + (int)(Ink.Sp12 * s), rw, target);
@@ -622,10 +629,12 @@ namespace Deskmate
             board.SetBounds(rx, boardTop, rw, H - pad - boardTop);
             LayoutBoard();
             // Notes
-            int lw = Math.Max((int)(240 * s), Math.Min((int)(280 * s), (int)(W * 0.31f)));
-            wellSideHead = new Rectangle(pad, y0, lw, (int)(56 * s));
+            // A larger Windows text size widens the notes column a little before rows ellipsize
+            float k = Math.Min(Ink.TextScale, 1.35f);
+            int lw = Math.Max((int)(240 * s), Math.Min((int)(280 * s * k), (int)(W * 0.31f * k)));
+            wellSideHead = new Rectangle(pad, y0, lw, TaskTitle.PreferredHeight(s));
             newNoteBtn.Font = Ink.Semi(12.5f * s);
-            newNoteBtn.Size = new Size(TextRenderer.MeasureText(newNoteBtn.Text, newNoteBtn.Font).Width + (int)(Ink.Sp32 * s), target);
+            newNoteBtn.Size = new Size(TextRenderer.MeasureText(newNoteBtn.Text, newNoteBtn.Font).Width + (int)(Ink.Sp32 * s), newNoteBtn.PreferredControlHeight(target, s));
             newNoteBtn.Location = new Point(pad + lw - newNoteBtn.Width, y0 - (int)(3 * s));
 
             wellSearch = new Rectangle(pad, wellSideHead.Bottom + (int)(Ink.Sp12 * s), lw, target);
@@ -636,18 +645,25 @@ namespace Deskmate
 
             int filterY = wellSearch.Bottom + gap;
             noteArchiveFilter.Font = fSmall;
-            int segW = Math.Min((int)(118 * s), lw - (int)(132 * s));
+            int segText = 0;
+            foreach (var it in noteArchiveFilter.Items) segText = Math.Max(segText, TextRenderer.MeasureText(it, Ink.Semi(12.5f * s)).Width);
+            int segW = Math.Min(lw, Math.Max(Math.Min((int)(118 * s), lw - (int)(132 * s)), noteArchiveFilter.Items.Length * (segText + (int)(Ink.Sp16 * s))));
             noteArchiveFilter.SetBounds(pad, filterY, segW, bar);
-            colorStrip.SetBounds(noteArchiveFilter.Right + (int)(Ink.Sp8 * s), filterY, pad + lw - (noteArchiveFilter.Right + (int)(Ink.Sp8 * s)), bar);
+            // The colour strip keeps its 100 % room; when the filter needs more it takes the next row
+            int stripX = noteArchiveFilter.Right + (int)(Ink.Sp8 * s);
+            if (pad + lw - stripX < (int)(114 * s))
+                colorStrip.SetBounds(pad, noteArchiveFilter.Bottom + gap, lw, iconSz);
+            else
+                colorStrip.SetBounds(stripX, filterY, pad + lw - stripX, bar);
 
-            int nTop = noteArchiveFilter.Bottom + gap;
+            int nTop = Math.Max(noteArchiveFilter.Bottom, colorStrip.Bottom) + gap;
             noteList.SetBounds(pad, nTop, lw, H - nTop - pad);
 
             int ex = pad + lw + columnGap;
             wellEditor = new Rectangle(ex, y0, W - pad - ex, H - y0 - pad);
-            editorHeaderRect = new Rectangle(wellEditor.X, wellEditor.Y, wellEditor.Width, (int)(48 * s));
+            editorHeaderRect = new Rectangle(wellEditor.X, wellEditor.Y, wellEditor.Width, Math.Max((int)(48 * s), NoteChipH(s) + (int)(20 * s)));
 
-            int edBtnSz = bar, edBtnGap = (int)(Ink.Sp4 * s);
+            int edBtnSz = iconSz, edBtnGap = (int)(Ink.Sp4 * s);
             int tbY = wellEditor.Y + (editorHeaderRect.Height - edBtnSz) / 2;
             int bx = wellEditor.Right - (int)(Ink.Sp12 * s) - edBtnSz;
             delBtn.SetBounds(bx, tbY, edBtnSz, edBtnSz);
@@ -666,7 +682,7 @@ namespace Deskmate
             int titleTop = editorHeaderRect.Bottom + (int)(Ink.Sp16 * s);
             noteTitleBox.SetBounds(wellEditor.X + inset, titleTop, wellEditor.Width - 2 * inset, noteTitleBox.PreferredHeight);
 
-            editorMetaRect = new Rectangle(wellEditor.X + inset, noteTitleBox.Bottom + (int)(Ink.Sp4 * s), wellEditor.Width - 2 * inset, (int)(20 * s));
+            editorMetaRect = new Rectangle(wellEditor.X + inset, noteTitleBox.Bottom + (int)(Ink.Sp4 * s), wellEditor.Width - 2 * inset, (int)KitInk.LineH(fSmall, 20 * s, s));
             editorDividerY = editorMetaRect.Bottom + (int)(Ink.Sp12 * s);
 
             int edTop = editorDividerY + (int)(Ink.Sp12 * s);
@@ -677,6 +693,32 @@ namespace Deskmate
             PlaceToast();
 
             Invalidate(true);
+            // Row heights are measured when the lists fill: refill once the DPI or Windows text size moves
+            float rowKey = s * Ink.TextScale;
+            if (rowKey != rowsScale)
+            {
+                bool filled = rowsScale > 0;
+                rowsScale = rowKey;
+                if (filled) { RefillTasks(null); RefreshNotes(current); }
+            }
+        }
+
+        float rowsScale;
+        int railLaidW;
+
+        static int NoteChipH(float s) { return (int)KitInk.LineH(Ink.Small(12f * s), 28 * s, s); }
+
+        // Rail: 200 px, wider at a larger Windows text size so its labels stay whole, up to a third of the window
+        int RailWidth(int W, float s)
+        {
+            int railW = (int)(200 * s);
+            return Ink.TextScale <= 1f ? railW : Math.Max(railW, Math.Min(rail.PreferredWidth(), W / 3));
+        }
+
+        // A renamed or added list can widen the rail at a larger text size
+        void FitRail()
+        {
+            if (IsHandleCreated && Ink.TextScale > 1f && RailWidth(ClientSize.Width, Ui) != railLaidW) Relayout();
         }
 
         void PlaceToast()
@@ -695,7 +737,6 @@ namespace Deskmate
             g.Clear(KitInk.Window);
             KitInk.Smooth(g);
             float s = Ui;
-            if (fSub == null) return;
             var line = KitInk.PenOf(KitInk.Line, 1f);
             int pad = (int)(Ink.Sp16 * s);
             g.DrawLine(line, pad, toolbarDividerY, ClientSize.Width - pad, toolbarDividerY);
@@ -711,18 +752,20 @@ namespace Deskmate
                 {
                     // Live preview of the date the composer understood, as a calm accent chip
                     var fChip = Ink.Small(11.5f * s);
-                    float cw = addHintW - Ink.Sp8 * s;
-                    var chip = new RectangleF(wellAdd.Right - Ink.Sp8 * s - cw, wellAdd.Y + (wellAdd.Height - 22 * s) / 2f, cw, 22 * s);
+                    float cw = addHintW - Ink.Sp8 * s, chipH = KitInk.LineH(fChip, 22 * s, s);
+                    var chip = new RectangleF(wellAdd.Right - Ink.Sp8 * s - cw, wellAdd.Y + (wellAdd.Height - chipH) / 2f, cw, chipH);
                     TaskInk.Pill(g, chip, chip.Height / 2f, TaskInk.Wash(KitInk.Group, 0.16f));
-                    KitInk.Draw(g, "\uE787", Ink.Icons(10.5f * s), KitInk.Accent, new RectangleF(chip.X + 7 * s, chip.Y, 14 * s, chip.Height), ContentAlignment.MiddleCenter);
+                    KitInk.Draw(g, "\uE787", Ink.Icons(11f * s), KitInk.Accent, new RectangleF(chip.X + 7 * s, chip.Y, 14 * s, chip.Height), ContentAlignment.MiddleCenter);
                     KitInk.Draw(g, addHint, fChip, KitInk.Accent, new RectangleF(chip.X + 22 * s, chip.Y, chip.Width - 28 * s, chip.Height), ContentAlignment.MiddleLeft);
                 }
             }
             else
             {
+                float titleH, subTop, subH;
+                TaskTitle.Lines(s, out titleH, out subTop, out subH);
                 int titleMaxW = Math.Max(40, wellSideHead.Width - newNoteBtn.Width - (int)(Ink.Sp8 * s));
-                KitInk.Draw(g, Lang.T("Catatan"), Ink.Display(22f * s), KitInk.Text, new RectangleF(wellSideHead.X, wellSideHead.Y, titleMaxW, 30 * s), ContentAlignment.MiddleLeft);
-                KitInk.Draw(g, NoteCountText(), Ink.Text(12.5f * s), KitInk.Sub, new RectangleF(wellSideHead.X, wellSideHead.Y + (30 + Ink.Sp8 - 2) * s, wellSideHead.Width, 20 * s), ContentAlignment.MiddleLeft);
+                KitInk.Draw(g, Lang.T("Catatan"), Ink.Display(22f * s), KitInk.Text, new RectangleF(wellSideHead.X, wellSideHead.Y, titleMaxW, titleH), ContentAlignment.MiddleLeft);
+                KitInk.Draw(g, NoteCountText(), Ink.Text(12.5f * s), KitInk.Sub, new RectangleF(wellSideHead.X, wellSideHead.Y + subTop, wellSideHead.Width, subH), ContentAlignment.MiddleLeft);
 
                 Field(g, wellSearch, search.Focused, s);
                 KitInk.Draw(g, "\uE721", Ink.Icons(13.5f * s), search.Focused ? KitInk.Accent : KitInk.Sub, new RectangleF(wellSearch.X + Ink.Sp12 * s, wellSearch.Y, 20 * s, wellSearch.Height), ContentAlignment.MiddleCenter);
@@ -764,14 +807,14 @@ namespace Deskmate
         void PaintNoteEmpty(Graphics g, float s)
         {
             float box = 44 * s;
-            float cx = wellEditor.X + wellEditor.Width / 2f;
-            float cy = wellEditor.Y + (wellEditor.Height - 54 * s) / 2f;
-            var tile = TaskInk.EmptyTile(g, cx, cy, box, KitInk.Group, "\uE70B", s);
             string eTitle, eSub;
             NoteEmptyStrings(out eTitle, out eSub);
-            float ty = tile.Bottom + Ink.Sp12 * s;
-            KitInk.Draw(g, eTitle, Ink.Semi(15f * s), KitInk.Text, new RectangleF(wellEditor.X + Ink.Sp24 * s, ty, wellEditor.Width - 2 * Ink.Sp24 * s, 24 * s), ContentAlignment.MiddleCenter);
-            KitInk.Draw(g, eSub, Ink.Text(12.5f * s), KitInk.Sub, new RectangleF(wellEditor.X + Ink.Sp24 * s, ty + 24 * s, wellEditor.Width - 2 * Ink.Sp24 * s, 22 * s), ContentAlignment.MiddleCenter);
+            var ft = Ink.Semi(15f * s);
+            float tx = wellEditor.X + Ink.Sp24 * s, tw = wellEditor.Width - 2 * Ink.Sp24 * s;
+            float cx = wellEditor.X + wellEditor.Width / 2f;
+            float cy = wellEditor.Y + (wellEditor.Height - 54 * s - TaskInk.EmptyGrow(ft, eSub, tw, s)) / 2f;
+            var tile = TaskInk.EmptyTile(g, cx, cy, box, KitInk.Group, "\uE70B", s);
+            TaskInk.EmptyText(g, eTitle, ft, eSub, tx, tw, tile.Bottom + Ink.Sp12 * s, s);
         }
 
         // Input field: Group one step off the canvas; focus draws the accent edge instead of a ring

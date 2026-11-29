@@ -53,9 +53,11 @@ namespace Deskmate
             void DrawLabel(string text, RectangleF anchor, float t)
             {
                 var f = Ink.Semi(12f);
-                float w = Math.Min(300, p.Measure(text, f) + 22), h = 26;
+                // Floats above the bar, so it takes the full text size
+                float w = Math.Min(cw / scale - 8, Math.Min(300 * Ink.TextScale, p.Measure(text, f) + 22));
+                float h = KitInk.LineH(f, 26, 1);
                 float cx = Math.Max(w / 2 + 4, Math.Min(cw / scale - w / 2 - 4, anchor.X + anchor.Width / 2));
-                float bottom = anchor.Y - 9 + (1 - t) * 5;
+                float bottom = Math.Max(h + 2, anchor.Y - 9 + (1 - t) * 5);
                 var r = new RectangleF(cx - w / 2, bottom - h, w, h);
                 p.Alpha = t;
                 p.FillRound(r, 9, Ink.A(Ink.Base.Bg, 0.9f));
@@ -141,9 +143,9 @@ namespace Deskmate
                 Hit(r, "clock", delegate { ToggleSheet("cal"); }, ClockMenu);
                 if (hot) p.FillRound(r, PlateR, pressId == "clock" ? p.T.FillPressed : p.T.FillHover);
                 var now = DateTime.Now;
-                float cx = r.X + r.Width / 2, cy = r.Y + r.Height / 2;
-                p.TextCenter(Fmt.Clock(now), Ink.Semi(12.5f), p.T.Text, cx, cy - 7);
-                p.TextCenter(now.ToString("d MMM yyyy", Fmt.Id), Ink.Small(11f), p.T.Sub, cx, cy + 8);
+                float cx = r.X + r.Width / 2, cy = r.Y + r.Height / 2, k = TextK;
+                p.TextCenter(Fmt.Clock(now), Ink.Semi(Tx(12.5f)), p.T.Text, cx, cy - 7 * k);
+                p.TextCenter(now.ToString("d MMM yyyy", Fmt.Id), Ink.Small(Tx(11f)), p.T.Sub, cx, cy + 8 * k);
                 // Messages waiting: a count, like the app badges
                 if (isle.unread > 0) Badge(r, isle.unread);
             }

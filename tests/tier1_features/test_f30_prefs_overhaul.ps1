@@ -16,7 +16,6 @@ Describe "Tier 1 Feature Suite: Feature 30 - Overhauled Settings & Notch Synchro
     $flags = [System.Reflection.BindingFlags]'Public,NonPublic,Static,Instance'
     $islandType = Get-DeskmateType "Island"
     $prefsType = $islandType.GetNestedType("PrefsWindow", $flags)
-    $sideListType = $islandType.GetNestedType("SideList", $flags)
     $themeCardType = $islandType.GetNestedType("ThemeCardPicker", $flags)
     $materialType = $islandType.GetNestedType("MaterialPicker", $flags)
     $kitRowType = Get-DeskmateType "KitRow"
@@ -179,6 +178,129 @@ Describe "Tier 1 Feature Suite: Feature 30 - Overhauled Settings & Notch Synchro
         }
     }
 
+    It "ranks exact search titles first and counts only matching settings, not category links" {
+        $isle = $null; $prefs = $null
+        try {
+            $isle = New-TestIsland
+            $prefs = [Activator]::CreateInstance($prefsType, $flags, $null, @($isle), $null)
+            Show-OffscreenPrefs $prefs
+            $searchBox = $prefsType.GetField("search", $flags).GetValue($prefs)
+            $content = $prefsType.GetField("content", $flags).GetValue($prefs)
+            $apply = $prefsType.GetMethod("ApplySearch", $flags)
+            $activeHeader = $prefsType.GetField("activeHeader", $flags)
+
+            $searchBox.Text = " sENYAP "
+            [void]$apply.Invoke($prefs, $null)
+            $titles = @((Get-ContentRows $prefs) | ForEach-Object { $_.Title })
+            Assert-Equal $titles[0] "Senyap" "The exact title must outrank an earlier detail containing the query"
+            Assert-Equal $titles[1] "Senyap ikut Windows" "A partial title must outrank a detail-only match"
+            Assert-True ($titles -contains "Pengirim prioritas") "A relevant detail-only match should remain"
+
+            foreach ($query in "OTP", "kOdE oTp") {
+                $searchBox.Text = $query
+                [void]$apply.Invoke($prefs, $null)
+                $titles = @((Get-ContentRows $prefs) | ForEach-Object { $_.Title })
+                Assert-Equal ($titles -join "|") "Kode OTP" "$query must not expand unrelated Devices & Phone rows"
+                Assert-Equal ($activeHeader.GetValue($prefs).Status) "1 hasil" "Only the OTP row counts as a result"
+            }
+
+            $searchBox.Text = "Perangkat & HP"
+            [void]$apply.Invoke($prefs, $null)
+            Assert-Equal (@(Get-ContentRows $prefs).Count) 0 "A category title alone is not a row result"
+            Assert-Equal ($activeHeader.GetValue($prefs).Status) "0 hasil" "The category link must not inflate the row count"
+            $link = $content.Controls | Where-Object { $_ -is $kitButtonType -and $_.AccessibleRole -eq "Link" }
+            Assert-Equal $link.AccessibleName "Perangkat & HP" "The category link is named for keyboard and screen-reader navigation"
+            $link.PerformClick()
+            Assert-Equal ($prefsType.GetField("section", $flags).GetValue($prefs)) "system" "Activate the category link to open its real Settings page"
+            Assert-Equal $searchBox.Text "" "Entering a category clears the search"
+
+            Set-DeskmateStaticField "Lang" "English" $true
+            $prefs.Relayout()
+            foreach ($query in "OTP", "one-time codes (OTP)") {
+                $searchBox.Text = $query
+                [void]$apply.Invoke($prefs, $null)
+                $titles = @((Get-ContentRows $prefs) | ForEach-Object { $_.Title })
+                Assert-Equal ($titles -join "|") "One-time codes (OTP)" "Search in English must find the localized title"
+                Assert-Equal ($activeHeader.GetValue($prefs).Status) "1 result" "A category match does not change the localized count"
+            }
+        }
+        finally {
+            Set-DeskmateStaticField "Lang" "English" $false
+            if ($prefs) { $prefs.Dispose() }
+            if ($isle) { $isle.Dispose() }
+        }
+    }
+
+    It "shows no AI readiness badge without dictation, and shows the live dictation status when on" {
+        $isle = $null; $prefs = $null
+        try {
+            $isle = New-TestIsland
+            $prefs = [Activator]::CreateInstance($prefsType, $flags, $null, @($isle), $null)
+            $setting = $islandType.GetField("settings", $flags).GetValue($isle)
+            $status = $prefsType.GetMethod("HubStatus", $flags)
+            $setting.Set("dictate", $false)
+            Assert-Equal ($status.Invoke($prefs, @("ai"))) "" "No badge claims AI is ready on a fresh profile"
+            $setting.Set("dictate", $true)
+            Assert-Equal ($status.Invoke($prefs, @("ai"))) "Dikte aktif" "The actual dictation status is still visible"
+        }
+        finally {
+            if ($setting) { $setting.Set("dictate", $false) }
+            if ($prefs) { $prefs.Dispose() }
+            if ($isle) { $isle.Dispose() }
+        }
+    }
+
+    It "fits Settings labels and controls at large Windows text sizes in a narrow window" {
+        $isle = $null; $prefs = $null
+        $prior = Get-DeskmateStaticField "Ink" "TextScale"
+        try {
+            $isle = New-TestIsland
+            $prefs = [Activator]::CreateInstance($prefsType, $flags, $null, @($isle), $null)
+            Show-OffscreenPrefs $prefs
+            $ui = [single]$prefs.Ui
+            $prefs.ClientSize = New-Object Drawing.Size(([int](680 * $ui)), ([int](820 * $ui)))
+            $prefs.Go("dock")
+            foreach ($scale in @([single]1.5, [single]2.25)) {
+                Set-DeskmateStaticField "Ink" "TextScale" $scale
+                $prefs.Relayout()
+                $row = Get-ContentRows $prefs | Where-Object { $_.Title -eq "Sembunyikan dock" }
+                Assert-NotNull $row "The Dock visibility control still exists at scale $scale"
+                Assert-True ($row.Field.Left -ge 0 -and $row.Field.Right -le $row.Width) "The segmented control stays within the row"
+                Assert-True ($row.Field.Top -ge 0 -and $row.Field.Bottom -le $row.Height) "The field must not be clipped vertically"
+                if ($scale -eq 2.25) {
+                    Assert-True ($row.Field.Top -gt $row.Height / 2) "At 225% the Dock visibility choices stack after the label"
+                    $slider = Get-ContentRows $prefs | Where-Object { $_.Title -eq "Perbesar saat disorot" }
+                    Assert-NotNull $slider "The Dock magnification slider still exists"
+                    $titleFont = $inkType.GetMethod("Text", $flags).Invoke($null, @([single](13 * $ui)))
+                    $detailFont = $inkType.GetMethod("Text", $flags).Invoke($null, @([single](11.5 * $ui)))
+                    $textWidth = [int][Math]::Floor($slider.Width - $slider.TextX($ui) - 16 * $ui)
+                    $measureFlags = [Windows.Forms.TextFormatFlags]'WordBreak,NoPrefix,TextBoxControl'
+                    $bounds = [Drawing.Size]::new($textWidth, 0)
+                    $detailSize = [Windows.Forms.TextRenderer]::MeasureText($slider.Detail, $detailFont, $bounds, $measureFlags)
+                    Assert-True ($detailSize.Height -gt $detailFont.Height) "The magnification description exercises wrapping"
+                    Assert-True ($slider.Field.Top -ge ($titleFont.Height + $detailSize.Height)) "The slider sits below the complete description"
+                    Assert-True ($slider.Field.Right -le $slider.Width -and $slider.Field.Bottom -le $slider.Height) "The enlarged slider stays inside its row"
+
+                    $prefs.Go("ingat")
+                    $content = $prefsType.GetField("content", $flags).GetValue($prefs)
+                    $note = $content.Controls | Where-Object { $_ -is [Windows.Forms.Label] -and $_.Text -like "Tanya lewat chat Suruh*" }
+                    Assert-NotNull $note "The Ingatan privacy guidance remains present"
+                    Assert-True ($note.Height -gt $note.Font.Height -and $note.Right -le $content.ClientSize.Width) "Ingatan guidance wraps in the viewport"
+                    Assert-False $content.HorizontalScroll.Visible "Reading and reaching actions must not require horizontal scrolling"
+                    $footer = $content.Controls | Where-Object { $_.GetType().Name -eq "SubMenuFooter" }
+                    Assert-NotNull $footer "The page footer is built"
+                    $content.AutoScrollPosition = [Drawing.Point]::new(0, $content.VerticalScroll.Maximum)
+                    Assert-True ($footer.Top -ge 0 -and $footer.Bottom -le $content.ClientSize.Height) "The whole footer is reachable by scrolling"
+                }
+            }
+        }
+        finally {
+            Set-DeskmateStaticField "Ink" "TextScale" $prior
+            if ($prefs) { $prefs.Dispose() }
+            if ($isle) { $isle.Dispose() }
+        }
+    }
+
     It "3. 'dock' page owns the 'dockbar.on' switch, and 'general' carries no Beranda duplicates" {
         $isle = $null; $prefs = $null
         try {
@@ -305,14 +427,14 @@ Describe "Tier 1 Feature Suite: Feature 30 - Overhauled Settings & Notch Synchro
             Assert-Equal 1 $nav.Selected "Go('tabs') must activate the 'Tab dan kartu' tab"
             $tabTexts = Get-ContentTexts $prefs
             Assert-True ($tabTexts -contains "Tab yang tampil") "'tabs' must include 'Tab yang tampil'"
-            Assert-True ($tabTexts -contains "Kartu Ringkasan") "'tabs' must include 'Kartu Ringkasan'"
+            Assert-True ($tabTexts -contains "Kartu ringkasan") "'tabs' must include 'Kartu ringkasan'"
             Assert-True ($tabTexts -contains "Urutan kartu") "'tabs' must include 'Urutan kartu'"
             Assert-True ($tabTexts -contains "Kartu yang tampil") "'tabs' must include 'Kartu yang tampil'"
             Assert-False ($tabTexts -contains "Posisi") "Tabbed 'tabs' view must not mix in 'Posisi'"
 
             $prefs.Go("dock")
             $dockTexts = Get-ContentTexts $prefs
-            Assert-False ($dockTexts -contains "Kartu Ringkasan") "'dock' must NOT duplicate 'Kartu Ringkasan'"
+            Assert-False ($dockTexts -contains "Kartu ringkasan") "'dock' must NOT duplicate 'Kartu ringkasan'"
             Assert-False ($dockTexts -contains "Urutan kartu") "'dock' must NOT duplicate 'Urutan kartu'"
         }
         finally {
@@ -331,7 +453,7 @@ Describe "Tier 1 Feature Suite: Feature 30 - Overhauled Settings & Notch Synchro
             $islandTexts = Get-ContentTexts $prefs
             Assert-True ($islandTexts -contains "Posisi") "'island' must include 'Posisi'"
             Assert-True ($islandTexts -contains "Perilaku & Fokus") "'island' must include 'Perilaku & Fokus'"
-            Assert-True ($islandTexts -contains "Saat Diam") "'island' must include 'Saat Diam'"
+            Assert-True ($islandTexts -contains "Saat diam") "'island' must include 'Saat diam'"
 
             $prefs.Go("remind")
             $remindTexts = Get-ContentTexts $prefs
@@ -352,35 +474,6 @@ Describe "Tier 1 Feature Suite: Feature 30 - Overhauled Settings & Notch Synchro
         finally {
             if ($prefs) { $prefs.Dispose() }
             if ($isle) { $isle.Dispose() }
-        }
-    }
-
-    It "7. SideList renders visible accent bar for selected item onto a Bitmap" {
-        $side = $null; $bmpA = $null; $bmpB = $null
-        try {
-            $sections = $prefsType.GetField("Sections", $flags).GetValue($null)
-
-            $side = [Activator]::CreateInstance($sideListType, $flags, $null, $null, $null)
-            $itemsList = $sideListType.GetField("Items", $flags).GetValue($side)
-            foreach ($s in $sections) { [void]$itemsList.Add($s) }
-            $side.Size = New-Object System.Drawing.Size(220, 620)
-            $side.CreateControl()
-
-            $sideListType.GetField("Selected", $flags).SetValue($side, "general")
-            $bmpA = New-Object System.Drawing.Bitmap(220, 620)
-            $side.DrawToBitmap($bmpA, (New-Object System.Drawing.Rectangle(0, 0, 220, 620)))
-            $bg = $kitInkType.GetProperty("Side", [System.Reflection.BindingFlags]'Public,Static').GetValue($null)
-            Assert-True ((Count-NonBgPixels $bmpA $bg) -gt 100) "SideList must render visible items and accent bar"
-
-            $sideListType.GetField("Selected", $flags).SetValue($side, "look")
-            $bmpB = New-Object System.Drawing.Bitmap(220, 620)
-            $side.DrawToBitmap($bmpB, (New-Object System.Drawing.Rectangle(0, 0, 220, 620)))
-            Assert-True ((Count-DiffPixels $bmpA $bmpB) -gt 30) "Changing SideList.Selected must move the rendered accent bar"
-        }
-        finally {
-            if ($bmpB) { $bmpB.Dispose() }
-            if ($bmpA) { $bmpA.Dispose() }
-            if ($side) { $side.Dispose() }
         }
     }
 

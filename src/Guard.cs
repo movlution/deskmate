@@ -403,7 +403,7 @@ namespace Deskmate
 
         float GuardButtonsW(GuardAlert a)
         {
-            float w = GuardBtnW("Tutup", 60) + 6 + GuardBtnW("Abaikan", 70);
+            float w = GuardBtnW("Tutup aplikasi", 92) + 6 + GuardBtnW("Abaikan", 70);
             return a.Ram ? w : w + 6 + GuardBtnW("Mode hemat", 92);
         }
 
@@ -416,7 +416,7 @@ namespace Deskmate
             float cy = h / 2;
             p.Circle(30, cy, 16, p.T.Fill);
             p.Icon(IcoGuard, 15f, p.T.Text, 30, cy);
-            float ecoW = GuardBtnW("Mode hemat", 92), closeW = GuardBtnW("Tutup", 60), skipW = GuardBtnW("Abaikan", 70);
+            float ecoW = GuardBtnW("Mode hemat", 92), closeW = GuardBtnW("Tutup aplikasi", 92), skipW = GuardBtnW("Abaikan", 70);
             float bx = w - 16 - GuardButtonsW(a);
             float x = 58, right = bx - 8;
             p.Text(GuardTitle(a), Ink.Semi(13.5f), p.T.Text, x, cy - 10, right - x, StringAlignment.Near);
@@ -427,8 +427,8 @@ namespace Deskmate
                 Pill(new RectangleF(bx, y, ecoW, GuardBtnH), "guardEco", Lang.T("Mode hemat"), PillKind.Primary, delegate { GuardEco(a); });
                 bx += ecoW + 6;
             }
-            Pill(new RectangleF(bx, y, closeW, GuardBtnH), "guardClose", Lang.T("Tutup"), PillKind.Secondary, delegate { GuardClose(a); });
-            Pill(new RectangleF(bx + closeW + 6, y, skipW, GuardBtnH), "guardSkip", Lang.T("Abaikan"), PillKind.Tertiary, delegate { GuardIgnore(a); });
+            Pill(new RectangleF(bx, y, closeW, GuardBtnH), "guardClose", Lang.T("Tutup aplikasi"), PillKind.Secondary, delegate { GuardClose(a); });
+            Pill(new RectangleF(bx + closeW + 6, y, skipW, GuardBtnH), "guardSkip", Lang.T("Abaikan"), PillKind.Secondary, delegate { GuardIgnore(a); });
         }
 
         string DescribeGuard()

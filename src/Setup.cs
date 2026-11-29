@@ -92,7 +92,7 @@ namespace Deskmate
                 Feature(extras, "drink", false, "Minum air", "Pengingat minum berkala", (char)0xEB42);
                 Feature(extras, "eyes", false, "Istirahat mata 20-20-20", "Tiap 20 menit, lihat jauh selama 20 detik", (char)0xE890);
                 Feature(extras, "pet.on", false, "Pet di dock", "Hewan kecil yang berjalan di atas dock, atau di tepi bawah layar tanpa dock", (char)0xEB51);
-                Feature(extras, "keys.combo", false, "Combo Ketikan", "Hitungan combo, peringkat, dan efek seru saat mengetik cepat", (char)0xE7FC);
+                Feature(extras, "keys.combo", false, "Combo ketikan", "Hitungan combo, peringkat, dan efek seru saat mengetik cepat", (char)0xE7FC);
                 Feature(extras, "tidy", false, "Rapikan Downloads", "Berkas lepas dipindah ke folder per jenis; bisa diurungkan 1 jam", (char)0xE8B7);
                 Feature(extras, "ingat", false, "Ingatan", "Memori aktivitas lokal: cari dan tanya apa yang sudah kamu kerjakan", (char)0xE81C);
 

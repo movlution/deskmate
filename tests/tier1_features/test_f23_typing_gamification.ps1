@@ -355,7 +355,7 @@ Describe "Feature 23: Typing Combo Gamification & Settings" {
             $homeIds = Get-DeskmateStaticField "Island" "HomeIds"
             $homeNames = Get-DeskmateStaticField "Island" "HomeNames"
             Assert-True ($homeIds -contains "combo") "HomeIds must contain combo"
-            Assert-True ($homeNames -contains "Combo Ketikan") "HomeNames must contain Combo Ketikan"
+            Assert-True ($homeNames -contains "Combo ketikan") "HomeNames must contain Combo Ketikan"
 
             $isle = [Activator]::CreateInstance($islandType)
             try {
@@ -406,7 +406,7 @@ Describe "Feature 23: Typing Combo Gamification & Settings" {
                     $cardBmp.Dispose()
                 }
 
-                foreach ($lbl in @("Overdrive / Fever Mode", "Finisher tombol Enter", "Profil suara", "Mode penalti", "Typing Sprint 30 Detik")) {
+                foreach ($lbl in @("Overdrive / Fever Mode", "Finisher tombol Enter", "Profil suara", "Mode penalti", "Typing Sprint 30 detik")) {
                     $gChar = $glyphFor.Invoke($null, @($lbl))
                     Assert-True ([int]$gChar -ne 0xE713) "GlyphFor('$lbl') must return a custom icon, not fallback 0xE713"
                 }
@@ -428,7 +428,7 @@ Describe "Feature 23: Typing Combo Gamification & Settings" {
                 try {
                     $engField.SetValue($null, $true)
                     Assert-Equal (Invoke-DeskmateStaticMethod "Lang" "T" @("Finisher tombol Enter")) "Enter key finisher" "English translation for Finisher tombol Enter"
-                    Assert-Equal (Invoke-DeskmateStaticMethod "Lang" "T" @("Mulai Sprint")) "Start Sprint" "English translation for Mulai Sprint"
+                    Assert-Equal (Invoke-DeskmateStaticMethod "Lang" "T" @("Mulai sprint")) "Start Sprint" "English translation for Mulai Sprint"
                     Assert-Equal (Invoke-DeskmateStaticMethod "Lang" "T" @("Pemula")) "Beginner" "English translation for Pemula"
                 }
                 finally {

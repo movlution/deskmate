@@ -20,7 +20,7 @@ namespace Deskmate
             readonly DockWindow dock;
             readonly Island isle;
             readonly Painter p = new Painter();
-            float scale = 1;
+            float scale = 1, dpiScale = 1;
             IntPtr memDC, dib, oldBmp;
             Bitmap canvas;
             Graphics g;
@@ -32,8 +32,12 @@ namespace Deskmate
             readonly Timer closeSoon = new Timer { Interval = 320 }, frames = new Timer { Interval = 15 };
             readonly Spring open = new Spring(0, 1, 1, 0.003f);
             DateTime lastStep = DateTime.UtcNow;
+            readonly DockArrival arrive = new DockArrival();
             string hot, press;
             bool over, leaving;
+            static readonly int FrameMsg = Taskbar.RegisterWindowMessage("DeskmateSheetFrame");
+            DockPacer pacer;
+            bool framesMore;
 
             sealed class Thumb
             {
@@ -121,10 +125,12 @@ namespace Deskmate
                 DwmSetWindowAttribute(Handle, 34, ref none, 4);
                 DwmSetWindowAttribute(Handle, 33, ref square, 4);
                 if (dock.Glass && !CompGlass.Available && !(isle != null && isle.WallGlassOn)) Native.SetWindowDisplayAffinity(Handle, Native.WDA_EXCLUDEFROMCAPTURE);
+                pacer = new DockPacer(Handle, FrameMsg);
             }
 
             protected override void WndProc(ref Message m)
             {
+                if (m.Msg == FrameMsg && FrameMsg != 0) { OnFrame(); return; }
                 if (m.Msg == Native.WM_MOUSEACTIVATE) { m.Result = (IntPtr)Native.MA_NOACTIVATE; return; }
                 base.WndProc(ref m);
             }
@@ -132,7 +138,9 @@ namespace Deskmate
             protected override void OnFormClosed(FormClosedEventArgs e)
             {
                 closeSoon.Stop();
-                frames.Stop();
+                StopFrames();
+                if (pacer != null) pacer.Stop();
+                arrive.Dispose();
                 if (frost != null) frost.Stop();
                 if (cardBackdrop != null) { cardBackdrop.Dispose(); cardBackdrop = null; }
                 DropThumbs();
@@ -152,11 +160,12 @@ namespace Deskmate
                 if (leaving) return;
                 closeSoon.Stop();
                 if (!Visible || Anim.Reduced || g == null || open.Value < 0.05f) { Finish(); return; }
+                arrive.End();
                 leaving = true;
                 Tune(open, Kind == TrayKind ? 900 : 2600, 0.98f);
                 open.Target = 0;
                 lastStep = DateTime.UtcNow;
-                frames.Start();
+                StartFrames();
             }
 
             void Finish()
@@ -193,7 +202,7 @@ namespace Deskmate
                 anchor = at;
                 mon = monitor;
                 barTop = top;
-                scale = sc;
+                dpiScale = sc;
                 if (!same) DropThumbs();
                 Refill();
                 if (!Visible) Appear();
@@ -207,7 +216,7 @@ namespace Deskmate
                 anchor = at;
                 mon = monitor;
                 barTop = top;
-                scale = sc;
+                dpiScale = sc;
                 if (!Visible && Anim.Reduced) open.Snap(1);
                 Arrange();
                 if (!Visible) Appear();
@@ -219,10 +228,12 @@ namespace Deskmate
                 else { open.Snap(0); open.Target = 1; }
                 lastStep = DateTime.UtcNow;
                 Location = new Point(Location.X, baseY + Rise());
+                arrive.Begin(cw / scale, ch / scale, Kind == WindowsKind ? dock.IconOf(App) : null);
                 Render();
                 Show();
+                arrive.Restart();
                 SyncCardBackdrop(Ease.Clamp01(open.Value));
-                if (!Anim.Reduced) frames.Start();
+                if (!Anim.Reduced) StartFrames();
             }
 
             // Content changed: titles, windows, icons
@@ -287,11 +298,15 @@ namespace Deskmate
                     w = Math.Max(Pad * 2 + cols * Cell, 176);
                     h = Pad * 2 + rows * Cell + 34;
                 }
+                int bottom = Kind == TrayKind ? barTop : Math.Min(barTop, anchor.Top);
+                scale = dpiScale;
+                if (Ink.TextScale > 1f)
+                    scale = Math.Min(dpiScale * Ink.TextScale, Math.Min(mon.Width / (w + 16), Math.Max(1, bottom - mon.Top) / (h + 22)));
                 int pw2 = (int)Math.Ceiling(w * scale), ph2 = (int)Math.Ceiling(h * scale);
                 int cx = anchor.X + anchor.Width / 2;
                 int left = Math.Max(mon.Left + (int)(8 * scale), Math.Min(mon.Right - (int)(8 * scale) - pw2, cx - pw2 / 2));
                 // Above the bar, and above a magnified icon too
-                int top = (Kind == TrayKind ? barTop : Math.Min(barTop, anchor.Top)) - (int)(10 * scale) - ph2;
+                int top = bottom - (int)(10 * scale) - ph2;
                 baseY = top;
                 if (pw2 != cw || ph2 != ch) MakeCanvas(pw2, ph2);
                 Bounds = new Rectangle(left, top + Rise(), pw2, ph2);
@@ -345,6 +360,30 @@ namespace Deskmate
                 Render();
             }
 
+            // One step per vsync, as the sheets do; the timer only serves a card whose window does not exist yet
+            void StartFrames()
+            {
+                if (IsDisposed) return;
+                if (pacer == null) { frames.Start(); return; }
+                framesMore = true;
+                // The first step after idle must not carry the time spent setting up
+                if (pacer.Want()) lastStep = DateTime.UtcNow.AddSeconds(-1 / 60.0);
+            }
+
+            void StopFrames()
+            {
+                framesMore = false;
+                frames.Stop();
+            }
+
+            void OnFrame()
+            {
+                if (IsDisposed) return;
+                framesMore = true;
+                try { Step(); }
+                finally { if (pacer != null) pacer.Done(framesMore); }
+            }
+
             void Step()
             {
                 var now = DateTime.UtcNow;
@@ -353,10 +392,11 @@ namespace Deskmate
                 open.Step(dt);
                 thumbCollapse.Step(dt);
                 bool moreFly = CardFlyersMoving(now);
-                if (leaving && open.Value < 0.03f && !moreFly) { frames.Stop(); Finish(); return; }
+                if (leaving && open.Value < 0.03f && !moreFly) { StopFrames(); Finish(); return; }
                 Location = new Point(Location.X, baseY + Rise());
                 Render();
-                if (open.Settled && thumbCollapse.Settled && !moreFly) frames.Stop();
+                if (arrive.Active && arrive.Finished) arrive.End();
+                if (open.Settled && thumbCollapse.Settled && !moreFly && !arrive.Active) StopFrames();
             }
 
             void MakeCanvas(int w, int h)
@@ -432,12 +472,16 @@ namespace Deskmate
                     int topWash = dock.Glass ? GlassRecipe.TopWash(kind, Ink.Light) : (Ink.Light ? 0 : 22);
                     using (var lg = new LinearGradientBrush(new RectangleF(r.X, r.Y - 1, r.Width, 40), Color.FromArgb((int)(fade * topWash), p.T.Highlight), Color.FromArgb(0, p.T.Highlight), 90f))
                         g.FillRectangle(lg, r.X, r.Y, r.Width, 39);
+                    arrive.Sheen(g, path, cw / scale, ch / scale);
                     g.Restore(st);
                     int borderA = dock.Glass ? GlassRecipe.Border(kind, Ink.Light) : (Ink.Light ? 70 : 40);
-                    g.DrawPath(p.P(Color.FromArgb(borderA, p.T.Highlight), 1f), path);
+                    g.DrawPath(p.P(Color.FromArgb(borderA, arrive.Edge(p.T.Highlight)), 1f), path);
                 }
-                if (Kind == WindowsKind) DrawWindows(fade);
-                else DrawTray(fade);
+                using (new Ink.LayoutText(true))
+                {
+                    if (Kind == WindowsKind) DrawWindows(fade);
+                    else DrawTray(fade);
+                }
                 DrawCardFlyers(DateTime.UtcNow);
                 p.Alpha = 1;
                 g.Flush(FlushIntention.Sync);
@@ -528,7 +572,7 @@ namespace Deskmate
                     }
                 }
                 cardFlyUtc = DateTime.UtcNow;
-                frames.Start();
+                StartFrames();
             }
 
             void DrawCardFlyers(DateTime now)
@@ -574,6 +618,17 @@ namespace Deskmate
                     var box = new RectangleF(t.Box.X + dx, t.Box.Y, t.Box.Width, t.Box.Height);
                     var pic = new RectangleF(t.Pic.X + dx, t.Pic.Y, t.Pic.Width, t.Pic.Height);
                     var close = new RectangleF(t.Close.X + dx, t.Close.Y, t.Close.Width, t.Close.Height);
+                    float dy;
+                    float e = arrive.Reveal(i, out dy);
+                    int dyPx = (int)Math.Round(dy * scale);
+                    float keepAlpha = p.Alpha;
+                    GraphicsState rs = null;
+                    if (e < 1f)
+                    {
+                        rs = g.Save();
+                        p.Alpha = keepAlpha * e;
+                        g.TranslateTransform(0, dy);
+                    }
                     string id = "w" + t.Win.H.ToInt64();
                     bool on = hot == id || hot == "x" + id;
                     if (on) p.FillRound(box, 11, press == id ? p.T.FillPressed : p.T.FillHover);
@@ -592,14 +647,15 @@ namespace Deskmate
                     // Seen only when Windows has no live picture of the window
                     p.FillRound(pic, 8, p.T.Fill);
                     if (mark != null) g.DrawImage(mark, new RectangleF(pic.X + pic.Width / 2 - 20, pic.Y + pic.Height / 2 - 20, 40, 40));
+                    if (rs != null) { g.Restore(rs); p.Alpha = keepAlpha; }
                     if (t.Id == IntPtr.Zero) continue;
                     // DWM paints the live window over this spot
                     var d = pic;
                     var props = new ThumbProps
                     {
                         Flags = 0x1 | 0x4 | 0x8 | 0x10,
-                        Dest = new Native.RECT { Left = (int)(d.X * scale), Top = (int)(d.Y * scale), Right = (int)(d.Right * scale), Bottom = (int)(d.Bottom * scale) },
-                        Opacity = (byte)(255 * fade),
+                        Dest = new Native.RECT { Left = (int)(d.X * scale), Top = (int)(d.Y * scale) + dyPx, Right = (int)(d.Right * scale), Bottom = (int)(d.Bottom * scale) + dyPx },
+                        Opacity = (byte)(255 * fade * e),
                         Visible = true,
                         ClientOnly = false
                     };
@@ -613,10 +669,11 @@ namespace Deskmate
                 float x0 = (cw / scale - cols * Cell) / 2;
                 string tip = "";
                 ImageAttributes ia = null;
-                if (fade < 0.995f)
+                ColorMatrix cm = null;
+                if (fade < 0.995f || arrive.Active)
                 {
                     ia = new ImageAttributes();
-                    ia.SetColorMatrix(new ColorMatrix { Matrix00 = 1, Matrix11 = 1, Matrix22 = 1, Matrix33 = fade, Matrix44 = 1 });
+                    cm = new ColorMatrix { Matrix00 = 1, Matrix11 = 1, Matrix22 = 1, Matrix33 = fade, Matrix44 = 1 };
                 }
                 try
                 {
@@ -631,8 +688,15 @@ namespace Deskmate
                         var bmp = dock.TrayPicture(ic);
                         if (bmp != null)
                         {
-                            var dst = new RectangleF(cell.X + (Cell - 16) / 2, cell.Y + (Cell - 16) / 2, 16, 16);
-                            if (ia != null) g.DrawImage(bmp, Rectangle.Round(dst), 0, 0, bmp.Width, bmp.Height, GraphicsUnit.Pixel, ia);
+                            float dy;
+                            float e = arrive.Reveal(i, out dy);
+                            var dst = new RectangleF(cell.X + (Cell - 16) / 2, cell.Y + (Cell - 16) / 2 + dy, 16, 16);
+                            if (ia != null)
+                            {
+                                cm.Matrix33 = fade * e;
+                                ia.SetColorMatrix(cm);
+                                g.DrawImage(bmp, Rectangle.Round(dst), 0, 0, bmp.Width, bmp.Height, GraphicsUnit.Pixel, ia);
+                            }
                             else g.DrawImage(bmp, dst);
                         }
                     }
@@ -740,7 +804,7 @@ namespace Deskmate
                         thumbCollapse.Snap(closedBox.Width + 6);
                         thumbCollapse.Target = 0;
                         Arrange();
-                        frames.Start();
+                        StartFrames();
                     }
                     else dock.CardDone(this);
                     return;

@@ -196,8 +196,8 @@ namespace Deskmate
             void Badge(RectangleF r, int n)
             {
                 string s = n > 99 ? "99+" : n.ToString();
-                var f = Ink.SmallSemi(11f);
-                float h = 17, w = Math.Max(h, p.Measure(s, f) + 9);
+                var f = Ink.SmallSemi(Tx(11f));
+                float h = KitInk.LineH(f, 17, 1), w = Math.Max(h, p.Measure(s, f) + 9);
                 var b = new RectangleF(r.Right - w * 0.7f, r.Top - h * 0.28f, w, h);
                 p.FillRound(Inset(b, -1.2f), (h + 2.4f) / 2, Ink.A(p.T.Bg, 0.55f));
                 p.FillRound(b, h / 2, p.T.Negative);

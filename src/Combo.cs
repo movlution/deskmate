@@ -498,7 +498,8 @@ namespace Deskmate
                 if (t != null)
                 {
                     t.Glyph = '\uE7FC';
-                    t.Title = Lang.F("Naik Level! Lv.{0}", newLv);
+                    t.Title = Lang.F("Naik ke level {0}", newLv);
+                    t.LevelUpUtc = DateTime.UtcNow;
                     t.Detail = ComboLevelTitleFor(newLv);
                 }
             }

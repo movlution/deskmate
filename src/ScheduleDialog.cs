@@ -48,8 +48,7 @@ namespace Deskmate
             DateTime chosen;
             int startMinutes;
             int endMinutes;
-            Font fHead, fBody, fField, fSmall, fChip;
-            bool busy;
+            bool busy, layingOut;
 
             public bool IsEdit { get { return isEdit; } }
             public string EventId { get { return eventId; } }
@@ -79,6 +78,7 @@ namespace Deskmate
                 StartPosition = FormStartPosition.CenterScreen;
                 ShowInTaskbar = false;
                 TopMost = true;
+                AutoScroll = true;
 
                 if (isEdit)
                 {
@@ -142,6 +142,12 @@ namespace Deskmate
                 {
                     if (titleField.Invalid) titleField.Invalid = false;
                     if (warning.Text.Length > 0) warning.Text = "";
+                };
+                warning.TextChanged += delegate
+                {
+                    if (!IsHandleCreated || layingOut) return;
+                    LayoutForm(ClientSize.Width, ClientSize.Height, false);
+                    if (Visible && warning.Text.Length > 0) ScrollControlIntoView(warning);
                 };
                 titleField.Box.KeyDown += HandleSingleLineEnter;
                 locationField.Box.KeyDown += HandleSingleLineEnter;
@@ -249,9 +255,10 @@ namespace Deskmate
                 UpdateTimeState();
             }
 
+            // The user's 12/24 h choice and dot separator
             static string FormatHm(int mins)
             {
-                return (mins / 60).ToString("00") + ":" + (mins % 60).ToString("00");
+                return Fmt.Hm(DateTime.Today.AddMinutes(mins));
             }
 
             void UpdateTimeState()
@@ -362,6 +369,7 @@ namespace Deskmate
                 deleteBtn.Enabled = !on;
                 cancel.Enabled = !on;
                 save.Text = saveLabel;
+                if (IsHandleCreated) LayoutForm(ClientSize.Width, ClientSize.Height, false);
             }
 
             void Submit()
@@ -371,8 +379,8 @@ namespace Deskmate
                 if (evTitle.Length == 0)
                 {
                     titleField.Invalid = true;
-                    warning.Text = Lang.T("Judul wajib diisi");
                     titleField.Box.Focus();
+                    warning.Text = Lang.T("Judul wajib diisi");
                     return;
                 }
                 string evLoc = locationField.Box.Text.Replace('\r', ' ').Replace('\n', ' ').Trim();
@@ -455,13 +463,10 @@ namespace Deskmate
 
             protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Relayout(); }
 
-            void DisposeFonts()
+            protected override void OnResize(EventArgs e)
             {
-                if (fHead != null) { fHead.Dispose(); fHead = null; }
-                if (fBody != null) { fBody.Dispose(); fBody = null; }
-                if (fField != null) { fField.Dispose(); fField = null; }
-                if (fSmall != null) { fSmall.Dispose(); fSmall = null; }
-                if (fChip != null) { fChip.Dispose(); fChip = null; }
+                base.OnResize(e);
+                if (IsHandleCreated && !layingOut) LayoutForm(ClientSize.Width, ClientSize.Height, false);
             }
 
             static int MeasureChip(string text, Font f, int padX)
@@ -469,124 +474,173 @@ namespace Deskmate
                 return TextRenderer.MeasureText(text, f, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Width + padX;
             }
 
+            // Lays chips left to right from x, wrapping at right; returns the bottom of the last row
+            static int Flow(Control[] chips, int[] widths, int left, int x, int right, int y, int h, int gap)
+            {
+                for (int i = 0; i < chips.Length; i++)
+                {
+                    if (x > left && x + widths[i] > right) { x = left; y += h + gap; }
+                    chips[i].SetBounds(x, y, Math.Min(widths[i], right - x), h);
+                    x += widths[i] + gap;
+                }
+                return y + h;
+            }
+
             public override void Relayout()
             {
                 if (!IsHandleCreated) return;
-                DisposeFonts();
-                float s = Ui > 0 ? Ui : 1f;
-                fHead = new Font(Ink.MenuFamily, 18f * s, FontStyle.Bold, GraphicsUnit.Pixel);
-                fBody = UiFont(13f);
-                fField = UiFont(14f);
-                fSmall = UiFont(12f);
-                fChip = UiFont(11.5f);
-
-                Font = fBody;
+                float s = Ui;
+                Font = Ink.Text(13f * s);
                 BackColor = KitInk.Window;
                 ForeColor = KitInk.Text;
+                Native.ThemeScroll(this);
                 ApplyTexts();
+                UpdateDateControls();
+                UpdateTimeState();
+                var max = MaxClientArea();
+                LayoutForm(Math.Min((int)Math.Round(460 * s), max.Width), max.Height, true);
+            }
 
-                int w = (int)Math.Round(460 * s);
-                int m = (int)Math.Round(22 * s);
+            void LayoutForm(int width, int room, bool natural)
+            {
+                if (width <= 0 || room <= 0) return;
+                layingOut = true;
+                SuspendLayout();
+                int scrollY = -AutoScrollPosition.Y;
+                AutoScrollPosition = Point.Empty;
+                int h = Arrange(width);
+                if (h > room) h = Arrange(Math.Max(1, width - SystemInformation.VerticalScrollBarWidth));
+                AutoScrollMinSize = h > room ? new Size(0, h) : Size.Empty;
+                if (natural) ClientSize = new Size(width, Math.Min(h, room));
+                ResumeLayout();
+                AutoScrollPosition = new Point(0, scrollY);
+                layingOut = false;
+                Invalidate(true);
+            }
+
+            int Arrange(int w)
+            {
+                float s = Ui;
+                Font fHead = Ink.Display(18f * s), fBody = Font, fField = Ink.Text(14f * s);
+                Font fSmall = Ink.Text(12f * s), fChip = Ink.Text(11.5f * s);
+                Func<float, int> u = v => (int)Math.Round(v * s);
+
+                int m = u(22);
                 int cw = w - 2 * m;
-                int gap = (int)Math.Round(6 * s);
-                int y = (int)Math.Round(18 * s);
+                int gap = u(6);
+                int y = u(18);
 
                 headerLabel.Font = fHead;
                 headerLabel.BackColor = KitInk.Window;
                 headerLabel.ForeColor = KitInk.Text;
-                headerLabel.SetBounds(m, y, cw, (int)Math.Round(26 * s));
-                y += (int)Math.Round(26 * s);
+                int headH = Math.Max(u(26), KitInk.WrapH(headerLabel.Text, fHead, cw));
+                headerLabel.SetBounds(m, y, cw, headH);
+                y += headH;
 
-                if (emailLabel.Visible)
+                if (accountEmail.Length > 0)
                 {
                     emailLabel.Font = fSmall;
                     emailLabel.BackColor = KitInk.Window;
                     emailLabel.ForeColor = KitInk.Sub;
-                    emailLabel.SetBounds(m, y, cw, (int)Math.Round(18 * s));
-                    y += (int)Math.Round(26 * s);
+                    int emailH = Math.Max(u(18), KitInk.WrapH(emailLabel.Text, fSmall, cw));
+                    emailLabel.SetBounds(m, y, cw, emailH);
+                    y += emailH + u(8);
                 }
                 else
                 {
-                    y += (int)Math.Round(10 * s);
+                    y += u(10);
                 }
 
-                titleField.SetBounds(m, y, cw, (int)Math.Round(40 * s));
+                int titleH = KitInk.ControlH(fField, u(40), s);
+                titleField.SetBounds(m, y, cw, titleH);
                 titleField.Place(s, fField, Lang.T("Judul acara…"));
-                y += (int)Math.Round(50 * s);
+                y += titleH + u(10);
 
-                locationField.SetBounds(m, y, cw, (int)Math.Round(38 * s));
+                int locH = KitInk.ControlH(fBody, u(38), s);
+                locationField.SetBounds(m, y, cw, locH);
                 locationField.Place(s, fBody, Lang.T("Lokasi atau tautan rapat…"));
-                y += (int)Math.Round(54 * s);
+                y += locH + u(16);
 
                 // Quick date chips
-                int chipH = (int)Math.Round(26 * s);
-                int chipPad = (int)Math.Round(20 * s);
-                chipToday.Font = chipTomorrow.Font = chipWeek.Font = fChip;
-                int wToday = MeasureChip(chipToday.Text, fChip, chipPad);
-                int wTom = MeasureChip(chipTomorrow.Text, fChip, chipPad);
-                int wWeek = MeasureChip(chipWeek.Text, fChip, chipPad);
-                chipToday.SetBounds(m, y, wToday, chipH);
-                chipTomorrow.SetBounds(m + wToday + gap, y, wTom, chipH);
-                chipWeek.SetBounds(m + wToday + wTom + 2 * gap, y, wWeek, chipH);
-                y += chipH + (int)Math.Round(8 * s);
+                int chipH = KitInk.ControlH(fChip, u(26), s);
+                int chipPad = u(20);
+                var dayChips = new Control[] { chipToday, chipTomorrow, chipWeek };
+                var dayW = new int[dayChips.Length];
+                for (int i = 0; i < dayChips.Length; i++) { dayChips[i].Font = fChip; dayW[i] = MeasureChip(dayChips[i].Text, fChip, chipPad); }
+                y = Flow(dayChips, dayW, m, m, w - m, y, chipH, gap) + u(8);
 
                 // Date stepper row
-                int rowH = (int)Math.Round(34 * s);
-                int stepW = (int)Math.Round(34 * s);
+                int rowH = KitInk.ControlH(fBody, u(34), s);
+                int stepW = Math.Max(u(34), rowH);
                 prevDayBtn.Font = nextDayBtn.Font = fField;
                 dateBtn.Font = fBody;
                 prevDayBtn.SetBounds(m, y, stepW, rowH);
                 dateBtn.SetBounds(m + stepW + gap, y, cw - 2 * stepW - 2 * gap, rowH);
                 nextDayBtn.SetBounds(w - m - stepW, y, stepW, rowH);
-                y += rowH + (int)Math.Round(16 * s);
+                y += rowH + u(16);
 
-                // All-day toggle + Duration chips
+                // All-day toggle, duration chips right of it while they fit, else on the next row
                 allDay.Font = fSmall;
-                int allW = Math.Min((int)Math.Round(165 * s), MeasureChip(allDay.Text, fSmall, (int)Math.Round(42 * s)));
-                allDay.SetBounds(m, y, allW, chipH);
-                dur30.Font = dur60.Font = dur120.Font = fChip;
-                int w30 = MeasureChip(dur30.Text, fChip, chipPad);
-                int w60 = MeasureChip(dur60.Text, fChip, chipPad);
-                int w120 = MeasureChip(dur120.Text, fChip, chipPad);
-                int dx = w - m - w120;
-                dur120.SetBounds(dx, y, w120, chipH);
-                dx -= w60 + gap;
-                dur60.SetBounds(dx, y, w60, chipH);
-                dx -= w30 + gap;
-                dur30.SetBounds(dx, y, w30, chipH);
-                y += chipH + (int)Math.Round(8 * s);
+                int allW = Math.Min(cw, MeasureChip(allDay.Text, fSmall, u(60)));
+                int checkH = allDay.PreferredControlHeight(u(26), s);
+                var durChips = new Control[] { dur30, dur60, dur120 };
+                var durW = new int[durChips.Length];
+                int durAll = -gap;
+                for (int i = 0; i < durChips.Length; i++) { durChips[i].Font = fChip; durW[i] = MeasureChip(durChips[i].Text, fChip, chipPad); durAll += durW[i] + gap; }
+                int dayRowH = Math.Max(checkH, chipH);
+                allDay.SetBounds(m, y, allW, dayRowH);
+                if (allW + u(12) + durAll <= cw) y = Flow(durChips, durW, m, w - m - durAll, w - m, y, dayRowH, gap);
+                else y = Flow(durChips, durW, m, m, w - m, y + dayRowH + u(8), chipH, gap);
+                y += u(8);
 
                 // Start -> End time row
-                int sepW = (int)Math.Round(24 * s);
+                int sepW = Math.Max(u(24), TextRenderer.MeasureText(timeSep.Text, fBody).Width);
                 int timeW = (cw - sepW) / 2;
                 startBtn.Font = endBtn.Font = fBody;
                 timeSep.Font = fBody;
                 timeSep.BackColor = KitInk.Window;
                 timeSep.ForeColor = allDay.Checked ? KitInk.Faint : KitInk.Sub;
-                startBtn.SetBounds(m, y, timeW, rowH);
-                timeSep.SetBounds(m + timeW, y, sepW, rowH);
-                endBtn.SetBounds(w - m - timeW, y, timeW, rowH);
-                y += rowH + (int)Math.Round(10 * s);
+                // Measure the longest formatted time, so changing the range never shifts the row.
+                int neededTimeW = MeasureChip(FormatHm(11 * 60 + 59) + "  ▾", fBody, u(16));
+                if (timeW >= neededTimeW)
+                {
+                    startBtn.SetBounds(m, y, timeW, rowH);
+                    timeSep.SetBounds(m + timeW, y, sepW, rowH);
+                    endBtn.SetBounds(w - m - timeW, y, timeW, rowH);
+                    y += rowH + u(10);
+                }
+                else
+                {
+                    startBtn.SetBounds(m, y, cw - sepW, rowH);
+                    timeSep.SetBounds(m, y + rowH + gap, sepW, rowH);
+                    endBtn.SetBounds(m + sepW, timeSep.Top, cw - sepW, rowH);
+                    y = endBtn.Bottom + u(10);
+                }
 
-                // Inline warning
+                // Inline warning grows for the actual message.
                 warning.Font = fSmall;
                 warning.BackColor = KitInk.Window;
                 warning.ForeColor = Ink.Base.Negative;
-                warning.SetBounds(m, y, cw, (int)Math.Round(34 * s));
-                y += (int)Math.Round(40 * s);
+                int warnH = Math.Max(u(34), KitInk.WrapH(warning.Text, fSmall, cw));
+                warning.SetBounds(m, y, cw, warnH);
+                y += warnH + u(6);
 
-                // Footer actions
-                int footH = (int)Math.Round(36 * s);
-                int saveW = (int)Math.Round(116 * s);
-                int cancelW = (int)Math.Round(96 * s);
-                int delW = (int)Math.Round(92 * s);
+                // Footer actions; Hapus takes its own row when all three can't share one
                 deleteBtn.Font = cancel.Font = save.Font = fBody;
-                deleteBtn.SetBounds(m, y, delW, footH);
-                save.SetBounds(w - m - saveW, y, saveW, footH);
-                cancel.SetBounds(save.Left - (int)Math.Round(10 * s) - cancelW, y, cancelW, footH);
-                y += footH + (int)Math.Round(20 * s);
-
-                ClientSize = new Size(w, y);
+                int footH = save.PreferredControlHeight(u(36), s), pad = u(24);
+                int saveW = Math.Min(cw, Math.Max(u(116), MeasureChip(save.Text, fBody, pad)));
+                int cancelW = Math.Min(cw, Math.Max(u(96), MeasureChip(cancel.Text, fBody, pad)));
+                int delW = Math.Min(cw, Math.Max(u(92), MeasureChip(deleteBtn.Text, fBody, pad)));
+                bool stacked = cancelW + saveW + u(10) > cw;
+                if (isEdit && (stacked || delW + cancelW + saveW + u(20) > cw))
+                {
+                    deleteBtn.SetBounds(m, y, delW, footH);
+                    y += footH + u(10);
+                }
+                else deleteBtn.SetBounds(m, y, delW, footH);
+                save.SetBounds(w - m - saveW, y + (stacked ? footH + u(10) : 0), saveW, footH);
+                cancel.SetBounds(w - m - cancelW - (stacked ? 0 : saveW + u(10)), y, cancelW, footH);
+                return save.Bottom + u(20);
             }
 
             protected override bool ProcessCmdKey(ref Message msg, Keys keys)
@@ -596,11 +650,6 @@ namespace Deskmate
                 return base.ProcessCmdKey(ref msg, keys);
             }
 
-            protected override void Dispose(bool disposing)
-            {
-                base.Dispose(disposing);
-                if (disposing) DisposeFonts();
-            }
         }
     }
 }

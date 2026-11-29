@@ -60,6 +60,7 @@ namespace Deskmate
             t.Seconds = seconds;
             // Callers set it again after
             t.Page = -1;
+            t.LevelUpUtc = DateTime.MinValue;
             if (!same) t.Hold = false;
             if (!same)
             {
@@ -169,6 +170,7 @@ namespace Deskmate
             TickRapat();
             IngatTick();
             TickOneShots();
+            MilestoneTick();
             GoogleWorkTick(nowUtc);
             LiveQuotaTick(nowUtc);
             redraw |= EdgeTick();
@@ -243,7 +245,7 @@ namespace Deskmate
             var taskbarItem = TaskbarPeekMenuItem();
             var taskbarHideItem = new ToolStripMenuItem(Lang.T("Sembunyikan taskbar Windows"), null, delegate { EndTaskbarPeek(); });
             var keysItem = new ToolStripMenuItem(Lang.T("Navigasi keyboard"), null, delegate { EnterKeyboard(); }) { ShortcutKeyDisplayString = HotkeyText(KeysHotkey) };
-            trayComboItem = new ToolStripMenuItem(Lang.T("Combo Ketikan"), null, delegate { ToggleCombo(); }) { Checked = ComboOn };
+            trayComboItem = new ToolStripMenuItem(Lang.T("Combo ketikan"), null, delegate { ToggleCombo(); }) { Checked = ComboOn };
             var miniItem = new ToolStripMenuItem(Lang.T("Mini"), null, delegate { ToggleMini(); }) { ShortcutKeyDisplayString = HotkeyText(MiniHotkey) };
             var prompterItem = new ToolStripMenuItem(Lang.T("Teleprompter"), null, delegate { if (!PrompterOn) OpenPrompter(); });
             var focusItem = new ToolStripMenuItem(Lang.T("Timer"));
@@ -299,22 +301,7 @@ namespace Deskmate
                 updateItem.Visible = newVersion != null;
                 if (newVersion != null) updateItem.Text = newRebuild && newAsset != null ? Lang.T("Perbarui Deskmate") : Lang.F(newAsset != null ? Lang.T("Perbarui ke Deskmate {0}") : Lang.T("Unduh Deskmate {0}"), newVersion);
                 CheckLinks();
-                hookItem.DropDownItems.Clear();
-                hookItem.DropDownItems.Add(new ToolStripMenuItem("Claude Code" + (hookProfiles > 0 ? "" : Lang.T(" · tidak ditemukan")), null, delegate { ToggleHooks(); })
-                {
-                    Checked = hooksOn,
-                    Enabled = hookProfiles > 0
-                });
-                foreach (var agentId in AgentSetup.Ids)
-                {
-                    string id = agentId;
-                    bool present = AgentSetup.Present(id);
-                    hookItem.DropDownItems.Add(new ToolStripMenuItem(AgentSetup.Label(id) + (present ? "" : Lang.T(" · tidak ditemukan")), null, delegate { ToggleAgent(id); })
-                    {
-                        Checked = present && linked.Contains(AgentSetup.Label(id)),
-                        Enabled = present
-                    });
-                }
+                FillHookItems(hookItem.DropDownItems);
                 kuliaItem.DropDownItems.Clear();
                 if (kulia != null && kulia.SignedIn)
                 {
@@ -330,7 +317,33 @@ namespace Deskmate
             tray.Visible = true;
         }
 
+        // Tray › Hubungkan agen
+        void FillHookItems(ToolStripItemCollection items)
+        {
+            items.Clear();
+            items.Add(new ToolStripMenuItem("Claude Code" + (hookProfiles > 0 ? "" : Lang.T(" · tidak ditemukan")), null, delegate { ToggleHooks(); })
+            {
+                Checked = hooksOn,
+                Enabled = hookProfiles > 0
+            });
+            foreach (var agentId in AgentSetup.Ids)
+            {
+                string id = agentId;
+                bool present = AgentSetup.Present(id);
+                items.Add(new ToolStripMenuItem(AgentSetup.Label(id) + (present ? "" : Lang.T(" · tidak ditemukan")), null, delegate { ToggleAgent(id); })
+                {
+                    Checked = present && linked.Contains(AgentSetup.Label(id)),
+                    Enabled = present
+                });
+            }
+        }
 
+        void OpenAgentSettings()
+        {
+            expanded = false;
+            Kick();
+            OpenPrefs("agents");
+        }
 
         // Rebuilt each time the menu opens
         void FillFocusMenu(ToolStripMenuItem focusItem)

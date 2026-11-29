@@ -21,8 +21,8 @@ namespace Deskmate
             Box.BorderStyle = BorderStyle.None;
             Box.UseSystemPasswordChar = secret;
             Box.MaxLength = max;
-            Box.Font = new Font(Ink.MenuFamily, 12.5f * ui, GraphicsUnit.Pixel);
-            Box.BackColor = KitInk.Line;
+            Box.Font = Ink.Text(12.5f * ui);
+            Box.BackColor = FieldFill;
             Box.ForeColor = KitInk.Text;
             Box.AccessibleName = cue;
             Box.GotFocus += delegate { Invalidate(); };
@@ -37,6 +37,8 @@ namespace Deskmate
             Controls.Add(Box);
         }
 
+        static Color FieldFill { get { return Ink.HighContrast ? SystemColors.Window : KitInk.Line; } }
+
         protected override void OnLayout(LayoutEventArgs e)
         {
             base.OnLayout(e);
@@ -50,17 +52,9 @@ namespace Deskmate
             KitInk.Smooth(g);
             g.Clear(KitInk.Under(this));
             var r = new RectangleF(0.5f, 0.5f, Width - 1, Height - 1);
-            using (var path = Ink.Round(r, 8 * ui))
-            using (var b = new SolidBrush(KitInk.Line)) g.FillPath(b, path);
-            if (Box.Focused)
-                using (var path = Ink.Round(r, 8 * ui))
-                using (var pen = new Pen(KitInk.Text, 1.6f)) g.DrawPath(pen, path);
-        }
-
-        protected override void Dispose(bool disposing)
-        {
-            if (disposing && Box.Font != null) Box.Font.Dispose();
-            base.Dispose(disposing);
+            KitInk.FillRound(g, r, 8 * ui, FieldFill);
+            if (Box.Focused || Ink.HighContrast)
+                KitInk.StrokeRound(g, r, 8 * ui, Box.Focused && Ink.HighContrast ? KitInk.Focus : KitInk.Text, Box.Focused ? 1.6f : 1f);
         }
     }
 
@@ -507,7 +501,7 @@ namespace Deskmate
                     tasksRow.Glyph = '\uE762';
                     add(tasksRow);
 
-                    var driveRow = Row(Lang.T("Sinkronkan Catatan ke Google Drive"), Lang.T("Simpan & sinkron catatan Markdown di folder Deskmate Catatan"), Switch("google.drive.notes", true, on => { island.SetFlag("google.drive.notes", on); island.ReloadGoogleWorkspaceSources(); }));
+                    var driveRow = Row(Lang.T("Sinkronkan catatan ke Google Drive"), Lang.T("Simpan & sinkron catatan Markdown di folder Deskmate Catatan"), Switch("google.drive.notes", true, on => { island.SetFlag("google.drive.notes", on); island.ReloadGoogleWorkspaceSources(); }));
                     driveRow.Glyph = '\uE753';
                     add(driveRow);
 

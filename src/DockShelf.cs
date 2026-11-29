@@ -189,7 +189,7 @@ namespace Deskmate
                     m.Items.Add(new ToolStripMenuItem(Path.GetFileName(f.TrimEnd('\\')), null, delegate { ShowInFolder(file); }) { Tag = new MenuItemMeta { Glyph = '' } });
                 }
                 if (Held.Count > 0) m.Items.Add(new ToolStripSeparator());
-                if (isle.ShelfOn) m.Items.Add(new ToolStripMenuItem(Lang.T("Buka Rak"), null, delegate { OpenHeld(); }) { Tag = new MenuItemMeta { Glyph = IcoShelf } });
+                if (isle.ShelfOn) m.Items.Add(new ToolStripMenuItem(Lang.T("Buka rak"), null, delegate { OpenHeld(); }) { Tag = new MenuItemMeta { Glyph = IcoShelf } });
                 if (Held.Count > 0) m.Items.Add(new ToolStripMenuItem(Lang.T("Kosongkan"), null, delegate { isle.ReleaseDockHeld(new List<string>(Held)); }) { Tag = new MenuItemMeta { Glyph = '' } });
                 ShowMenu(m);
             }
@@ -223,7 +223,8 @@ namespace Deskmate
                     p.FillRound(box, box.Width * 0.24f, Ink.Mix(p.T.Fill, ink, 0.18f));
                     string ext = Directory.Exists(first) ? "" : Path.GetExtension(first).TrimStart('.').ToUpperInvariant();
                     if (ext.Length > 4) ext = ext.Substring(0, 4);
-                    if (ext.Length > 0) p.TextCenter(ext, Ink.Semi(Math.Max(7f, box.Height * 0.3f)), ink, box.X + box.Width / 2, box.Y + box.Height / 2);
+                    // A label on the file glyph: icon-sized, not text-scaled
+                    if (ext.Length > 0) p.TextCenter(ext, Ink.Semi(Math.Max(7f, box.Height * 0.3f) / Ink.TextScale), ink, box.X + box.Width / 2, box.Y + box.Height / 2);
                     else p.Icon(Directory.Exists(first) ? '' : '', box.Height * 0.5f, ink, box.X + box.Width / 2, box.Y + box.Height / 2);
                 }
                 if (Held.Count > 1 && s.Show > 0.5f) HeldBadge(s.Icon, Held.Count);
@@ -232,8 +233,8 @@ namespace Deskmate
             void HeldBadge(RectangleF r, int n)
             {
                 string t = n > 99 ? "99+" : n.ToString();
-                var f = Ink.SmallSemi(11f);
-                float h = 17, w = Math.Max(h, p.Measure(t, f) + 9);
+                var f = Ink.SmallSemi(Tx(11f));
+                float h = KitInk.LineH(f, 17, 1), w = Math.Max(h, p.Measure(t, f) + 9);
                 var b = new RectangleF(r.Right - w * 0.7f, r.Top - h * 0.28f, w, h);
                 p.FillRound(Inset(b, -1.2f), (h + 2.4f) / 2, Ink.A(p.T.Bg, 0.55f));
                 p.FillRound(b, h / 2, p.T.Accent);

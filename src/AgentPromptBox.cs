@@ -27,6 +27,7 @@ namespace Deskmate
             readonly Island isle;
             readonly AgentSession session;
             readonly bool shared;
+            readonly Panel body = new Panel { AutoScroll = true, Dock = DockStyle.Fill, TabStop = false };
             readonly ChatHeader header = new ChatHeader();
             readonly ScriptWell well = new ScriptWell();
             readonly Label target = new Label(), caution = new Label(), note = new Label();
@@ -38,7 +39,7 @@ namespace Deskmate
             readonly List<string> templates = new List<string>();
             readonly System.Windows.Forms.Timer tick = new System.Windows.Forms.Timer { Interval = 1000 };
             string termApp = "", termTitle = "", draft = "";
-            int recall = -1, shape, sig;
+            int recall = -1, sig;
 
             TextBox field { get { return well.Box; } }
             public string Prompt { get { return field.Text; } }
@@ -50,7 +51,7 @@ namespace Deskmate
                 this.isle = isle;
                 session = s;
                 shared = isle.SharesWindow(s);
-                Text = Lang.T("Chat dengan agent");
+                Text = Lang.T("Chat dengan agen");
                 FormBorderStyle = FormBorderStyle.FixedSingle;
                 MaximizeBox = MinimizeBox = false;
                 StartPosition = FormStartPosition.Manual;
@@ -69,7 +70,7 @@ namespace Deskmate
                 {
                     l.UseMnemonic = false;
                     l.AutoSize = false;
-                    l.AutoEllipsis = true;
+                    l.AutoEllipsis = l == target;
                     l.TextAlign = ContentAlignment.MiddleLeft;
                 }
                 note.TextAlign = ContentAlignment.MiddleRight;
@@ -94,7 +95,8 @@ namespace Deskmate
                 field.TabIndex = 0;
                 send.TabIndex = 1;
                 keep.TabIndex = 2;
-                Controls.AddRange(new Control[] { header, well, target, caution, tabs, note, list });
+                body.Controls.AddRange(new Control[] { header, well, target, caution, tabs, note, list });
+                Controls.Add(body);
                 header.TabStop = false;
                 well.TabIndex = 0;
                 tabs.TabIndex = 1;
@@ -104,7 +106,6 @@ namespace Deskmate
                 Typed();
                 termApp = TerminalApp(s.Window);
                 Target();
-                shape = header.Shape();
                 sig = Signature();
                 tick.Tick += delegate { Tick(); };
                 ActiveControl = field;
@@ -140,54 +141,119 @@ namespace Deskmate
 
             public override void Relayout()
             {
-                float s = Ui;
-                Func<float, int> u = v => (int)Math.Round(v * s);
+                if (!IsHandleCreated) return;
                 BackColor = KitInk.Window;
                 ForeColor = KitInk.Text;
                 Native.DarkFrame(Handle, !Ink.Light);
-                int w = u(DesignW), m = u(24);
+                Native.ThemeScroll(body);
+                var limit = MaxClientArea();
+                int w = Math.Min((int)Math.Round(DesignW * Ui), limit.Width);
+                int scrollY = -body.AutoScrollPosition.Y;
+                body.SuspendLayout();
+                body.AutoScrollPosition = Point.Empty;
+                body.AutoScrollMinSize = Size.Empty;
+                int need = LayoutBody(w, limit.Height);
+                if (need > limit.Height)
+                    need = LayoutBody(Math.Max(1, w - SystemInformation.VerticalScrollBarWidth), limit.Height);
+                ClientSize = new Size(w, Math.Min(need, limit.Height));
+                body.AutoScrollMinSize = need > limit.Height ? new Size(0, need) : Size.Empty;
+                body.ResumeLayout();
+                body.AutoScrollPosition = new Point(0, scrollY);
+                if (Visible)
+                {
+                    var area = Screen.FromHandle(Handle).WorkingArea;
+                    Location = new Point(Math.Max(area.Left, Math.Min(Left, area.Right - Width)), Math.Max(area.Top, Math.Min(Top, area.Bottom - Height)));
+                }
+                Invalidate(true);
+            }
 
+            int LayoutBody(int w, int room)
+            {
+                float s = Ui;
+                Func<float, int> u = v => (int)Math.Round(v * s);
+                int m = u(24);
+
+                header.Width = w;
                 header.Measure();
-                header.SetBounds(0, 0, w, u(header.DesignH));
+                header.SetBounds(0, 0, w, (int)Math.Ceiling(header.DesignH * s));
+                body.BackColor = KitInk.Window;
                 well.BackColor = KitInk.Group;
-                well.SetBounds(m, header.Bottom, w - 2 * m, u(136));
+                send.Font = Ink.Text(13f * s);
+                keep.Font = Ink.Text(12.5f * s);
+                // Bottom strip: key hints, actions; all grow with Windows text size
+                int bh = Math.Max(send.PreferredControlHeight(u(30), s), keep.PreferredControlHeight(u(30), s));
+                int actionW = Math.Max(1, w - 2 * m - u(20));
+                int sw = Math.Min(actionW, Math.Max(u(80), TextRenderer.MeasureText(send.Text, send.Font).Width + u(36)));
+                int kw = Math.Min(actionW, TextRenderer.MeasureText(keep.Text, keep.Font).Width + u(28));
+                int wellW = w - 2 * m;
+                // Hints share the buttons' line while they fit on it, else get their own lines above
+                bool stack = sw + u(6) + kw > actionW;
+                int sideW = wellW - u(10) - sw - u(6) - kw - u(28);
+                bool beside = !stack && hints.FitsInline(sideW, s);
+                int hintW = beside ? sideW : Math.Max(1, wellW - u(32));
+                int hintsH = hints.HeightFor(hintW, s);
+                int actionH = stack ? 2 * bh + u(6) : bh;
+                int strip = (beside ? Math.Max(actionH, hintsH) : hintsH + u(8) + actionH) + u(18);
+                int fieldH = Math.Max(u(76), 3 * Ink.Text(14f * s).Height);
+                well.SetBounds(m, header.Bottom, wellW, u(12) + fieldH + strip);
                 well.Place(s);
-                // Bottom strip: key hints, actions
-                int strip = u(48), bh = u(30), by = well.Height - u(10) - bh;
-                field.SetBounds(u(16), u(12), well.Width - u(22), well.Height - u(12) - strip);
+                field.SetBounds(u(16), u(12), wellW - u(22), fieldH);
                 well.FitBars();
-                send.Font = UiFont(13f);
-                keep.Font = UiFont(12.5f);
-                int sw = Math.Max(u(80), TextRenderer.MeasureText(send.Text, send.Font).Width + u(36));
-                int kw = TextRenderer.MeasureText(keep.Text, keep.Font).Width + u(28);
+                int by = well.Height - u(10) - bh;
                 send.SetBounds(well.Width - u(10) - sw, by, sw, bh);
-                keep.SetBounds(send.Left - u(6) - kw, by, kw, bh);
-                hints.SetBounds(u(16), by, keep.Left - u(28), bh);
+                keep.SetBounds((stack ? well.Width - u(10) : send.Left - u(6)) - kw, by - (stack ? bh + u(6) : 0), kw, bh);
+                int hintY = beside ? by + (bh - hintsH) / 2 : well.Height - u(10) - actionH - u(8) - hintsH;
+                hints.SetBounds(u(16), hintY, hintW, hintsH);
 
                 // Which terminal receives it
-                int y = well.Bottom + u(8);
+                var lf = Ink.Text(12f * s);
                 foreach (var l in new[] { target, caution, note })
                 {
-                    l.Font = UiFont(12f);
+                    l.Font = lf;
                     l.ForeColor = KitInk.Sub;
                     l.BackColor = KitInk.Window;
                 }
-                target.SetBounds(m + u(4), y, w - 2 * m - u(4), u(20));
-                y += u(20);
+                int y = well.Bottom + u(8), lw = Math.Max(1, w - 2 * m - u(4)), lineH = (int)Math.Ceiling(KitInk.LineH(lf, u(20), s));
+                target.SetBounds(m + u(4), y, lw, lineH);
+                y += lineH;
                 if (shared)
                 {
-                    caution.SetBounds(m + u(4), y, w - 2 * m - u(4), u(20));
-                    y += u(20);
+                    // A sentence: wraps rather than trailing off
+                    int ch = Math.Max(lineH, KitInk.WrapH(caution.Text, lf, lw));
+                    caution.SetBounds(m + u(4), y, lw, ch);
+                    y += ch;
                 }
                 y += u(20);
 
-                // History and templates
-                tabs.SetBounds(m, y, u(200), u(28));
-                note.SetBounds(tabs.Right + u(12), y, w - m - u(4) - tabs.Right - u(12), u(28));
-                y += u(28) + u(10);
-                list.SetBounds(m, y, w - 2 * m, u(PromptList.DesignH));
-                ClientSize = new Size(w, list.Bottom + u(24));
-                Invalidate(true);
+                // History and templates: segments as wide as their labels
+                var tf = Ink.Semi(12.5f * s);
+                int seg = 0;
+                foreach (var t in tabs.Items) seg = Math.Max(seg, TextRenderer.MeasureText(t, tf).Width + u(28));
+                int tabH = KitInk.ControlH(Ink.Text(12.5f * s), u(28), s);
+                tabs.SetBounds(m, y, Math.Min(w - 2 * m, Math.Max(u(200), seg * tabs.Items.Length)), tabH);
+                // The note sits beside the tabs when both versions fit there, else under them, wrapped
+                int noteX = tabs.Right + u(12), noteW = w - m - u(4) - noteX;
+                if (Math.Max(TextRenderer.MeasureText(NoteFor(0), lf).Width, TextRenderer.MeasureText(NoteFor(1), lf).Width) <= noteW)
+                {
+                    note.TextAlign = ContentAlignment.MiddleRight;
+                    note.SetBounds(noteX, y, noteW, tabH);
+                    y += tabH + u(10);
+                }
+                else
+                {
+                    y += tabH + u(6);
+                    int nh = Math.Max(lineH, Math.Max(KitInk.WrapH(NoteFor(0), lf, lw), KitInk.WrapH(NoteFor(1), lf, lw)));
+                    note.TextAlign = ContentAlignment.MiddleLeft;
+                    note.SetBounds(m + u(4), y, lw, nh);
+                    y += nh + u(10);
+                }
+                // Four rows, fewer when the screen can't hold them; the list scrolls
+                int rows = 4;
+                while (rows > 1 && y + PromptList.HeightFor(s, rows) + u(24) > room) rows--;
+                int listH = PromptList.HeightFor(s, rows);
+                if (Ink.TextScale > 1f) listH = Math.Max(listH, list.EmptyHeightFor(w - 2 * m, s));
+                list.SetBounds(m, y, w - 2 * m, listH);
+                return list.Bottom + u(24);
             }
 
             protected override void OnKeyDown(KeyEventArgs e)
@@ -272,6 +338,9 @@ namespace Deskmate
                 return history.TryGetValue(session.Project, out mine) ? mine : null;
             }
 
+            // Where the list's prompts live, per tab
+            static string NoteFor(int tab) { return tab == 0 ? Lang.T("Hanya di memori sampai Deskmate ditutup") : Lang.T("Hanya yang kamu simpan, di perangkat ini"); }
+
             void FillList()
             {
                 list.Items.Clear();
@@ -283,13 +352,13 @@ namespace Deskmate
                     if (mine != null)
                         for (int i = mine.Count - 1; i >= 0; i--) { list.Items.Add(mine[i].Text); list.Trail.Add(Fmt.AgoShort(mine[i].Utc)); }
                     list.Empty = Lang.T("Belum ada pesan untuk proyek ini");
-                    note.Text = Lang.T("Hanya di memori sampai Deskmate ditutup");
+                    note.Text = NoteFor(0);
                 }
                 else
                 {
                     foreach (var t in templates) { list.Items.Add(t); list.Trail.Add(""); }
                     list.Empty = Lang.T("Belum ada templat");
-                    note.Text = Lang.T("Hanya yang kamu simpan, di perangkat ini");
+                    note.Text = NoteFor(1);
                 }
                 list.AccessibleDescription = note.Text + (list.Removable ? ". " + Lang.T("Delete menghapus templat") : "");
                 list.Reset();
@@ -423,9 +492,10 @@ namespace Deskmate
                 if (now != sig)
                 {
                     sig = now;
-                    int sh = header.Shape();
-                    if (sh != shape) { shape = sh; Relayout(); }
-                    else { header.Measure(); header.Invalidate(); }
+                    float before = header.DesignH;
+                    header.Measure();
+                    if (header.DesignH != before) Relayout();
+                    else header.Invalidate();
                 }
                 else if (session.State == AgentState.Working) header.Invalidate(Rectangle.Round(header.Clock));
                 Target();

@@ -20,6 +20,17 @@ namespace Deskmate
         {
             new Note
             {
+                Version = "2.23.0",
+                Items = new[]
+                {
+                    new[] { "Intensitas gerak", "Pilih Tenang, Seimbang, atau Meriah di Pengaturan › Pintasan & Aksesibilitas. Dock, island, tombol, dan perayaan tugas kini bergerak lebih hidup.", "" },
+                    new[] { "Kartu Dock yang datang dengan gerak", "Start, Quick, Cuaca, Kalender, menu aplikasi, dan kartu jendela muncul dengan pantulan, blok bertahap, dan kilau, serta terasa lebih ringan.", "" },
+                    new[] { "Musik lebih berwarna", "Sampul bertukar halus saat lagu berganti, dan warnanya dipakai di bilah kemajuan serta visualizer panel musik.", "" },
+                    new[] { "Pencapaian", "Delapan pencapaian di Pengaturan › Gamifikasi, dihitung dari statistikmu sendiri.", "" },
+                },
+            },
+            new Note
+            {
                 Version = "2.22.0",
                 Items = new[]
                 {
@@ -184,7 +195,7 @@ namespace Deskmate
                 Items = new[]
                 {
                     new[] { "Geser island dengan mouse", "Seret island ke mana pun di sepanjang tepi layar; posisinya tersimpan saat dilepas. Bisa dimatikan di Pengaturan › Island › Posisi.", "" },
-                    new[] { "Ingatan lebih peka layar", "Ingatan membaca layar aktif dalam hitungan ratusan milidetik dan menyusunnya per bagian, jadi jawaban tentang yang sedang Anda lihat lebih tepat, bahkan tanpa AI.", "" },
+                    new[] { "Ingatan lebih peka layar", "Ingatan membaca layar aktif dalam hitungan ratusan milidetik dan menyusunnya per bagian, jadi jawaban tentang yang sedang kamu lihat lebih tepat, bahkan tanpa AI.", "" },
                 },
             },
             new Note
@@ -194,9 +205,9 @@ namespace Deskmate
                 {
                     new[] { "Pet bisa dibawa ke mana saja", "Seret pet ke mana pun di layar; saat dilepas ia jatuh kembali. Pilih Area jalan › Bawah layar agar pet berjalan selebar layar dan melompat naik ke dock.", "" },
                     new[] { "Bar aksi pet", "Klik pet untuk membuka tombol besar: elus, lompat, kejar, tidur, tanya, chat, dan pengaturan.", "" },
-                    new[] { "Pet yang bereaksi", "Pet kaget oleh notifikasi, senang saat pekerjaan selesai, bergoyang saat musik, tenang saat fokus, dan tidur saat Anda pergi.", "" },
+                    new[] { "Pet yang bereaksi", "Pet kaget oleh notifikasi, senang saat pekerjaan selesai, bergoyang saat musik, tenang saat fokus, dan tidur saat kamu pergi.", "" },
                     new[] { "Teman pet online", "Sampai empat pet berbagi satu dock lewat internet, lengkap dengan chat, emote, dan pet buatan sendiri.", "" },
-                    new[] { "Ingatan", "Deskmate bisa mengingat apa yang Anda kerjakan di laptop ini dan menjawab pertanyaan tentangnya. Mati secara bawaan; nyalakan di Pengaturan › Ingatan.", "" },
+                    new[] { "Ingatan", "Deskmate bisa mengingat apa yang kamu kerjakan di laptop ini dan menjawab pertanyaan tentangnya. Mati secara bawaan; nyalakan di Pengaturan › Ingatan.", "" },
                     new[] { "Pemasang per pengguna", "Deskmate kini punya installer tanpa admin yang tercantum di Pengaturan › Aplikasi dan membersihkan dirinya saat dicopot.", "" },
                 },
             },
@@ -235,7 +246,7 @@ namespace Deskmate
                 Version = "2.9.0",
                 Items = new[]
                 {
-                    new[] { "Notch di semua layar", "Pilih Semua layar di Ukuran dan layar › Layar. Monitor lain menampilkan notch ringkas, dan panel terbuka di layar yang Anda arahkan atau klik.", "" },
+                    new[] { "Notch di semua layar", "Pilih Semua layar di Ukuran dan layar › Layar. Monitor lain menampilkan notch ringkas, dan panel terbuka di layar yang kamu arahkan atau klik.", "" },
                     new[] { "Ikon tersembunyi dari setiap Dock", "Saat Dock menggantikan taskbar, tombol panah di setiap monitor membuka daftar ikon tersembunyi tepat di atas Dock itu.", "" },
                     new[] { "Pengaturan yang ditata ulang", "Pengaturan kini disusun seperti System Settings di macOS, dengan kunci settings.ini yang tetap sama.", "" },
                     new[] { "Lebih responsif", "Deskmate berjalan pada prioritas normal, animasi notch dan panel lebih ringan, dan Start langsung menampilkan aplikasi, ikon, serta Terbaru.", "" },
@@ -273,8 +284,8 @@ namespace Deskmate
                 Version = "2.7.0",
                 Items = new[]
                 {
-                    new[] { "Combo Ketikan", "Combo, suara mekanikal/arcade, Fever Mode, penalti, XP, dan Sprint 30 detik", "\uE7FC" },
-                    new[] { "3 Prioritas Hari Ini", "Checklist 3 target utama hari ini di Ringkasan", "\uE73A" },
+                    new[] { "Combo ketikan", "Combo, suara mekanikal/arcade, Fever Mode, penalti, XP, dan Sprint 30 detik", "\uE7FC" },
+                    new[] { "3 prioritas hari ini", "Checklist 3 target utama hari ini di Ringkasan", "\uE73A" },
                     new[] { "Fokus & Progres", "Menit fokus, streak harian, dan grafik 7 hari", "\uE916" },
                     new[] { "Google Calendar", "Masuk lewat browser untuk sinkron & kelola acara", "\uE787" },
                     new[] { "Hari libur nasional (Indonesia)", "Menampilkan tanggal merah & cuti bersama Indonesia di kalender", "\uE787" },
@@ -295,7 +306,7 @@ namespace Deskmate
                     new[] { "Ubah format lebih lengkap", "PDF ke Word dan teks, OCR untuk foto dan hasil scan, kompres PDF, gambar, video, dan audio, gabung PDF dan gambar jadi satu, serta slide ke gambar.", "\uE8AB" },
                     new[] { "Notifikasi lebih rapi", "Deskmate bisa jadi penerima utama banner chat, panggilan, dan screenshot. Pesan dari HP dan laptop tampil sekali, dan isinya disamarkan saat berbagi layar.", "\uE8BD" },
                     new[] { "Screenshot dan Downloads", "Screenshot bisa disamarkan, dipotong, diputar, dan dibalik. Berkas lepas di Downloads bisa dirapikan per jenis dan diurungkan selama satu jam.", "\uE7B3" },
-                    new[] { "Agent lebih hati-hati", "Perintah berisiko selalu ditanya ulang, island merangkum hasil kerja agent, klik notifikasinya membuka sesinya di tab Agen, dan kuota semua agent kini satu sakelar.", "\uE756" },
+                    new[] { "Agen lebih hati-hati", "Perintah berisiko selalu ditanya ulang, island merangkum hasil kerja agen, klik notifikasinya membuka sesinya di tab Agen, dan kuota semua agen kini satu sakelar.", "\uE756" },
                     new[] { "Pengaturan baru", "Dikelompokkan per kategori: pilih satu untuk melihat daftar halamannya. Aksesibilitas, Pintasan, dan Tentang langsung ada di samping.", "\uE713" },
                 },
             },
@@ -313,10 +324,10 @@ namespace Deskmate
                     new[] { "Salin teks dari layar", "Pilih area mana pun, teksnya langsung tersalin. Ada di menu klik kanan, dan pintasannya bisa dipasang di Pengaturan.", "\uE8C8" },
                     new[] { "Samarkan", "Kartu screenshot punya tombol Samarkan: seret di atas data pribadi sebelum gambarnya dibagikan.", "\uE7B3" },
                     new[] { "Kirim saran", "Ide fitur atau laporan masalah bisa dikirim langsung dari Pengaturan, bagian Tentang.", "\uE939" },
-                    new[] { "Tur dan Apa yang baru", "Pengguna baru dipandu sembilan langkah di bawah island, dan setiap pembaruan merangkum isinya di sini.", "\uE7C1" },
+                    new[] { "Tur dan Apa yang baru", "Pengguna baru dipandu lewat tur di bawah island, dan setiap pembaruan merangkum isinya di sini.", "\uE7C1" },
                     new[] { "Pengaturan lebih lega", "Jendelanya terbuka lebih besar, daftar di samping bisa digulir, dan ada opsi menyisakan ruang di tepi atas untuk jendela.", "\uE713" },
-                    new[] { "Perbaikan kecil untuk agent", "Antigravity tidak lagi terblokir saat terhubung ke Deskmate, setiap sesi agent kini bertanda Claude, Codex, atau Antigravity, dan sesi Codex atau Antigravity yang sudah diam 30 menit hilang sendiri dari daftar.", "\uE756" },
-                    new[] { "Kuota semua agent", "Tab Agen kini menampilkan kuota Claude, Codex, Antigravity, dan Copilot dalam satu daftar, dengan nama AI di depan tiap baris.", "\uEC4A" },
+                    new[] { "Perbaikan kecil untuk agen", "Antigravity tidak lagi terblokir saat terhubung ke Deskmate, setiap sesi agen kini bertanda Claude, Codex, atau Antigravity, dan sesi Codex atau Antigravity yang sudah diam 30 menit hilang sendiri dari daftar.", "\uE756" },
+                    new[] { "Kuota semua agen", "Tab Agen kini menampilkan kuota Claude, Codex, Antigravity, dan Copilot dalam satu daftar, dengan nama AI di depan tiap baris.", "\uEC4A" },
                     new[] { "Copilot CLI", "Copilot CLI bisa dihubungkan dari Pengaturan › Agen: sesinya tampil di island, bertanda Copilot, dan ditutup rapi saat selesai.", "\uE756" },
                 },
             },
@@ -386,6 +397,9 @@ namespace Deskmate
         readonly Panel scroller = new Panel();
         readonly NoteList list = new NoteList();
         readonly KitButton done = new KitButton(), full = new KitButton();
+        Rectangle headingBounds;
+        string heading;
+        const TextFormatFlags HeadingFlags = TextFormatFlags.NoPrefix | TextFormatFlags.WordBreak;
 
         public WhatsNewWindow(List<WhatsNew.Note> notes)
         {
@@ -426,9 +440,7 @@ namespace Deskmate
         protected override void OnPaintBackground(PaintEventArgs e)
         {
             e.Graphics.Clear(KitInk.Window);
-            float s = Ui;
-            using (var f = UiFont(24f))
-                TextRenderer.DrawText(e.Graphics, Lang.F("Baru di Deskmate {0}", notes[0].Version), f, new Point((int)(26 * s), (int)(22 * s)), KitInk.Text, TextFormatFlags.NoPrefix);
+            TextRenderer.DrawText(e.Graphics, heading, Ink.Display(22f * Ui), headingBounds, KitInk.Text, HeadingFlags);
         }
 
         public override void Relayout()
@@ -438,25 +450,43 @@ namespace Deskmate
             BackColor = KitInk.Window;
             Native.DarkFrame(Handle, !Ink.Light);
             // Settings page metrics: 28 margin, 520 group
-            int m = u(28), w = u(520), top = u(78), btnH = u(36);
+            var area = MaxClientArea();
+            int m = u(28), w = Math.Max(1, Math.Min(u(520), area.Width - 2 * m));
+            heading = Lang.F("Baru di Deskmate {0}", notes[0].Version);
+            var headingFont = Ink.Display(22f * s);
+            int headingH = TextRenderer.MeasureText(heading, headingFont, new Size(w, 0), HeadingFlags).Height;
+            headingBounds = new Rectangle(u(26), u(22), w, headingH);
+            int top = Math.Max(u(78), headingBounds.Bottom + u(16));
+            done.Font = full.Font = Ink.Text(12.5f * s);
+            int btnH = done.PreferredControlHeight(u(36), s);
+            int doneW = Math.Min(w, TextRenderer.MeasureText(done.Text, done.Font).Width + u(32));
+            int fullW = Math.Min(w, TextRenderer.MeasureText(full.Text, full.Font).Width + u(32));
+            bool stacked = fullW + u(8) + doneW > w;
+            int actionsH = stacked ? 2 * btnH + u(8) : btnH;
+            int room = Math.Max(1, area.Height - top - u(18) - actionsH - u(22));
             list.Width = w;
             list.Measure(s);
-            var area = Screen.FromHandle(Handle).WorkingArea;
-            int room = Math.Max(u(200), area.Height - top - btnH - u(200));
-            bool scrolls = list.Height > room;
+            // Reserve the scrollbar inside the viewport before measuring wrapped copy.
+            int gutter = list.Height > room ? SystemInformation.VerticalScrollBarWidth + u(8) : 0;
+            int scrollW = Math.Min(area.Width - 2 * m, w + gutter);
+            int listW = Math.Max(1, scrollW - gutter);
+            if (listW != w)
+            {
+                list.Width = listW;
+                list.Measure(s);
+            }
+            int scrollY = -scroller.AutoScrollPosition.Y;
+            scroller.AutoScrollPosition = Point.Empty;
             scroller.BackColor = KitInk.Window;
             Native.ThemeScroll(scroller);
-            scroller.SetBounds(m, top, w + (scrolls ? SystemInformation.VerticalScrollBarWidth : 0), Math.Min(list.Height, room));
+            scroller.SetBounds(m, top, Math.Max(1, scrollW), Math.Min(list.Height, room));
             list.Location = Point.Empty;
-            foreach (var b in new[] { done, full })
-            {
-                b.Font = UiFont(12.5f);
-                b.Size = new Size(TextRenderer.MeasureText(b.Text, b.Font).Width + u(32), btnH);
-            }
+            scroller.AutoScrollMinSize = list.Height > room ? new Size(0, list.Height) : Size.Empty;
+            scroller.AutoScrollPosition = new Point(0, scrollY);
             int by = scroller.Bottom + u(18);
-            done.Location = new Point(scroller.Left + w - done.Width, by);
-            full.Location = new Point(done.Left - u(8) - full.Width, by);
-            ClientSize = new Size(scroller.Right + m, by + btnH + u(22));
+            done.SetBounds(m + w - doneW, by + (stacked ? btnH + u(8) : 0), doneW, btnH);
+            full.SetBounds(m + w - fullW - (stacked ? 0 : doneW + u(8)), by, fullW, btnH);
+            ClientSize = new Size(m + Math.Max(w, scrollW) + m, by + actionsH + u(22));
             Invalidate(true);
         }
 
@@ -487,8 +517,8 @@ namespace Deskmate
                 groups.Clear(); rows.Clear(); captions.Clear();
                 var spoken = new System.Text.StringBuilder();
                 float y = 0;
-                using (var title = new Font(Ink.MenuFamily, 13.5f * s, GraphicsUnit.Pixel))
-                using (var detail = new Font(Ink.MenuFamily, 12f * s, GraphicsUnit.Pixel))
+                Font title = TitleFont, detail = DetailFont;
+                {
                     for (int k = 0; k < Notes.Count; k++)
                     {
                         // Older versions: a caption, like Settings
@@ -496,20 +526,22 @@ namespace Deskmate
                         {
                             y += 22 * s;
                             captions.Add(new KeyValuePair<float, string>(y, Lang.F("Deskmate {0}", Notes[k].Version)));
-                            y += 24 * s;
+                            y += Math.Max(24 * s, Ink.Small(12f * s).Height + 4 * s);
                         }
                         float top = y;
                         foreach (var it in Notes[k].Items)
                         {
                             string t = Lang.T(it[0]), d = Lang.T(it[1]);
-                            float th = TextRenderer.MeasureText(t, title, new Size(TextW, int.MaxValue), Wrap).Height;
-                            float dh = TextRenderer.MeasureText(d, detail, new Size(TextW, int.MaxValue), Wrap).Height;
+                            int mw = it.Length > 2 && it[2].Length > 0 ? TextW : TextW + (int)(TextX - 14 * s);
+                            float th = TextRenderer.MeasureText(t, title, new Size(mw, int.MaxValue), Wrap).Height;
+                            float dh = TextRenderer.MeasureText(d, detail, new Size(mw, int.MaxValue), Wrap).Height;
                             rows.Add(new KeyValuePair<float, string[]>(y, new[] { t, d, it.Length > 2 ? it[2] : "", (th).ToString(System.Globalization.CultureInfo.InvariantCulture) }));
                             y += 13 * s + th + 3 * s + dh + 14 * s;
                             spoken.Append(t).Append(". ").Append(d).Append(' ');
                         }
                         groups.Add(new RectangleF(0, top, Width - 1, y - top));
                     }
+                }
                 Height = (int)Math.Ceiling(y) + 2;
                 AccessibleName = spoken.ToString();
             }
@@ -519,34 +551,38 @@ namespace Deskmate
                 var g = e.Graphics;
                 g.Clear(KitInk.Window);
                 KitInk.Smooth(g);
-                foreach (var r in groups)
-                    using (var path = Ink.Round(r, 12 * s))
-                    using (var b = new SolidBrush(KitInk.Group)) g.FillPath(b, path);
-                using (var cap = new Font(Ink.MenuFamily, 12f * s, GraphicsUnit.Pixel))
-                    foreach (var c in captions) TextRenderer.DrawText(g, c.Value, cap, new Point((int)(14 * s), (int)c.Key), KitInk.Sub, TextFormatFlags.NoPrefix);
-                using (var title = new Font(Ink.MenuFamily, 13.5f * s, GraphicsUnit.Pixel))
-                using (var detail = new Font(Ink.MenuFamily, 12f * s, GraphicsUnit.Pixel))
-                using (var icons = new Font(Ink.IconFamily, 15f * s, GraphicsUnit.Pixel))
-                using (var line = new Pen(KitInk.Line, 1f))
+                foreach (var r in groups) KitInk.FillRound(g, r, 12 * s, KitInk.Group);
+                var cap = Ink.Small(12f * s);
+                foreach (var c in captions) TextRenderer.DrawText(g, c.Value, cap, new Point((int)(14 * s), (int)c.Key), KitInk.Sub, TextFormatFlags.NoPrefix);
+                Font title = TitleFont, detail = DetailFont, icons = Ink.Icons(15f * s);
+                var line = KitInk.PenOf(KitInk.Line, 1f);
+                {
                     for (int i = 0; i < rows.Count; i++)
                     {
                         float y = rows[i].Key;
                         var row = rows[i].Value;
                         float th = float.Parse(row[3], System.Globalization.CultureInfo.InvariantCulture);
-                        // Divider unless a group starts here
+                        // A row without a glyph uses the icon gutter for text
+                        bool hasGlyph = row[2].Length > 0;
+                        float tx = hasGlyph ? TextX : 14 * s;
+                        int tw = hasGlyph ? TextW : TextW + (int)(TextX - 14 * s);
+                        // Divider unless a group starts here; it starts where the text starts
                         bool first = groups.Exists(gr => Math.Abs(gr.Y - y) < 0.5f);
-                        if (!first) g.DrawLine(line, TextX, y, Width - 16 * s, y);
-                        if (row[2].Length > 0)
+                        if (!first) g.DrawLine(line, tx, y, Width - 16 * s, y);
+                        if (hasGlyph)
                         {
                             var tile = new RectangleF(14 * s, y + 13 * s, 30 * s, 30 * s);
-                            using (var path = Ink.Round(tile, 8 * s))
-                            using (var b = new SolidBrush(KitInk.Hover)) g.FillPath(b, path);
+                            KitInk.FillRound(g, tile, 8 * s, KitInk.Hover);
                             KitInk.Draw(g, row[2], icons, KitInk.Text, tile, ContentAlignment.MiddleCenter);
                         }
-                        TextRenderer.DrawText(g, row[0], title, new Rectangle((int)TextX, (int)(y + 13 * s), TextW, (int)th + 2), KitInk.Text, Wrap);
-                        TextRenderer.DrawText(g, row[1], detail, new Rectangle((int)TextX, (int)(y + 16 * s + th), TextW, Height), KitInk.Sub, Wrap);
+                        TextRenderer.DrawText(g, row[0], title, new Rectangle((int)tx, (int)(y + 13 * s), tw, (int)th + 2), KitInk.Text, Wrap);
+                        TextRenderer.DrawText(g, row[1], detail, new Rectangle((int)tx, (int)(y + 16 * s + th), tw, Height), KitInk.Sub, Wrap);
                     }
+                }
             }
+
+            Font TitleFont { get { return Ink.Semi(13.5f * s); } }
+            Font DetailFont { get { return Ink.Text(12f * s); } }
         }
     }
 }

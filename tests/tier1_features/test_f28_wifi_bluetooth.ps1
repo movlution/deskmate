@@ -334,7 +334,7 @@ public static class F28BtHelper {
             "Bluetooth mati" = "Bluetooth is off"
             "Tidak ada adaptor Wi-Fi" = "No Wi-Fi adapter"
             "Tidak ada adaptor Bluetooth" = "No Bluetooth adapter"
-            "Pengaturan Lokasi" = "Location settings"
+            "Pengaturan lokasi" = "Location settings"
             "Tidak ada perangkat ditemukan" = "No devices found"
             "Tersedia" = "Available"
             "Menyandingkan…" = "Pairing…"

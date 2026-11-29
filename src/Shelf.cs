@@ -141,12 +141,18 @@ namespace Deskmate
             base.OnDragDrop(e);
             dropActive = false;
             var files = e.Data.GetData(DataFormats.FileDrop) as string[];
-            if (files != null && files.Length > 0 && DropTargetAt(e.X, e.Y) == 1) OpenConvert(files);
+            if (files != null && files.Length > 0 && DropTargetAt(e.X, e.Y) == 1)
+            {
+                var before = convItems;
+                OpenConvert(files);
+                if (!ReferenceEquals(before, convItems)) LandDrop(files, e.X, e.Y, true);
+            }
             else if (files != null && files.Length > 0)
             {
                 AddToShelf(files);
                 // A short "in the shelf"; a click opens it
                 ShowToast(View.ShelfDrop, 3.5, 2, false, true);
+                if (droppedCount > 0) LandDrop(files, e.X, e.Y, false);
             }
             Kick();
         }
@@ -296,13 +302,23 @@ namespace Deskmate
             bool hover = Hover("shelfAdd");
             if (hover) p.FillRound(hit, Ink.RadiusControl, Pressed("shelfAdd") ? p.T.FillPressed : p.T.FillHover);
             var box = new RectangleF(cell.X + cell.Width / 2 - ShelfThumbPx / 2, cell.Y + 10, ShelfThumbPx, ShelfThumbPx);
-            using (var pen = new Pen(Ink.A(p.T.Text, (hover ? 0.6f : 0.35f) * p.Alpha), 1.4f) { DashPattern = new[] { 4f, 3f } })
-            using (var path = Ink.Round(box, 12)) g.DrawPath(pen, path);
+            DashRound(box, 12, Ink.A(p.T.Text, (hover ? 0.6f : 0.35f) * p.Alpha));
             float cx = box.X + box.Width / 2, cy = box.Y + box.Height / 2;
             var plus = p.P(hover ? p.T.Text : p.T.Sub, 1.8f);
             g.DrawLine(plus, cx - 8, cy, cx + 8, cy);
             g.DrawLine(plus, cx, cy - 8, cx, cy + 8);
             p.Text(Lang.T("Tambah"), Ink.Small(11f), hover ? p.T.Text : p.T.Sub, cell.X + cell.Width / 2, cell.Y + 82, cell.Width - 12, StringAlignment.Center);
+        }
+
+        static readonly float[] ShelfDash = { 4f, 3f };
+
+        // Dashed outline on the shared pen; dashes put back so the next PenOf draws solid
+        void DashRound(RectangleF r, float radius, Color c)
+        {
+            var pen = KitInk.PenOf(c, 1.4f);
+            pen.DashPattern = ShelfDash;
+            g.DrawPath(pen, KitInk.Shape(r, radius));
+            pen.DashStyle = DashStyle.Solid;
         }
 
         // Second cell while the clipboard has files or a picture
@@ -313,8 +329,7 @@ namespace Deskmate
             bool hover = Hover("shelfPaste");
             if (hover) p.FillRound(hit, Ink.RadiusControl, Pressed("shelfPaste") ? p.T.FillPressed : p.T.FillHover);
             var box = new RectangleF(cell.X + cell.Width / 2 - ShelfThumbPx / 2, cell.Y + 10, ShelfThumbPx, ShelfThumbPx);
-            using (var pen = new Pen(Ink.A(p.T.Text, (hover ? 0.6f : 0.35f) * p.Alpha), 1.4f) { DashPattern = new[] { 4f, 3f } })
-            using (var path = Ink.Round(box, 12)) g.DrawPath(pen, path);
+            DashRound(box, 12, Ink.A(p.T.Text, (hover ? 0.6f : 0.35f) * p.Alpha));
             p.Icon(IcoPaste, 20f, hover ? p.T.Text : p.T.Sub, box.X + box.Width / 2, box.Y + box.Height / 2);
             p.Text(Lang.T("Tempel"), Ink.Small(11f), hover ? p.T.Text : p.T.Sub, cell.X + cell.Width / 2, cell.Y + 82, cell.Width - 12, StringAlignment.Center);
         }
@@ -381,8 +396,7 @@ namespace Deskmate
                 // Dashed target that breathes while files hover
                 float breath = Anim.Reduced ? 0 : (float)Math.Sin((now - dropUtc).TotalSeconds * Math.PI * 2) * 1.5f;
                 var target = new RectangleF(10 - breath, 8 - breath, w - 20 + breath * 2, h - 16 + breath * 2);
-                using (var pen = new Pen(Ink.A(p.T.Text, 0.55f * p.Alpha), 1.4f) { DashPattern = new[] { 4f, 3f } })
-                using (var path = Ink.Round(target, (h - 16) / 2)) g.DrawPath(pen, path);
+                DashRound(target, (h - 16) / 2, Ink.A(p.T.Text, 0.55f * p.Alpha));
                 p.Icon(ShelfOn ? '' : IcoConvert, 16f, p.T.Text, 34, cy);
                 p.Text(ShelfOn ? Lang.T("Lepas untuk menaruh di rak") : Lang.T("Lepas untuk mengubah format"), Ink.Semi(13f), p.T.Text, 54, cy, w - 70, StringAlignment.Near);
                 return;
@@ -404,8 +418,7 @@ namespace Deskmate
                 bool on = i == dropTarget;
                 var box = new RectangleF(10 + i * (bw + 6), 8, bw, bh);
                 if (on) { box.Inflate(breath, breath); p.FillRound(box, bh / 2, p.T.Fill); }
-                using (var pen = new Pen(Ink.A(on ? p.T.Text : p.T.Sub, (on ? 0.6f : 0.3f) * p.Alpha), 1.4f) { DashPattern = new[] { 4f, 3f } })
-                using (var path = Ink.Round(box, bh / 2)) g.DrawPath(pen, path);
+                DashRound(box, bh / 2, Ink.A(on ? p.T.Text : p.T.Sub, (on ? 0.6f : 0.3f) * p.Alpha));
                 string label = i == 0 ? Lang.T("Taruh di rak") : Lang.T("Ubah format");
                 var font = Ink.Semi(13f);
                 float tw = p.Measure(label, font), x = box.X + box.Width / 2 - (tw + 24) / 2;
@@ -492,7 +505,12 @@ namespace Deskmate
 
         const int InCacheOnly = 0x10, ThumbnailOnly = 0x8, IconOnly = 0x4, BiggerOk = 0x1;
 
-        public static Bitmap Get(string path, int px)
+        public static Bitmap Get(string path, int px) { return Fetch(path, px, new[] { InCacheOnly | BiggerOk, ThumbnailOnly | BiggerOk, IconOnly }); }
+
+        // The file's own icon only: quick enough to call from the drop handler
+        public static Bitmap Icon(string path, int px) { return Fetch(path, px, new[] { IconOnly }); }
+
+        static Bitmap Fetch(string path, int px, int[] order)
         {
             IShellItemImageFactory f;
             SHCreateItemFromParsingName(path, IntPtr.Zero, typeof(IShellItemImageFactory).GUID, out f);
@@ -500,7 +518,7 @@ namespace Deskmate
             {
                 var size = new SIZE { cx = px, cy = px };
                 IntPtr h;
-                foreach (int flags in new[] { InCacheOnly | BiggerOk, ThumbnailOnly | BiggerOk, IconOnly })
+                foreach (int flags in order)
                     if (f.GetImage(size, flags, out h) == 0 && h != IntPtr.Zero)
                         try { return FromDib(h, px); }
                         finally { DeleteObject(h); }

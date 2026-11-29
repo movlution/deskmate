@@ -113,7 +113,7 @@ Corners are squircles (`Ink.AddRound`, smoothing 0.6). Radii nest: an inner radi
 | tick box | 5 | `KitCheck` box |
 | pill | h / 2 | switches, chips, progress tracks only |
 
-Pills are for small toggles and tracks only. Buttons are soft squircles, not capsules.
+Pills are for switches, chips and tracks only. Buttons are soft squircles, not capsules, in Kit and on the island (`Pill` in `Parts.cs` uses the same 0.35 × h cap); the island's segmented options use the Kit look, a raised lifted thumb in a squircle track.
 
 ## Spacing and size
 
@@ -136,23 +136,46 @@ Segoe UI Variable (with Segoe UI fallback), from `Ink`:
 | Title2 / part title | Text Semibold | 17 |
 | Headline | Text Semibold | 14.5 |
 | Body | Text | 13.5 |
-| Settings row title / side rail label | Text | 13 |
+| Settings row title | Text | 13 |
 | Callout / control label | Text | 12.5 |
 | Row detail | Text | 11.5 |
 | Section heading (Settings) | Text Semibold | 13, `Text` |
 | Caption | Small | 11 (smallest reading size; 9.5 only for the version suffix) |
 
-The selected segment and the selected side-rail item use Text Semibold. Weight carries emphasis, never color or gradient text.
+The selected segment uses Text Semibold. Weight carries emphasis, never color or gradient text.
+
+Nothing that carries reading text in Settings goes below 11 px (hints, status pills, version and key chips); only the version suffix on a row title may use 9.5.
+
+### Windows text size
+
+The Windows **Text size** setting (Accessibility; `HKCU\Software\Microsoft\Accessibility` `TextScaleFactor`, 100–225 %) multiplies reading fonts on top of per-monitor DPI. Settings rows and dialogs measure their fonts and permit wrapping, stacking or scrolling before they overlap; their icon glyphs stay DPI-sized. The Island applies text zoom once to its complete logical layout, keeping drawing and hit coordinates aligned. Its effective device scale is the smaller of DPI × text size and the monitor working area's fit on both axes, including room for shadows and edge placement. `Ink.TextScale` is read at startup and on `WM_SETTINGCHANGE`; changes bump `Ink.Epoch`, relayout Kit windows, and redraw the Island.
+
+- Line boxes use `KitInk.LineH(font, min, s)` and controls `KitInk.ControlH` / `KitButton.PreferredControlHeight`; both return the 100 % design height at 100 %, so default layouts are unchanged.
+- Reading text that can run long (notes, hints, empty-state help, row details) wraps with `KitInk.DrawWrap` / `WrapH`; ellipsis stays for single-line chrome (tabs, list rows) whose full text remains in the tooltip or accessible name. When a label and its control, or two buttons, no longer fit side by side they stack (dismiss first).
+- Fonts come from the cached `Ink.*(px)` inside `Relayout`, never a font cached once at construction, so a live text-size change refreshes. `Ink.Body/Callout/Caption` already include the text size: never pass their `Size` to `UiFont`.
+- Lists (tasks, notes, board) refill their rows when DPI or text size changes; the Work rail, notes column and board lanes widen with the text before labels ellipsize.
+- In the Work task list at larger text sizes, due dates and list names move below the task's text if they would crowd the title.
+- On compact Settings detail pages, keep the back control and search; omit the duplicate breadcrumb if it would truncate. Section headings and hero text wrap, the scene gives way when it crowds the text, and the page scrolls vertically to the last actions.
+- Dock bar labels grow only as far as their plates can hold them. Floating Dock sheets and cards zoom their layout and hit targets together, limited by the space above the dock and the monitor width. Start shortens its scrolling viewport before reducing zoom for height, keeping its search, footer, and at least one app row in view.
+
+### High Contrast
+
+In Windows High Contrast, `Tone` and `KitInk` come from Windows `SystemColors` (accent = `Highlight`), so every surface follows the user's contrast theme.
+
+- `Faint` is `WindowText` there, because live tertiary text must stay readable. Labels drawn because a control is disabled use `KitInk.DisabledText`: `Faint` normally, `GrayText` in High Contrast, so a disabled row never reads as enabled. Keep `Faint` for tertiary text that is live.
+- `Line` stays a separator, not a high-contrast control fill. Resting buttons use `ButtonFace` / `ControlText`, disabled buttons use `ButtonFace` / `GrayText`, and highlighted controls and selected segments use `Highlight` / `HighlightText`. Borders keep control and selection edges visible even when fills are the same as the surrounding surface.
+- `Ink.Label` returns `Highlight` for every key and `Ink.On` returns `HighlightText` on it, so category tiles and tags use only system colours.
+- Illustrated art is skipped: `SettingsArt.DrawTile` returns false (callers draw the flat glyph tile), `DrawScene` paints nothing and `SceneReserve` is 0, and `DockArt` reports no art so the Dock draws its glyphs.
 
 ## Settings (macOS System Settings pattern, Deskmate palette)
 
-Color is for navigation only: every category owns a tile color, and rows inside a page stay monochrome.
+Color is for navigation only: every category owns a tile color, and rows inside a page stay monochrome. One exception, an on-state cue: a row whose control is a switch that is on tints its glyph well with the category color (`KitRow.DrawGlyph`); off, disabled or non-switch rows keep the neutral `Hover` well and `Text` glyph.
 
 ### Category tiles
 
-Tiles reuse the paper twins of `Ink.Labels` in both themes (`Ink.Label(key, true)`), so no new literal exists. The glyph is `Ink.On(tile)`, which is ivory on every twin (≥ 4.9:1). The same color fills the 20 px sidebar tile and the 44 px hero tile of that page.
+Tiles reuse the paper twins of `Ink.Labels` in both themes (`Ink.Label(key, true)`), so no new literal exists. The glyph is `Ink.On(tile)`, which is ivory on every twin (≥ 4.9:1). The same color fills the 20 px breadcrumb tile and the 44 px hero tile of that page.
 
-Every category page has an illustrated tile (`SettingsArt.DrawTile`, art in `assets/settings`): the same paper twin as a soft gradient squircle with one bold ivory motif and at most two calm accent spots. It replaces the flat glyph tile wherever a category appears (hub card, page hero, breadcrumb, side rail, prev/next footer). The flat glyph tile stays as the fallback, and part banners inside a page keep glyph tiles.
+Every category page has an illustrated tile (`SettingsArt.DrawTile`, art in `assets/settings`): the same paper twin as a soft gradient squircle with one bold ivory motif and at most two calm accent spots. It replaces the flat glyph tile wherever a category appears (hub card, page hero, breadcrumb, prev/next footer). The flat glyph tile stays as the fallback, and part banners inside a page keep glyph tiles.
 
 ### Scenes
 
@@ -162,18 +185,34 @@ Hub hero and wide cards and every page hero carry a banner scene along their rig
 
 The Dock's own buttons (Start, Task view, Work, Suruh, Rak) use illustrated tiles in the same language (`DockArt`, art in `assets/dock`): Start is the brand plum with a launcher grid ending in the mint pill, Task view slate, Work amber, Suruh violet, Rak emerald. Motifs are two or three heavy shapes so they read at 24 px. They sit on the usual plate at the app-icon size (`GlyphK`), so hover, press and the running dot behave like apps. Rak keeps its file thumbnail while it holds files; the glyphs stay as the fallback when the atlas is missing.
 
-### Side rail
+### Hub
 
-- 220 px wide on `Side`. The search well (28 px, radius 7) sits on top.
-- The first item is the Deskmate card: app icon, name and version, 58 px high. It opens Tentang.
-- Rows are 30 px with a 7 px radius: tile, 10 px gap, label (Text 13). Groups are separated by 14 px of space, without headings.
-- Hover is `Side` mixed 5–6 % toward `Text`. The selected row is filled with the accent, and its label is `OnAccent` in semibold; the tile keeps its color. Keyboard focus uses the shared focus ring.
+- Settings opens on a hub of category cards (`PrefsHub`) in four decks: Dasar & tampilan (Tampilan, Island heroes; Dock, Umum, Pintasan & Aksesibilitas), Harian (Notifikasi, Tugas, Cuaca & Pengingat, Musik & Berkas, Perangkat & HP), AI & agen (AI featured 2/3, Agen 1/3, Ingatan), Bermain & info (Gamifikasi, Deskmate). Deck labels are sentence case, never uppercased. Hero cards carry the category scene. Cards are `Group` with a hairline that takes the category tint on hover or focus; no left accent stripes.
+- A card's note is one short line (about 40 characters, so it fits a 3-column card at 1040 px). Its pill shows live state only ("Mati", "Dikte aktif", "Gelap · Solid", "Indonesia · 24 jam", the city); a card with no single state has no pill, never a topic tag. At larger Windows text sizes the hub uses fewer columns when needed.
+- There is no side rail. Search sits in the top bar; a page has a breadcrumb back to the hub and prev / next in its footer.
 
 ### Page
 
-- A hero card (`Group`, `RadiusList`, 72 px) opens every page: 44 px category tile, title (Text Semibold 15), and a one-line note in `Sub`.
-- Rows have no tiles: an optional 16 px glyph in `Sub` leads, the text starts at 44 px, and hairlines start where the text starts.
+- A hero card (`Group`, `RadiusList`, 72 px) opens every page: the category scene, 44 px category tile, title (Text Semibold 15), a one-line note in `Sub`, and the live status pill. The surface is plain `Group`: no tint wash, accent border or accent bar.
+- Section headings are Text Semibold 13 in `Text` with a trailing hairline rule and no accent pill; row titles are regular Text 13, so weight alone separates the two.
+- Groups (`KitGroup`) are a tone step only, no outer border; hairlines between rows start where the text starts.
+- Rows lead with a 14 px glyph in a 28 px well (radius 8) only when the title maps to a meaningful one (`GlyphFor`); there is no generic gear fallback. A glyphless row in a group with glyphs keeps the shared text column.
+- At larger Windows text sizes, row line boxes and field heights use measured fonts. If the label and control cannot share a row, the control goes below the label.
+- A row whose setting depends on a master switch (Dock, Sholat › Ingatkan sebelum) is disabled as a whole while the switch is off: title and detail go `DisabledText`, the control is disabled.
+- An agent that is not installed says "Tidak ditemukan · pasang dulu" and offers "Cara pasang" (its install docs) instead of a disabled Hubungkan.
 - Pages that merge older ones (Island + tab, Tugas + integrasi, AI + dikte, Perangkat + HP) keep each part's own headings and add a part title before every later part. Old ids still open the right page and scroll to their part.
+
+### Dialogs
+
+- Two-button dialogs put dismiss on the left and the confirm on the right (`KitAsk`, priority prompt, list name, Google event, words, feedback, redact).
+- `KitAsk.Confirm` is destructive by default: the confirm is a Danger button and the dialog opens focused on the dismiss, so Enter never deletes; Esc and the close box always mean no. Safe go-aheads pass `danger: false` for a focused Primary confirm.
+- Irreversible resets in Settings ask through `KitAsk.Confirm`, never a timed "click again".
+
+### Empty states
+
+An empty state on the island has at most one primary action (`PillKind.Primary`: "Hubungkan agen", "Hubungkan", "Coba lagi", "Nyalakan"). A second, lesser action is Secondary (Rak: Pilih berkas + Tempel). Island toasts follow the same rule: one Primary at most, every other action a Secondary button, never bare text (Guard: Mode hemat, then Tutup aplikasi and Abaikan).
+
+A dimmed choice says why and offers the way out. The convert box names the missing tool ("Yang redup perlu LibreOffice terpasang") next to a Secondary "Cara pasang" that opens the tool's download page. A Kontrol tile whose hardware is missing shows "Tidak tersedia" under its name, so it never reads as simply off.
 
 ## Elevation
 
@@ -200,24 +239,55 @@ The quietest glass: the pane is the wallpaper in shade, not a coloured sheet ove
 | Hover, secondary | `Tint(0.17)` |
 | Pressed, secondary | `Tint(0.22)`, body shifts 0.75 px down |
 | Hover / pressed, primary | `Deepen(accent, OnAccent, 0.10 / 0.20)` moves the fill away from its label ink, so contrast only grows |
+| Danger (destructive confirm) | `Negative` fill; label is the canvas ink pushed to ≥ 4.5:1 on it (`Island.EnforceContrast`). Hover / pressed deepen 0.10 / 0.20 like primary |
 | Selected segment | `Raised` thumb with Lift and a 3 px inset. The thumb glides between segments |
 | Unselected segment hover | label goes `Sub` → `Text` |
 | Switch | off: `Line` track with a `Sub` knob (hover lifts the knob toward `Text`). On: accent track with an `OnAccent` knob. Disabled: `Line` track keeps 30 % of the accent when on, with a `Disabled` knob |
 | Check | off: 1.5 px `Sub` outline. On: accent box with an `OnAccent` tick |
-| Disabled | `Line` fill, `Faint` label (still ≥ 4.5:1), `Disabled` knobs and marks, palette swatches 55 % toward the canvas |
+| Disabled | `Line` fill, `DisabledText` label (`Faint`, still ≥ 4.5:1; `GrayText` in High Contrast), `Disabled` knobs and marks, palette swatches 55 % toward the canvas |
 
 ## Focus ring
 
 Keyboard only (`KitInk.ByMouse` hides it after pointer use). `KitInk.FocusRing` draws a 2 px ring in `Focus`, with a 1.25 px hairline of the surrounding surface just inside it. The ring meets ≥ 3:1 against the canvas, and the hairline separates it from any fill, including an accent-filled primary button. Buttons and check rows shrink their body by 3.5 px while focused so the ring sits outside. Other controls draw it 2.5 px outside their shape, clamped to bounds. The palette rings the swatch that the arrow keys move.
+
+## Island pager
+
+The panel's tab strip always shows one icon cell per enabled tab inside a quiet `Fill` capsule; there is no dot mode and no first-run intro. The current tab is an accent pill with an `OnAccent` glyph; hover fills `FillHover`. There is no title row: the lit tab (or the chip) already names the page. Hovering or keyboard-focusing a tab, the current one included, shows its name in a small tip just under the strip, floating over the page until the pointer or focus moves on.
+
+- New installs enable six tabs (`home, music, class, messages, shelf, control`). A saved `panel.tabs` list is never changed, and a 2.x install that never saved one keeps the ten tabs it showed (settings version 3).
+- Cells are 36 px apart and shrink only when the panel is too narrow for every tab; selection never moves them. Pills are 28 px high; each cell's and the chip's hit row extends 4 px above and below the pill, to the 36 px target.
+- On open, the shell grows and reveals the pager at its final horizontal position; the glyphs fade in on the same device pixels they use at rest. The panel still follows its edge vertically. The strip only nudges when the wheel pushes past an end.
+- The clock fills the corner left of the strip (except on the quiet Overview, whose hero already shows it). When the corner narrows, the date goes first and the time stays; the clock is dropped only when the time itself no longer fits.
+- A page that is not an enabled tab (opened from a shortcut, the Overview, or HP) appears as a temporary labeled chip after the strip: accent pill, glyph and name. It goes away when an enabled tab is chosen. The strip keeps its place unless the chip would not fit, and then only moves left; the chip label ellipsizes before it drops to the glyph alone.
+- Every cell and the chip are `"tab" + page` hit regions, so screen readers get them as `PageTab` with the page name.
+- Choosing a tab glides the accent pill to the new cell in 180 ms (scaled by the motion pace) over cells that never move. The leading edge runs ahead of the trailing one, so the pill stretches slightly in transit and is exact at rest, and each glyph cross-fades between its idle ink and `OnAccent` by how much of its cell the pill covers. A new choice mid-glide redirects from the displayed edges. The page slides 14 px in the direction of travel by tab index (22 px on Meriah) while it cross-fades. Under Tenang, Reduced motion and High Contrast the pill jumps and the page keeps its base slide; going to or from a chip never glides.
 
 ## Motion
 
 - Switches (150 ms) and segmented choices (180 ms) use elapsed-time cubic ease-out scaled by the motion pace. A new choice redirects the thumb from its displayed position. The switch knob stretches slightly in transit and is round at rest. Window arrival is a 160 ms ease-out-quad fade.
 - Every animation snaps to its end state when `Anim.Reduced` is set (the Windows "animation effects" setting).
 - Nothing loops or pulses inside Kit.
+- Motion intensity (`motion.juice`: Tenang, Seimbang default, Meriah) adds one-shot "juice" effects. Tenang is the behavior without them. Juice effects never loop, scale by `Anim.JuiceScale` (0, 1, 1.6) and are skipped at 0; `Anim.Reduced` snaps them all. Kit surfaces stay quiet (only the button press scale); juice belongs mainly to the Island, the Dock and celebrations.
+- Tab pill glide: see Island pager. Dock sheets (Start, Quick, Calendar, Weather, app menu) pop in from 0.94 with a springy overshoot and one sheen sweeps the card once in under 450 ms, tinted by the app icon where there is one. Start, Quick, Weather and the app menu also step their blocks in 35 ms apart (the first six; later ones share the sixth's timing). The window preview and tray card keep their size and get the stagger and sheen. All of it ends within 500 ms, is skipped at JuiceScale 0 or in High Contrast, and leaves the card exactly as before at rest. The pop is drawn, not scaled: each frame repaints the card at its scale into a canvas with a transparent margin (no bitmap resampling, which cost 4 to 13 ms a frame), and the arrival clock starts at the first visible frame. Software glass (wall.sync or no GPU glass) arrives without the scale, because its backdrop plate is drawn in device pixels.
+- Completion rituals, one reward moment per action and no glow: a task tick draws as a stroke (about 200 ms), then the title gets a strike sweep, then the row dissolves before it leaves the list, with at most 8 `Ink.FxConfetti` dots from the check (the Undo toast and Ctrl+Z are unchanged; the last-task confetti stays the bigger moment). The Overview priorities tick the same way. The XP bar fills with a spring, and a level-up fills it, then restarts from empty under one "Naik ke level N" card with a single sheen pass (the shared `DockArrival` sheen). The focus timer ring fills to 100 percent and widens one ring with at most 8 dots in the ring colour in under 700 ms. The focus streak count rolls in 250 ms. All of it is skipped at JuiceScale 0.
+- Music atmosphere, one-shot and never beat-driven: on a track change the cover crossfades in 350 ms (the old cover stays under the new one) and the new one settles from 1 + 0.03 x `JuiceScale` to 1; the cover colour already eases in 500 ms (`CoverInk`). On music surfaces (the progress bar and its knob, the album-layout bars, the shuffle and repeat buttons, the pill's progress hairline) the cover colour stands in for the accent, so the page shows one accent at a time; a grey cover keeps the app accent. Text colours are never tinted and the blurred cover backdrop is unchanged. Calm, Reduced motion and High Contrast keep today's rendering.
+- Rolling numbers: a glance number (battery percent, agent quota percent, plan counter, task and due-today counts) rolls in 250 ms with a plain ease-out when its value changes: only the changed digits move, the old one up and out, the new one in from below. The first sight, Calm and Reduced motion show it as is, and at rest the line is drawn as one plain string. The per-second timer, stopwatch and clock never roll.
+- File drop landing: files dropped on "Taruh di rak" or "Ubah format" send up to three icons, stacked with a small offset, along a slight arc from the drop point to the slot in 320 ms plus 40 ms per icon, then one hairline accent ripple (no glow). The shelf or convert state updates at once; the landing is cosmetic, ends if the view changes or the island hides, and is skipped at JuiceScale 0.
+- Panel cover wash never blinks: the previous baked backdrop stays up until the next bake lands, the wash eases in and out over 180 ms (panel open, page switch to and from Music) instead of cutting, and a Media-service delivery of the same artwork bytes keeps the existing cover instance. Reduced motion cuts as before.
 
 ## Drawing rules (GDI+)
 
 - `KitInk.Smooth(g)`: AntiAlias, ClearTypeGridFit, PixelOffsetMode.HighQuality.
 - Kit paints allocate nothing. Use `KitInk.BrushOf` / `PenOf` / `Shape` (per-thread, reused), `FillRound` / `StrokeRound`, and cached fonts (`Ink.Text/Semi/Icons(px)`). Never `new Font` or `new SolidBrush` in `OnPaint`.
 - Read colors from `Ink.Base` / `KitInk`. A literal color is allowed only as an identity value inside `Ink.cs` or `KitInk`.
+
+## Copy
+
+Indonesian is the source text (`Lang.T` keys); English lives in `Lang*.cs` `en.Add`. Renaming an Indonesian string renames its `en.Add` key in the same change.
+
+- Register: "kamu", never "Anda".
+- Glossary: agen (not agent), Setel ulang (not Reset), Papan (not Board), Ingatkan (not Ingetin), Hubungkan, Cara pasang. Proper nouns keep their case (Deskmate, Island, Dock, Google Tasks, Fever Mode, Bluetooth).
+- Sentence case for titles, buttons, deck labels and pills: "Buka integrasi", "3 prioritas hari ini", "Statistik fokus". English follows the same rule.
+- A row detail starts uppercase: "Tidak ditemukan", "Belum terhubung", "Terhubung · 2 profil". Inline unit fragments ("tidak", " menit") stay lowercase.
+- Dates and times go through `Fmt` (`Fmt.Hm`, `Fmt.Clock`, `Fmt.Id` culture): the user's 24 / 12 hour choice and the dot separator ("15.33"). Never `ToString("HH:mm")` or `CurrentCulture` in UI.
+- A dead end names the next step: a missing dependency gets a hint and an action ("Tidak ditemukan · pasang dulu" + Cara pasang).

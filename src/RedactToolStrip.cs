@@ -170,7 +170,20 @@ namespace Deskmate
             Ring(g, track, rad);
         }
 
-        static void DrawIcon(Graphics g, ToolMode mode, RectangleF cell, Color fg, float s)
+        // Bold "1" on the step icon; one size per layout, freed with the strip
+        Font stepFont;
+
+        Font StepFont(float px)
+        {
+            if (stepFont == null || stepFont.Size != px)
+            {
+                if (stepFont != null) stepFont.Dispose();
+                stepFont = new Font(Ink.MenuFamily, px, FontStyle.Bold, GraphicsUnit.Pixel);
+            }
+            return stepFont;
+        }
+
+        void DrawIcon(Graphics g, ToolMode mode, RectangleF cell, Color fg, float s)
         {
             float cx = cell.X + cell.Width / 2f;
             float cy = cell.Y + cell.Height / 2f;
@@ -193,67 +206,56 @@ namespace Deskmate
                             new PointF(x0 + u * 0.54f, y0 + u * 0.60f),
                             new PointF(x0 + u * 0.80f, y0 + u * 0.58f),
                         };
-                        using (var b = new SolidBrush(fg)) g.FillPolygon(b, pts);
+                        g.FillPolygon(KitInk.BrushOf(fg), pts);
                         break;
                     }
                 case ToolMode.Arrow:
                     {
                         float ax = x0 + u * 0.18f, ay = y0 + u * 0.82f;
                         float bx = x0 + u * 0.82f, by = y0 + u * 0.18f;
-                        using (var p = new Pen(fg, stroke) { StartCap = LineCap.Round, EndCap = LineCap.Round })
-                            g.DrawLine(p, ax, ay, bx - u * 0.18f, by + u * 0.18f);
+                        g.DrawLine(KitInk.PenOf(fg, stroke), ax, ay, bx - u * 0.18f, by + u * 0.18f);
                         var head = new[]
                         {
                             new PointF(bx, by),
                             new PointF(bx - u * 0.36f, by + u * 0.04f),
                             new PointF(bx - u * 0.04f, by + u * 0.36f),
                         };
-                        using (var b = new SolidBrush(fg)) g.FillPolygon(b, head);
+                        g.FillPolygon(KitInk.BrushOf(fg), head);
                         break;
                     }
                 case ToolMode.Line:
                     {
-                        using (var p = new Pen(fg, stroke) { StartCap = LineCap.Round, EndCap = LineCap.Round })
-                            g.DrawLine(p, x0 + u * 0.18f, y0 + u * 0.82f, x0 + u * 0.82f, y0 + u * 0.18f);
-                        using (var b = new SolidBrush(fg))
-                        {
-                            float r = 1.6f * s;
-                            g.FillEllipse(b, x0 + u * 0.18f - r, y0 + u * 0.82f - r, r * 2, r * 2);
-                            g.FillEllipse(b, x0 + u * 0.82f - r, y0 + u * 0.18f - r, r * 2, r * 2);
-                        }
+                        g.DrawLine(KitInk.PenOf(fg, stroke), x0 + u * 0.18f, y0 + u * 0.82f, x0 + u * 0.82f, y0 + u * 0.18f);
+                        var b = KitInk.BrushOf(fg);
+                        float r = 1.6f * s;
+                        g.FillEllipse(b, x0 + u * 0.18f - r, y0 + u * 0.82f - r, r * 2, r * 2);
+                        g.FillEllipse(b, x0 + u * 0.82f - r, y0 + u * 0.18f - r, r * 2, r * 2);
                         break;
                     }
                 case ToolMode.Rect:
                     {
                         var r = new RectangleF(x0 + u * 0.14f, y0 + u * 0.20f, u * 0.72f, u * 0.60f);
-                        using (var path = Ink.Round(r, 2.2f * s))
-                        using (var p = new Pen(fg, stroke))
-                            g.DrawPath(p, path);
+                        KitInk.StrokeRound(g, r, 2.2f * s, fg, stroke);
                         break;
                     }
                 case ToolMode.Ellipse:
                     {
                         var r = new RectangleF(x0 + u * 0.14f, y0 + u * 0.18f, u * 0.72f, u * 0.64f);
-                        using (var p = new Pen(fg, stroke))
-                            g.DrawEllipse(p, r);
+                        g.DrawEllipse(KitInk.PenOf(fg, stroke), r);
                         break;
                     }
                 case ToolMode.Pen:
                     {
-                        using (var p = new Pen(fg, stroke) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
-                        {
-                            g.DrawBezier(p,
-                                new PointF(x0 + u * 0.15f, y0 + u * 0.76f),
-                                new PointF(x0 + u * 0.36f, y0 + u * 0.18f),
-                                new PointF(x0 + u * 0.60f, y0 + u * 0.86f),
-                                new PointF(x0 + u * 0.85f, y0 + u * 0.24f));
-                        }
+                        g.DrawBezier(KitInk.PenOf(fg, stroke),
+                            new PointF(x0 + u * 0.15f, y0 + u * 0.76f),
+                            new PointF(x0 + u * 0.36f, y0 + u * 0.18f),
+                            new PointF(x0 + u * 0.60f, y0 + u * 0.86f),
+                            new PointF(x0 + u * 0.85f, y0 + u * 0.24f));
                         break;
                     }
                 case ToolMode.Highlight:
                     {
-                        using (var b = new SolidBrush(Color.FromArgb(110, fg)))
-                            g.FillRectangle(b, x0 + u * 0.14f, y0 + u * 0.68f, u * 0.72f, u * 0.20f);
+                        g.FillRectangle(KitInk.BrushOf(Color.FromArgb(110, fg)), x0 + u * 0.14f, y0 + u * 0.68f, u * 0.72f, u * 0.20f);
                         var nib = new[]
                         {
                             new PointF(x0 + u * 0.26f, y0 + u * 0.62f),
@@ -261,31 +263,26 @@ namespace Deskmate
                             new PointF(x0 + u * 0.78f, y0 + u * 0.28f),
                             new PointF(x0 + u * 0.42f, y0 + u * 0.74f),
                         };
-                        using (var p = new Pen(fg, stroke) { LineJoin = LineJoin.Round })
-                            g.DrawPolygon(p, nib);
+                        g.DrawPolygon(KitInk.PenOf(fg, stroke), nib);
                         break;
                     }
                 case ToolMode.Text:
                     {
-                        using (var p = new Pen(fg, stroke) { StartCap = LineCap.Round, EndCap = LineCap.Round })
-                        {
-                            g.DrawLine(p, x0 + u * 0.18f, y0 + u * 0.22f, x0 + u * 0.82f, y0 + u * 0.22f);
-                            g.DrawLine(p, cx, y0 + u * 0.22f, cx, y0 + u * 0.84f);
-                            g.DrawLine(p, x0 + u * 0.36f, y0 + u * 0.84f, x0 + u * 0.64f, y0 + u * 0.84f);
-                        }
+                        var p = KitInk.PenOf(fg, stroke);
+                        g.DrawLine(p, x0 + u * 0.18f, y0 + u * 0.22f, x0 + u * 0.82f, y0 + u * 0.22f);
+                        g.DrawLine(p, cx, y0 + u * 0.22f, cx, y0 + u * 0.84f);
+                        g.DrawLine(p, x0 + u * 0.36f, y0 + u * 0.84f, x0 + u * 0.64f, y0 + u * 0.84f);
                         break;
                     }
                 case ToolMode.Step:
                     {
                         var r = new RectangleF(x0 + u * 0.14f, y0 + u * 0.14f, u * 0.72f, u * 0.72f);
-                        using (var b = new SolidBrush(fg)) g.FillEllipse(b, r);
+                        g.FillEllipse(KitInk.BrushOf(fg), r);
                         Color inv = KitInk.Window;
                         if (Island.Contrast(inv, fg) < 3.0)
                             inv = Island.Contrast(Color.White, fg) >= Island.Contrast(Color.Black, fg) ? Color.White : Color.Black;
-                        using (var f = new Font(Ink.MenuFamily, Math.Max(8f, u * 0.56f), FontStyle.Bold, GraphicsUnit.Pixel))
-                        using (var b = new SolidBrush(inv))
                         using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-                            g.DrawString("1", f, b, new RectangleF(r.X, r.Y + 0.5f * s, r.Width, r.Height), sf);
+                            g.DrawString("1", StepFont(Math.Max(8f, u * 0.56f)), KitInk.BrushOf(inv), new RectangleF(r.X, r.Y + 0.5f * s, r.Width, r.Height), sf);
                         break;
                     }
                 case ToolMode.Redact:
@@ -294,25 +291,23 @@ namespace Deskmate
                         float gap = u * 0.04f;
                         float sx = cx - (cellSz * 3 + gap * 2) / 2f;
                         float sy = cy - (cellSz * 3 + gap * 2) / 2f;
-                        using (var b1 = new SolidBrush(fg))
-                        using (var b2 = new SolidBrush(Color.FromArgb(120, fg)))
-                        {
-                            for (int row = 0; row < 3; row++)
-                                for (int col = 0; col < 3; col++)
-                                    g.FillRectangle((row + col) % 2 == 0 ? b1 : b2,
-                                        sx + col * (cellSz + gap), sy + row * (cellSz + gap), cellSz, cellSz);
-                        }
+                        var b = KitInk.BrushOf(fg);
+                        Color half = Color.FromArgb(120, fg);
+                        for (int row = 0; row < 3; row++)
+                            for (int col = 0; col < 3; col++)
+                            {
+                                b.Color = (row + col) % 2 == 0 ? fg : half;
+                                g.FillRectangle(b, sx + col * (cellSz + gap), sy + row * (cellSz + gap), cellSz, cellSz);
+                            }
                         break;
                     }
                 case ToolMode.Crop:
                     {
-                        using (var p = new Pen(fg, stroke) { StartCap = LineCap.Round, EndCap = LineCap.Round })
-                        {
-                            g.DrawLine(p, x0 + u * 0.26f, y0 + u * 0.10f, x0 + u * 0.26f, y0 + u * 0.74f);
-                            g.DrawLine(p, x0 + u * 0.26f, y0 + u * 0.74f, x0 + u * 0.90f, y0 + u * 0.74f);
-                            g.DrawLine(p, x0 + u * 0.10f, y0 + u * 0.26f, x0 + u * 0.74f, y0 + u * 0.26f);
-                            g.DrawLine(p, x0 + u * 0.74f, y0 + u * 0.26f, x0 + u * 0.74f, y0 + u * 0.90f);
-                        }
+                        var p = KitInk.PenOf(fg, stroke);
+                        g.DrawLine(p, x0 + u * 0.26f, y0 + u * 0.10f, x0 + u * 0.26f, y0 + u * 0.74f);
+                        g.DrawLine(p, x0 + u * 0.26f, y0 + u * 0.74f, x0 + u * 0.90f, y0 + u * 0.74f);
+                        g.DrawLine(p, x0 + u * 0.10f, y0 + u * 0.26f, x0 + u * 0.74f, y0 + u * 0.26f);
+                        g.DrawLine(p, x0 + u * 0.74f, y0 + u * 0.26f, x0 + u * 0.74f, y0 + u * 0.90f);
                         break;
                     }
             }
@@ -325,7 +320,11 @@ namespace Deskmate
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) tip.Dispose();
+            if (disposing)
+            {
+                tip.Dispose();
+                if (stepFont != null) stepFont.Dispose();
+            }
             base.Dispose(disposing);
         }
 

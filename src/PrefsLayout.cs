@@ -61,7 +61,7 @@ namespace Deskmate
                     Preview();
                     RefillTabs(page + "sw");
                 };
-                tabFocus[page + "sw"] = sw;
+                if (!indexing) tabFocus[page + "sw"] = sw;
                 var r = Row(name, null, sw);
                 r.Lead = 38;
                 if (at < 0) return r;
@@ -71,7 +71,7 @@ namespace Deskmate
                 grip.Dropped = to => MoveTabTo(page, to);
                 grip.Nudge = step => MoveTabTo(page, at + step);
                 r.Controls.Add(grip);
-                tabFocus[page + "grip"] = grip;
+                if (!indexing) tabFocus[page + "grip"] = grip;
                 return r;
             }
 
@@ -111,7 +111,7 @@ namespace Deskmate
                     Preview(PageHome);
                     RefillTabs(key + "sw");
                 };
-                tabFocus[key + "sw"] = sw;
+                if (!indexing) tabFocus[key + "sw"] = sw;
                 var r = Row(name, Lang.T(HomeNotes[(int)card]), sw);
                 r.Glyph = HomeGlyphs[(int)card];
                 r.Lead = 38;
@@ -122,7 +122,7 @@ namespace Deskmate
                 grip.Dropped = to => MoveCardTo(card, to);
                 grip.Nudge = step => MoveCardTo(card, at + step);
                 r.Controls.Add(grip);
-                tabFocus[key + "grip"] = grip;
+                if (!indexing) tabFocus[key + "grip"] = grip;
                 return r;
             }
 
@@ -379,11 +379,11 @@ namespace Deskmate
                 return s;
             }
 
-            Control AgentButton(bool present, bool on, Action act)
+            // Missing agent: point to its install docs instead of a dead Hubungkan
+            Control AgentButton(string id, bool present, bool on, Action act)
             {
-                var b = Button(on ? Lang.T("Lepas") : Lang.T("Hubungkan"), !on && present, act);
-                b.Enabled = present;
-                return b;
+                if (!present) return Button(Lang.T("Cara pasang"), false, delegate { OpenUrl(AgentSetup.InstallUrl(id)); });
+                return Button(on ? Lang.T("Lepas") : Lang.T("Hubungkan"), !on, act);
             }
 
             protected override void Dispose(bool disposing)

@@ -697,13 +697,21 @@ namespace Deskmate
             if (sources != null) sources.Tick(now);
         }
 
-        // Nothing linked: one way to Settings
+        // Tasks can be used locally; Schedule still needs a connected source.
         void NothingConnected(float w, string id, bool forTasks)
         {
+            var area = new RectangleF(0, PanelTop, w, PanelHeight() - PanelTop - 10);
+            if (forTasks)
+            {
+                EmptyState(area, Ink.IcoCalendar, Lang.T("Belum ada sumber tugas eksternal"), Lang.T("Tugas lokal bisa langsung dipakai. Integrasi opsional."),
+                    Lang.T("Buka tugas lokal"), "openLocalTasks", delegate { OpenWork(0); }, PillKind.Primary,
+                    Lang.T("Buka integrasi"), id, OpenIntegrations, PillKind.Secondary);
+                return;
+            }
             bool any = sources != null && sources.Any;
-            string title = !any ? Lang.T("Belum ada yang tersambung") : forTasks ? Lang.T("Belum ada sumber tugas") : Lang.T("Belum ada sumber jadwal");
-            string detail = !any ? Lang.T("Kulia, Notion, Todoist, atau kalender iCal") : forTasks ? Lang.T("Kulia, Notion, Todoist, atau kalender tugas") : Lang.T("Kulia, atau kalender Google, Outlook, iCloud");
-            EmptyState(new RectangleF(0, PanelTop, w, PanelHeight() - PanelTop - 10), Ink.IcoCalendar, title, detail, Lang.T("Buka Integrasi"), id, delegate { OpenIntegrations(); }, PillKind.Primary);
+            string title = !any ? Lang.T("Belum ada yang tersambung") : Lang.T("Belum ada sumber jadwal");
+            string detail = !any ? Lang.T("Kulia, Notion, Todoist, atau kalender iCal") : Lang.T("Kulia, atau kalender Google, Outlook, iCloud");
+            EmptyState(area, Ink.IcoCalendar, title, detail, Lang.T("Buka integrasi"), id, OpenIntegrations, PillKind.Primary);
         }
 
         void OpenIntegrations()

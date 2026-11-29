@@ -218,7 +218,7 @@ namespace Deskmate
             float h = QuotaBlockH();
             if (h <= 0) return 0;
             QuotaTexts();
-            p.Text(Lang.T("Kuota agent"), Ink.SmallSemi(12), p.T.Text, 26, top + 10, w - 52, StringAlignment.Near);
+            p.Text(Lang.T("Kuota agen"), Ink.SmallSemi(12), p.T.Text, 26, top + 10, w - 52, StringAlignment.Near);
             int shown = 0;
             foreach (var q in quotas)
             {
@@ -241,7 +241,7 @@ namespace Deskmate
                     float x = card.Left + 10 + index++ * col, width = col - 10;
                     Color tone = item.Stale ? p.T.Sub : item.Pct >= 95 ? p.T.Negative : item.Pct >= 80 ? p.T.Warning : p.T.Accent;
                     string usage = item.Stale ? "" : "  " + item.PctText;
-                    p.Text(item.Label + usage, Ink.SmallSemi(11.5f), p.T.Text, x, card.Top + 28, width, StringAlignment.Near);
+                    DrawRolled(item.PctRoll, item.Label + usage, item.Label.Length, Ink.SmallSemi(11.5f), p.T.Text, x, card.Top + 28, width, StringAlignment.Near, DateTime.UtcNow);
                     p.FillRound(new RectangleF(x, card.Top + 38, width, 4), 2, p.T.Line);
                     float filled = item.Stale ? 0 : width * Ease.Clamp01(item.Pct / 100f);
                     if (filled > 0) p.FillRound(new RectangleF(x, card.Top + 38, filled, 4), Math.Min(2, filled / 2), tone);
@@ -319,7 +319,7 @@ namespace Deskmate
                 tx += p.Measure(w.Label, lf) + 5;
                 if (!w.Stale)
                 {
-                    p.Text(w.PctText, pf, hot ? p.T.Text : p.T.Sub, tx, cy, 60, StringAlignment.Near);
+                    DrawRolled(w.PctRoll, w.PctText, 0, pf, hot ? p.T.Text : p.T.Sub, tx, cy, 60, StringAlignment.Near, DateTime.UtcNow);
                     tx += p.Measure(w.PctText, pf) + 7;
                 }
                 p.Text(w.ResetText, lf, p.T.Faint, tx, cy, 200, StringAlignment.Near);
@@ -357,7 +357,7 @@ namespace Deskmate
                     break;
                 }
             }
-            return parts.Count > 0 ? string.Join(" · ", parts.ToArray()) : Lang.T("Muncul setelah sesi agent berikutnya");
+            return parts.Count > 0 ? string.Join(" · ", parts.ToArray()) : Lang.T("Muncul setelah sesi agen berikutnya");
         }
 
         // Claude and Antigravity by status line, Codex and Copilot by log
@@ -374,7 +374,7 @@ namespace Deskmate
             if (on) { LogQuota("codex"); LogQuota("copilot"); LiveQuotaPoll(); }
             else { quotas.Clear(); quotaVersion++; }
             if (err != null) ShowInfo(IcoGauge, Lang.T("Kuota belum dipantau"), err, true);
-            else ShowInfo(IcoGauge, on ? Lang.T("Kuota agent dipantau") : Lang.T("Kuota agent dilepas"), "", true);
+            else ShowInfo(IcoGauge, on ? Lang.T("Kuota agen dipantau") : Lang.T("Kuota agen dilepas"), "", true);
             Kick();
         }
 

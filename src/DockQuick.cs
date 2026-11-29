@@ -102,20 +102,25 @@ namespace Deskmate
             {
                 if (wifiView) { DrawWifi(); return; }
                 if (btView) { DrawBluetooth(); return; }
+                Reveal(0);
                 DrawTileGrid();
 
+                Reveal(1);
                 float y = GridBottom;
                 volRect = new RectangleF(Pad, y, W - Pad * 2, 48);
                 char volGlyph = isle.muted ? Ink.IcoMute : isle.vol < 0.01f ? Ink.IcoVol0 : isle.vol < 0.34f ? Ink.IcoVol1 : isle.vol < 0.67f ? Ink.IcoVol2 : Ink.IcoVol3;
                 Slider(volRect, "vol", isle.muted ? 0 : isle.vol, volGlyph, Lang.T("Suara"), Ink.Percent((int)Math.Round(isle.vol * 100)), "mute");
                 y += 52;
+                Reveal(2);
                 DrawDevice(new RectangleF(Pad, y, W - Pad * 2, 34));
                 y += 40;
+                Reveal(3);
                 if (HasBright)
                 {
                     brightRect = new RectangleF(Pad, y, W - Pad * 2, 48);
                     Slider(brightRect, "bright", isle.brightLevel / 100f, Ink.IcoSun, Lang.T("Layar"), Ink.Percent(isle.brightLevel), null);
                 }
+                Reveal(4);
                 DrawFoot();
             }
 
@@ -223,7 +228,7 @@ namespace Deskmate
                 bool denied = !noAdapter && !radioOff && wifiScanStatus == Wifi.ScanStatus.AccessDenied;
                 if (noAdapter) Note(Lang.T("Tidak ada adaptor Wi-Fi"));
                 else if (radioOff) NoteAction(Lang.T("Wi-Fi mati"), "wifiPowerOn", Lang.T("Nyalakan Wi-Fi"));
-                else if (denied) NoteAction(Lang.T("Perlu izin lokasi Windows"), "locSettings", Lang.T("Pengaturan Lokasi"));
+                else if (denied) NoteAction(Lang.T("Perlu izin lokasi Windows"), "locSettings", Lang.T("Pengaturan lokasi"));
                 else if (nets.Count == 0) Note(scanning ? Lang.T("Mencari jaringan…") : Lang.T("Tidak ada jaringan"));
                 else
                 {
@@ -365,7 +370,7 @@ namespace Deskmate
                 var join = new RectangleF(box.Right + 8, box.Y, 100, box.Height);
                 bool ready = password.Length >= 8;
                 if (ready) Hit(join, "join");
-                p.FillRound(join, box.Height / 2, ready ? (hotId == "join" ? KitInk.Deepen(p.T.Accent, p.T.OnAccent, 0.1f) : p.T.Accent) : p.T.Fill);
+                p.FillRound(join, box.Height * 0.3f, ready ? (hotId == "join" ? KitInk.Deepen(p.T.Accent, p.T.OnAccent, 0.1f) : p.T.Accent) : p.T.Fill);
                 p.TextCenter(Lang.T("Sambungkan"), Ink.Semi(12f), ready ? p.T.OnAccent : p.T.Faint, join.X + join.Width / 2, cy);
             }
 

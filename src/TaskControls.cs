@@ -14,7 +14,7 @@ namespace Deskmate
         public static Color Card { get { return KitInk.Group; } }
         public static Color RowHover { get { return Ink.Mix(KitInk.Group, KitInk.Hover, 0.55f); } }
         public static Color RowSelected { get { return KitInk.Hover; } }
-        public static Color RowPressed { get { return Ink.Mix(KitInk.Group, KitInk.Line, 0.85f); } }
+        public static Color RowPressed { get { return Ink.HighContrast ? KitInk.Window : Ink.Mix(KitInk.Group, KitInk.Line, 0.85f); } }
         public static Color Field { get { return Ink.Mix(KitInk.Group, KitInk.Text, 0.05f); } }
 
         // Accent laid softly over a surface: selected rail item, today chip, empty-state tile.
@@ -45,8 +45,8 @@ namespace Deskmate
             if (d.Date == DateTime.Today) day = Lang.T("Hari ini");
             else if (d.Date == DateTime.Today.AddDays(1)) day = Lang.T("Besok");
             else if (d.Date == DateTime.Today.AddDays(-1)) day = Lang.T("Kemarin");
-            else day = d.ToString(d.Year == DateTime.Today.Year ? "d MMM" : "d MMM yyyy", CultureInfo.CurrentCulture);
-            return d.TimeOfDay == TimeSpan.Zero ? day : day + " " + d.ToString("HH:mm", CultureInfo.InvariantCulture);
+            else day = d.ToString(d.Year == DateTime.Today.Year ? "d MMM" : "d MMM yyyy", Fmt.Id);
+            return d.TimeOfDay == TimeSpan.Zero ? day : day + " " + Fmt.Hm(d);
         }
 
         // Whole-day overdue, or past the hour for a timed task
@@ -84,6 +84,29 @@ namespace Deskmate
             KitInk.FillRound(g, tile, Ink.RadiusControl * s, Wash(back, 0.14f));
             if (glyph != null) KitInk.Draw(g, glyph, Ink.Icons(box * 0.5f), KitInk.Accent, tile, ContentAlignment.MiddleCenter);
             return tile;
+        }
+
+        // Extra height an empty state's title and hint need beyond their 100 % boxes (24 + 22)
+        public static float EmptyGrow(Font ft, string sub, float width, float s)
+        {
+            return EmptyTitleH(ft, s) - 24 * s + (sub.Length > 0 ? EmptySubH(sub, width, s) - 22 * s : 0);
+        }
+
+        static float EmptyTitleH(Font ft, float s) { return KitInk.LineH(ft, 24 * s, s); }
+        static float EmptySubH(string sub, float width, float s)
+        {
+            return Ink.TextScale <= 1f ? 22 * s : Math.Max(22 * s, KitInk.WrapH(sub, Ink.Text(12.5f * s), (int)width) + 2 * s);
+        }
+
+        // Empty state's title, then its hint, which wraps at a larger Windows text size
+        public static void EmptyText(Graphics g, string title, Font ft, string sub, float x, float width, float ty, float s)
+        {
+            float th = EmptyTitleH(ft, s);
+            KitInk.Draw(g, title, ft, KitInk.Text, new RectangleF(x, ty, width, th), ContentAlignment.MiddleCenter);
+            if (sub.Length == 0) return;
+            var r = new RectangleF(x, ty + th, width, EmptySubH(sub, width, s));
+            if (Ink.TextScale <= 1f) KitInk.Draw(g, sub, Ink.Text(12.5f * s), KitInk.Sub, r, ContentAlignment.MiddleCenter);
+            else KitInk.DrawWrap(g, sub, Ink.Text(12.5f * s), KitInk.Sub, r, ContentAlignment.MiddleCenter);
         }
     }
 
@@ -190,6 +213,21 @@ namespace Deskmate
             if (compact && (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter)) { e.Handled = true; OnClick(EventArgs.Empty); }
         }
 
+        // Title line, then the subtitle on its own line with air above it; shared with the notes header
+        internal static void Lines(float s, out float titleH, out float subTop, out float subH)
+        {
+            titleH = KitInk.LineH(Ink.Display(22f * s), 30 * s, s);
+            subTop = titleH + Ink.Sp8 * s - 2 * s;
+            subH = KitInk.LineH(Ink.Text(12.5f * s), 20 * s, s);
+        }
+
+        internal static int PreferredHeight(float s)
+        {
+            float titleH, subTop, subH;
+            Lines(s, out titleH, out subTop, out subH);
+            return (int)Math.Ceiling(subTop + subH);
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
@@ -198,15 +236,15 @@ namespace Deskmate
             float s = Ui;
             var ft = Ink.Display(22f * s);
             var fs = Ink.Text(12.5f * s);
-            float titleH = 30 * s;
+            float titleH, subTop, subH;
+            Lines(s, out titleH, out subTop, out subH);
             int tw = TextRenderer.MeasureText(Title, ft, new Size(int.MaxValue, 1000), TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width;
             float room = Width - (compact ? 28 * s : 0);
             float w = Math.Min(room, tw + Ink.Sp4 * s);
             KitInk.Draw(g, Title, ft, KitInk.Text, new RectangleF(0, 0, w, titleH), ContentAlignment.MiddleLeft);
             if (compact) KitInk.Draw(g, "\uE70D", Ink.Icons(12f * s), Hovered ? KitInk.Text : KitInk.Sub, new RectangleF(w + Ink.Sp4 * s, 0, 20 * s, titleH), ContentAlignment.MiddleCenter);
-            // The subtitle gets its own line with air above it, not tucked under the title's descenders
             if (Subtitle.Length > 0)
-                KitInk.Draw(g, Subtitle, fs, KitInk.Sub, new RectangleF(0, titleH + Ink.Sp8 * s - 2 * s, Width, 20 * s), ContentAlignment.MiddleLeft);
+                KitInk.Draw(g, Subtitle, fs, KitInk.Sub, new RectangleF(0, subTop, Width, subH), ContentAlignment.MiddleLeft);
             if (compact) Ring(g, new RectangleF(0, 0, w + 24 * s, titleH), Ink.RadiusControl * s);
         }
     }
@@ -340,10 +378,27 @@ namespace Deskmate
             base.Dispose(disposing);
         }
 
-        float RowH { get { return 36 * Ui; } }
+        float RowH { get { return KitInk.ControlH(Ink.Semi(13.5f * Ui), (int)(36 * Ui), Ui); } }
         // Section heading: a caption with a section's worth of air above it
-        float HeadH { get { return (Ink.Sp32 + 4) * Ui; } }
+        float HeadLine { get { return KitInk.LineH(Ink.SmallSemi(11f * Ui), 20 * Ui, Ui); } }
+        float HeadH { get { return (Ink.Sp32 + 4 - 20) * Ui + HeadLine; } }
         float Gap { get { return 2 * Ui; } }
+
+        // Widest row: glyph column, the label in its selected weight, and its count
+        public int PreferredWidth()
+        {
+            float s = Ui, w = 0;
+            var fBold = Ink.Semi(13.5f * s);
+            var fCount = Ink.Small(11.5f * s);
+            foreach (var it in Items)
+            {
+                if (it.Kind == RailItem.Heading) continue;
+                float tw = TextRenderer.MeasureText(it.Text, fBold, new Size(int.MaxValue, 1000), TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width;
+                if (it.Count >= 0) tw += TextRenderer.MeasureText(it.Count.ToString(CultureInfo.InvariantCulture), fCount, new Size(int.MaxValue, 1000), TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width + 10 * s;
+                w = Math.Max(w, tw);
+            }
+            return (int)Math.Ceiling(w + (4 + 42 + 12 + 4 + 4) * s);
+        }
 
         float Height2(RailItem it) { return it.Kind == RailItem.Heading ? HeadH : RowH; }
 
@@ -473,7 +528,8 @@ namespace Deskmate
                 if (it.Kind == RailItem.Heading)
                 {
                     // Caption in Faint, sitting on the bottom of its band, aligned with the row text
-                    KitInk.Draw(g, it.Text, fHead, KitInk.Faint, new RectangleF(c.X + Ink.Sp12 * s, c.Bottom - 22 * s, c.Width - Ink.Sp12 * s, 20 * s), ContentAlignment.MiddleLeft);
+                    float hl = HeadLine;
+                    KitInk.Draw(g, it.Text, fHead, KitInk.Faint, new RectangleF(c.X + Ink.Sp12 * s, c.Bottom - hl - 2 * s, c.Width - Ink.Sp12 * s, hl), ContentAlignment.MiddleLeft);
                     continue;
                 }
                 bool sel = it.Kind != RailItem.New && it.Key == selected;

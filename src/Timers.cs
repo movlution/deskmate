@@ -316,6 +316,7 @@ namespace Deskmate
             if (!Counting || timerPaused || now < timerEndUtc) return true;
             if (!Anim.Reduced) topGap.Velocity += 120;
             Chime();
+            if (timerKind != TimerKind.Break) RingFinished(now);
             if (timerKind == TimerKind.Focus)
             {
                 int mins = Math.Max(1, (int)Math.Round((timerEndUtc - timerStartUtc).TotalMinutes));
@@ -388,6 +389,7 @@ namespace Deskmate
             float sweep = 360f * TimerFraction();
             Color c = timerPaused ? p.T.Faint : timerKind == TimerKind.Focus || timerKind == TimerKind.Countdown ? p.T.Accent : p.T.Sub;
             if (sweep > 0.5f) g.DrawArc(p.P(c, 2.2f), rect, -90, sweep);
+            RingRitual(cx, cy, r, p.T.Accent, 2.2f);
         }
 
         float TimerWidth()

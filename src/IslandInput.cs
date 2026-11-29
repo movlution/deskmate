@@ -21,8 +21,8 @@ namespace Deskmate
         void AddHit(RectangleF local, string id, Action act, Action<float> drag, Action menu, Action dragEnd)
         {
             if (inSlot && fpsLog) Log.Write("live: hit " + id + " inside a live area is lost");
-            // No pointer, no hits to allocate
-            if (!hitsOn || !(pointerInside || keyboardMode || dragId != null)) return;
+            // Retain hit regions from the painted frame even when no pointer is nearby.
+            if (!hitsOn) return;
             local.Offset(originX, originY + hitDy);
             Hit h;
             if (hitPool.Count > 0) { h = hitPool[hitPool.Count - 1]; hitPool.RemoveAt(hitPool.Count - 1); }
@@ -144,8 +144,12 @@ namespace Deskmate
 
         RectangleF ToScreenBounds(RectangleF local)
         {
-            return new RectangleF(frameLeft + local.X * scale, frameTop + local.Y * scale,
-                local.Width * scale, local.Height * scale);
+            return ToScreenBounds(local, frameLeft, frameTop, scale);
+        }
+
+        static RectangleF ToScreenBounds(RectangleF local, int left, int top, float dpi)
+        {
+            return new RectangleF(left + local.X * dpi, top + local.Y * dpi, local.Width * dpi, local.Height * dpi);
         }
 
         bool CanExpand() { return !hiddenByUser && !PrompterOn && !ConvertOn && !sprintActive && approvals.Count == 0 && (toast == null || !toast.Interactive); }
@@ -315,7 +319,11 @@ namespace Deskmate
                     if (!pointerInside) pointerInside = true;
                     if (!expanded) { hoverTimer.Stop(); leaveTimer.Stop(); }
                     if (hits.Count == 0 && g != null && !dormant)
-                        try { Render(DateTime.UtcNow); } catch (Exception) { }
+                    {
+                        // Render publishes through the hit frame, so it needs the same begin and abort as Frame
+                        BeginHitFrame();
+                        try { Render(DateTime.UtcNow); } catch (Exception) { } finally { AbortHitFrame(); }
+                    }
                 }
                 pressedId = HitAt(pt);
                 var h = HitById(pressedId);

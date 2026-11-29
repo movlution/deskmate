@@ -278,20 +278,22 @@ namespace Deskmate
         // Deskmate's face: a dark disc, two eyes
         static void DrawFace(Graphics g, RectangleF r, float look)
         {
-            using (var b = new SolidBrush(Tone.Night)) g.FillEllipse(b, r);
+            g.FillEllipse(KitInk.BrushOf(Tone.Night), r);
             // Rim keeps it apart from a dark window
-            using (var pen = new Pen(KitInk.Line, 1f)) g.DrawEllipse(pen, r);
+            g.DrawEllipse(KitInk.PenOf(KitInk.Line, 1f), r);
             float d = r.Width, ew = d * 0.15f, eh = d * 0.27f, gap = d * 0.2f;
             float cx = r.X + d / 2 + look * d * 0.08f, cy = r.Y + d / 2;
-            using (var b = new SolidBrush(Tone.Ivory))
-                foreach (float x in new[] { cx - gap / 2 - ew, cx + gap / 2 })
-                    using (var path = Ink.Round(new RectangleF(x, cy - eh / 2, ew, eh), ew / 2)) g.FillPath(b, path);
+            KitInk.FillRound(g, new RectangleF(cx - gap / 2 - ew, cy - eh / 2, ew, eh), ew / 2, Tone.Ivory);
+            KitInk.FillRound(g, new RectangleF(cx + gap / 2, cy - eh / 2, ew, eh), ew / 2, Tone.Ivory);
         }
 
-        // Rounded box, each corner its own radius
+        // Rounded box, each corner its own radius; one path reused per paint thread, never disposed
+        [ThreadStatic] static GraphicsPath corners;
+
         static GraphicsPath Corners(RectangleF r, float tl, float tr, float br, float bl)
         {
-            var p = new GraphicsPath();
+            if (corners == null) corners = new GraphicsPath(); else corners.Reset();
+            var p = corners;
             p.AddArc(r.X, r.Y, tl * 2, tl * 2, 180, 90);
             p.AddArc(r.Right - tr * 2, r.Y, tr * 2, tr * 2, 270, 90);
             p.AddArc(r.Right - br * 2, r.Bottom - br * 2, br * 2, br * 2, 0, 90);

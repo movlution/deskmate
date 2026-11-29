@@ -104,7 +104,7 @@ namespace Deskmate
                 add(speedRow);
 
                 var react = Switch("pet.react", true, v => change("pet.react", v));
-                var reactRow = Row(Lang.T("Reaksi"), Lang.T("Kaget, senang, bergoyang saat musik, dan tidur saat Anda pergi"), react);
+                var reactRow = Row(Lang.T("Reaksi"), Lang.T("Kaget, senang, bergoyang saat musik, dan tidur saat kamu pergi"), react);
                 reactRow.Glyph = (char)0xE76E;
                 add(reactRow);
 
@@ -154,7 +154,7 @@ namespace Deskmate
                 };
                 nameField.Submit = saveName;
                 nameField.Box.LostFocus += delegate { saveName(); };
-                var nameRow = Row(Lang.T("Nama tampilan"), Lang.T("Muncul di atas gelembung chat pet Anda"), nameField);
+                var nameRow = Row(Lang.T("Nama tampilan"), Lang.T("Muncul di atas gelembung chat pet kamu"), nameField);
                 nameRow.Glyph = (char)0xE77B;
                 add(nameRow);
 
@@ -239,9 +239,10 @@ namespace Deskmate
                     SetPetDetail(hostRow, Lang.T("Kode undangan disalin") + " · " + code);
                 });
 
+                hostWrap.Height = Math.Max(hostBtn.Height, copyBtn.Height);
                 hostWrap.Controls.Add(hostBtn);
                 hostWrap.Controls.Add(copyBtn);
-                hostRow = Row(Lang.T("Jadi host (Internet)"), Lang.T("PC Anda menjadi server sementara lewat Cloudflare Quick Tunnel (maks 4 pet)"), hostWrap);
+                hostRow = Row(Lang.T("Jadi host (Internet)"), Lang.T("PC kamu menjadi server sementara lewat Cloudflare Quick Tunnel (maks 4 pet)"), hostWrap);
                 hostRow.Height = (int)(58 * Ui);
                 hostRow.Glyph = (char)0xE774;
                 add(hostRow);
@@ -259,6 +260,9 @@ namespace Deskmate
                     island.StartPetRoomJoin(joinField.Box.Text);
                 });
                 joinField.Submit = delegate { if (joinBtn.Enabled) joinBtn.PerformClick(); };
+                joinWrap.Height = Math.Max(joinField.Height, joinBtn.Height);
+                if (Ink.TextScale > 1f)
+                    joinWrap.Width = Math.Max(joinWrap.Width, joinField.Width + joinBtn.Width + (int)(6 * Ui));
                 joinWrap.Controls.Add(joinField);
                 joinWrap.Controls.Add(joinBtn);
                 joinRow = Row(Lang.T("Gabung ke teman"), Lang.T("Tempel kode undangan dari host lalu tekan Gabung"), joinWrap);
@@ -307,7 +311,7 @@ namespace Deskmate
                         }
                         else if (!downloadingCf)
                         {
-                            SetPetDetail(hostRow, Lang.T("PC Anda menjadi server sementara lewat Cloudflare Quick Tunnel (maks 4 pet)"));
+                            SetPetDetail(hostRow, Lang.T("PC kamu menjadi server sementara lewat Cloudflare Quick Tunnel (maks 4 pet)"));
                         }
                     }
 
@@ -382,7 +386,7 @@ namespace Deskmate
             if (hostRow.Parent != null && hostRow.Field != null)
             {
                 hostRow.Field.Left = hostRow.Width - hostRow.Field.Width - (int)(16 * ui);
-                hostRow.Field.Top = (hostRow.Height - hostRow.Field.Height) / 2;
+                hostRow.Field.Top = hostRow.StackField ? hostRow.Height - hostRow.Field.Height - (int)Math.Ceiling(8 * ui) : (hostRow.Height - hostRow.Field.Height) / 2;
             }
         }
     }

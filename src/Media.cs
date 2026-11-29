@@ -45,6 +45,8 @@ namespace Deskmate
         GlobalSystemMediaTransportControlsSession subscribed;
         string key;
         Bitmap cover;
+        // Bytes of the loaded artwork, so a second delivery of the same picture is not a new cover
+        ulong coverHash;
         int coverTries;
         DateTime nextCoverUtc = DateTime.MaxValue;
         bool present;
@@ -219,6 +221,7 @@ namespace Deskmate
             {
                 key = k;
                 cover = null;
+                coverHash = 0;
                 coverTries = 0;
                 nextCoverUtc = now;
             }
@@ -291,9 +294,13 @@ namespace Deskmate
                         reader.ReadBytes(bytes);
                     }
                 }
+                ulong hash = 14695981039346656037UL;
+                foreach (byte b in bytes) hash = (hash ^ b) * 1099511628211UL;
+                if (cover != null && hash == coverHash) return;
                 using (var ms = new MemoryStream(bytes))
                 using (var src = Image.FromStream(ms))
                     cover = Ink.Grayscale(src, 160);
+                coverHash = hash;
             }
             catch (Exception ex) { Log.Write("cover: " + ex.Message); }
         }

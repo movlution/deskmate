@@ -16,6 +16,7 @@ namespace Deskmate
         {
             public string Title, Body;
             public Func<bool> Done;
+            public Action OpenSettings;
         }
 
         public void StartTour()
@@ -24,53 +25,7 @@ namespace Deskmate
             hiddenByUser = false;
             expanded = false;
             Kick();
-            int startPage = -1;
-            bool hover = settings.Get("panel.open", "hover") != "click";
-            string dictKey = settings.Get("dictate.key", "rctrl") == "ralt" ? Lang.T("Alt kanan") : Lang.T("Ctrl kanan");
-            string rapatKey = HotkeyText(RapatHotkey), navKey = HotkeyText(KeysHotkey);
-            // Only the tabs this user shows
-            var tabNames = new List<string>();
-            foreach (int pg in tabs) tabNames.Add(TabLabel(pg));
-            string voice = Lang.F("Tahan {0}, bicara, lalu lepas: teksnya ditempel di aplikasi yang sedang aktif.", dictKey) + " "
-                + (rapatKey.Length > 0 ? Lang.F("Tekan {0} untuk merekam rapat tanpa bot; suaramu dan lawan bicara dipisah di transkripnya.", rapatKey)
-                    : Lang.T("Rekam rapat dari menu klik kanan, tanpa bot; suaramu dan lawan bicara dipisah di transkripnya."))
-                + (DictOn ? "" : " " + Lang.T("Siapkan dulu di Pengaturan › AI & Dikte."));
-            string ask = (DictOn ? Lang.F("Tahan Shift+{0} lalu ucapkan perintahnya, atau ketik lewat Suruh Deskmate… di menu klik kanan.", dictKey)
-                    : Lang.T("Ketik perintah lewat Suruh Deskmate… di menu klik kanan."))
-                + " " + Lang.T("Misalnya \"timer 25 menit\", \"ingetin minum 30 menit lagi\", atau \"catat beli galon\". Perintah seperti ini jalan tanpa internet.");
-            string menu = Lang.T("Klik kanan island atau ikon Deskmate di tray untuk timer fokus, teleprompter, catatan kilat, cermin kamera, dan Pengaturan. Sholat, minum, dan cuaca dinyalakan di Pengaturan › Cuaca & Pengingat.")
-                + (navKey.Length > 0 ? " " + Lang.F("{0} memindahkan fokus ke island untuk dipakai dengan keyboard.", navKey) : "");
-            // Follows what setup chose for the dock
-            string dock = !DockBarOn
-                ? Lang.T("Dock sedang mati. Nyalakan di Pengaturan › Dock & Taskbar kalau ingin aplikasi, jendela terbuka, dan jam di tepi bawah layar; opsi Ganti taskbar Windows ada di halaman yang sama.")
-                : settings.GetBool("dockbar.replace", false)
-                    ? Lang.T("Dock di tepi bawah kini menggantikan taskbar Windows: klik ikon untuk membuka aplikasi, klik kanan untuk menyematkan, dan ikon tray ada di pojok kanannya. Ukuran ikon, sembunyi otomatis, dan widget diatur di Pengaturan › Dock & Taskbar.")
-                    : Lang.T("Dock di tepi bawah menampung aplikasi, jendela terbuka, dan widget, berdampingan dengan taskbar Windows. Ukuran ikon, sembunyi otomatis, dan opsi Ganti taskbar Windows diatur di Pengaturan › Dock & Taskbar.");
-            var steps = new[]
-            {
-                new TourStep { Title = Lang.T("Ini Deskmate"), Body = Lang.T("Island di tepi atas ini membesar saat ada yang terjadi: lagu diputar, pesan masuk, agent minta izin, unduhan berjalan, atau flashdisk dicolok. Saat tidak dipakai, ia bisa menyusut jadi garis kecil bermata yang tembus klik.") },
-                new TourStep { Title = Lang.T("Dock dan taskbar"), Body = dock },
-                new TourStep { Title = Lang.T("Tugas dan catatan"), Body = Lang.T("Klik kanan island, lalu pilih Tugas dan catatan untuk membuka ruang kerja. Kelompokkan tugas dalam daftar dan simpan catatan di tab Catatan. Keduanya juga tersedia dari menu dock.") },
-                new TourStep
-                {
-                    Title = Lang.T("Buka panel"),
-                    Body = hover ? Lang.T("Arahkan kursor ke island di atas. Panelnya terbuka sendiri, dan tertutup lagi saat kursor pergi.") : Lang.T("Klik island di atas untuk membuka panelnya."),
-                    Done = () => expanded,
-                },
-                new TourStep
-                {
-                    Title = Lang.T("Pindah tab"),
-                    Body = Lang.F("Selagi panel terbuka, scroll di atasnya untuk pindah tab: {0}. Tab yang tampil bisa diatur di Pengaturan › Island.", string.Join(", ", tabNames.ToArray())),
-                    Done = () => { if (!expanded) return false; if (startPage < 0) startPage = page; return page != startPage; },
-                },
-                new TourStep { Title = Lang.T("Agent coding"), Body = Lang.T("Claude Code, Codex, Antigravity, dan Copilot CLI tampil di tab Agen beserta rencana kerjanya. Saat agent minta izin, pilih Izinkan atau Tolak langsung di island. Sambungkan lewat klik kanan › Hubungkan agen.") },
-                new TourStep { Title = Lang.T("Tugas dan pesan"), Body = Lang.T("Tugas dan jadwal dari Kulia, Notion, Todoist, atau kalender iCal masuk ke tab Kerja, dengan pengingat sebelum tenggat. Pesan WhatsApp, Telegram, Discord, dan lainnya dikelompokkan per pengirim. Sambungkan di Pengaturan › Tugas & Kalender.") },
-                new TourStep { Title = Lang.T("Rak dan ubah format"), Body = Lang.T("Seret berkas ke island, lalu lepas di Taruh di rak untuk menyimpannya sementara, atau di Ubah format untuk mengonversinya, misalnya gambar ke PDF. Screenshot juga muncul di island dan bisa langsung diseret.") },
-                new TourStep { Title = Lang.T("Dikte dan rapat"), Body = voice },
-                new TourStep { Title = Lang.T("Suruh Deskmate"), Body = ask },
-                new TourStep { Title = Lang.T("Menu dan Pengaturan"), Body = menu },
-            };
-            tour = new TourCard(this, steps);
+            tour = new TourCard(this, TourSteps());
             tour.FormClosed += delegate
             {
                 settings.Set("tour.done", true);
@@ -82,13 +37,70 @@ namespace Deskmate
             Native.SetForegroundWindow(tour.Handle);
         }
 
+        // The steps for this user's setup; the render harness draws these too
+        TourStep[] TourSteps()
+        {
+            int startPage = -1;
+            bool hover = settings.Get("panel.open", "hover") != "click";
+            string dictKey = settings.Get("dictate.key", "rctrl") == "ralt" ? Lang.T("Alt kanan") : Lang.T("Ctrl kanan");
+            string rapatKey = HotkeyText(RapatHotkey), navKey = HotkeyText(KeysHotkey), workKey = HotkeyText(WorkHotkey), suruhKey = HotkeyText(SuruhHotkey);
+            // Only the tabs this user shows
+            var tabNames = new List<string>();
+            foreach (int pg in tabs) tabNames.Add(TabLabel(pg));
+            string voice = Lang.F("Tahan {0}, bicara, lalu lepas: teksnya ditempel di aplikasi aktif.", dictKey) + " "
+                + (rapatKey.Length > 0 ? Lang.F("{0} merekam rapat tanpa bot.", rapatKey)
+                    : Lang.T("Rekam rapat tanpa bot lewat ikon Deskmate di tray."))
+                + (DictOn ? "" : " " + Lang.T("Siapkan dulu di Pengaturan › AI & Dikte."));
+            string ask = (DictOn ? Lang.F("Tahan Shift+{0} lalu ucapkan perintah.", dictKey)
+                    : suruhKey.Length > 0 ? Lang.F("Tekan {0} lalu ketik perintah.", suruhKey)
+                    : Lang.T("Ketik perintah di Suruh Deskmate dari dock atau tray."))
+                + " " + Lang.T("Misalnya \"timer 25 menit\" atau \"catat beli galon\", tanpa internet.");
+            string menu = Lang.T("Ikon Deskmate di tray membuka timer, teleprompter, catatan kilat, cermin kamera, dan Pengaturan.")
+                + (navKey.Length > 0 ? " " + Lang.F("{0} memakai island dengan keyboard.", navKey) : "");
+            // Follows what setup chose for the dock
+            string dock = !DockBarOn
+                ? Lang.T("Dock sedang mati. Nyalakan di Pengaturan › Dock & Taskbar.")
+                : settings.GetBool("dockbar.replace", false)
+                    ? Lang.T("Dock menggantikan taskbar Windows: klik ikon untuk membuka, klik kanan untuk menyematkan. Atur di Pengaturan › Dock & Taskbar.")
+                    : Lang.T("Dock di tepi bawah menampung aplikasi, jendela terbuka, dan widget. Atur di Pengaturan › Dock & Taskbar.");
+            return new[]
+            {
+                new TourStep { Title = Lang.T("Ini Deskmate"), Body = Lang.T("Island di tepi atas membesar saat ada yang terjadi: lagu, pesan, izin agen, unduhan, atau flashdisk.") },
+                new TourStep { Title = Lang.T("Dock dan taskbar"), Body = dock },
+                new TourStep { Title = Lang.T("Tugas dan catatan"), Body = workKey.Length > 0 ? Lang.F("Tekan {0} untuk membuka Tugas dan catatan: daftar tugas dan catatan dalam satu jendela.", workKey) : Lang.T("Buka Tugas dan catatan dari dock atau ikon tray: daftar tugas dan catatan dalam satu jendela.") },
+                new TourStep
+                {
+                    Title = Lang.T("Buka panel"),
+                    Body = hover ? Lang.T("Arahkan kursor ke island di atas. Panelnya terbuka sendiri.") : Lang.T("Klik island di atas untuk membuka panelnya."),
+                    Done = () => expanded,
+                },
+                new TourStep
+                {
+                    Title = Lang.T("Pindah tab"),
+                    Body = Lang.F("Scroll di atas panel atau klik ikon di atasnya untuk pindah tab: {0}.", string.Join(", ", tabNames.ToArray())),
+                    Done = () => { if (!expanded) return false; if (startPage < 0) startPage = page; return page != startPage; },
+                },
+                new TourStep
+                {
+                    Title = Lang.T("Agen coding"),
+                    Body = Lang.T("Sambungkan Claude Code, Codex, Antigravity, atau Copilot CLI di Pengaturan › Agen Coding. Belum terpasang? Pilih Cara pasang."),
+                    OpenSettings = OpenAgentSettings,
+                },
+                new TourStep { Title = Lang.T("Tugas dan pesan"), Body = Lang.T("Tugas dari Kulia, Notion, Todoist, atau iCal masuk ke tab Kerja; pesan dikelompokkan per pengirim. Sambungkan di Pengaturan › Tugas & Kalender.") },
+                new TourStep { Title = Lang.T("Rak dan ubah format"), Body = Lang.T("Seret berkas ke island, lalu lepas di Taruh di rak untuk menyimpan, atau di Ubah format untuk mengonversi.") },
+                new TourStep { Title = Lang.T("Dikte dan rapat"), Body = voice },
+                new TourStep { Title = Lang.T("Suruh Deskmate"), Body = ask },
+                new TourStep { Title = Lang.T("Menu dan Pengaturan"), Body = menu },
+            };
+        }
+
         // Just under the island, following its size
         void PlaceTour()
         {
             if (tour == null || tour.IsDisposed || tour.Pinned) return;
             int cx = lastShellPx.Width > 0 ? lastLeft + lastShellPx.X + lastShellPx.Width / 2 : monitorPx.Left + monitorPx.Width / 2;
             int y = lastTop + (int)((shell.Y + Math.Max(sh.Target, 30) + 14) * scale);
-            y = Math.Min(y, monitorPx.Bottom - tour.Height - 60);
+            y = Math.Max(monitorPx.Top + 12, Math.Min(y, monitorPx.Bottom - tour.Height - 60));
             int x = Math.Max(monitorPx.Left + 12, Math.Min(monitorPx.Right - tour.Width - 12, cx - tour.Width / 2));
             tour.Glide(new Point(x, y));
         }
@@ -97,15 +109,18 @@ namespace Deskmate
         {
             readonly Island isle;
             readonly TourStep[] steps;
+            readonly Panel scroller = new Panel { AutoScroll = true };
             readonly Label count = new Label(), title = new Label(), body = new Label();
             readonly KitButton next = new KitButton(), back = new KitButton(), skip = new KitButton();
+            readonly KitButton openSettings = new KitButton();
             readonly System.Windows.Forms.Timer watch = new System.Windows.Forms.Timer { Interval = 200 };
             readonly System.Windows.Forms.Timer glide = new System.Windows.Forms.Timer { Interval = 15 };
             readonly Icon brandIcon = KitWindow.LoadAppIcon(new Size(256, 256));
             int at;
             DateTime doneSince = DateTime.MinValue;
             Point target;
-            bool placed;
+            bool placed, layingOut;
+            int progressY;
 
             // Dragged by hand: stays put
             public bool Pinned;
@@ -124,19 +139,21 @@ namespace Deskmate
                 StartPosition = FormStartPosition.Manual;
                 foreach (var l in new[] { count, title, body })
                 {
-                    l.AutoSize = true;
                     l.UseMnemonic = false;
                     l.MouseDown += (s, e) => Drag(e);
                     l.DoubleClick += delegate { Unpin(); };
-                    Controls.Add(l);
+                    scroller.Controls.Add(l);
                 }
                 next.Primary = true;
                 next.Click += delegate { Go(at + 1); };
                 back.Click += delegate { Go(at - 1); };
                 skip.Click += delegate { Close(); };
-                Controls.Add(skip);
-                Controls.Add(back);
-                Controls.Add(next);
+                openSettings.Click += delegate { if (steps[at].OpenSettings != null) steps[at].OpenSettings(); };
+                scroller.Controls.AddRange(new Control[] { openSettings, skip, back, next });
+                scroller.MouseDown += (s, e) => Drag(e);
+                scroller.DoubleClick += delegate { Unpin(); };
+                scroller.Paint += PaintStep;
+                Controls.Add(scroller);
                 AcceptButton = next;
                 // Doable steps advance once done
                 watch.Tick += delegate
@@ -229,9 +246,10 @@ namespace Deskmate
                 if (i >= steps.Length) { Close(); return; }
                 at = Math.Max(0, i);
                 doneSince = DateTime.MinValue;
+                scroller.AutoScrollPosition = Point.Empty;
                 Relayout();
-                // Enter and Space hit Next
-                if (IsHandleCreated) next.Focus();
+                // Keep the start of a long step in view; Enter still follows AcceptButton.
+                if (IsHandleCreated && next.Bottom <= scroller.ClientSize.Height) next.Focus();
                 AccessibilityNotifyClients(AccessibleEvents.NameChange, -1);
                 // Screen readers hear each step
                 body.AccessibleName = title.Text + ". " + body.Text;
@@ -243,53 +261,105 @@ namespace Deskmate
             {
                 float s = Ui;
                 Func<float, int> u = v => (int)Math.Round(v * s);
-                BackColor = KitInk.Window;
+                BackColor = scroller.BackColor = KitInk.Window;
                 Native.DarkFrame(Handle, !Ink.Light);
-                // Same margins as Deskmate's other popups
-                int pad = u(24), w = u(420), inner = w - pad * 2;
+                Native.ThemeScroll(scroller);
+                var max = MaxClientArea();
+                int w = Math.Min(u(420 * Math.Min(Ink.TextScale, 1.5f)), max.Width - u(24));
+                LayoutCard(w, Math.Max(1, max.Height - u(60)), true);
+                isle.PlaceTour();
+            }
+
+            protected override void OnResize(EventArgs e)
+            {
+                base.OnResize(e);
+                if (IsHandleCreated && !layingOut) LayoutCard(ClientSize.Width, ClientSize.Height, false);
+            }
+
+            void LayoutCard(int w, int height, bool natural)
+            {
+                if (w <= 0 || height <= 0) return;
+                layingOut = true;
+                int top = (int)Math.Round(16 * Ui);
+                int room = Math.Max(1, height - top);
+                scroller.SuspendLayout();
+                int scrollY = -scroller.AutoScrollPosition.Y;
+                scroller.AutoScrollPosition = Point.Empty;
+                int h = Arrange(w);
+                if (h > room) h = Arrange(w - SystemInformation.VerticalScrollBarWidth);
+                scroller.SetBounds(0, top, w, Math.Min(h, room));
+                scroller.AutoScrollMinSize = h > room ? new Size(0, h) : Size.Empty;
+                if (natural) ClientSize = new Size(w, scroller.Bottom);
+                scroller.ResumeLayout();
+                scroller.AutoScrollPosition = new Point(0, scrollY);
+                layingOut = false;
+                Invalidate(true);
+            }
+
+            int Arrange(int w)
+            {
+                float s = Ui;
+                Func<float, int> u = v => (int)Math.Round(v * s);
+                int pad = u(24), edge = u(16), gap = u(8), inner = w - pad * 2;
                 var step = steps[at];
                 count.Text = Lang.F("{0} dari {1}", at + 1, steps.Length);
-                count.Font = UiFont(12f);
+                count.Font = Ink.Text(12f * s);
                 count.ForeColor = KitInk.Sub;
                 title.Text = step.Title;
-                title.Font = UiFont(20f);
+                title.Font = Ink.Display(22f * s);
                 title.ForeColor = KitInk.Text;
-                title.MaximumSize = new Size(at == 0 ? inner - u(68) : inner, 0);
                 body.Text = step.Body;
-                body.Font = UiFont(13f);
+                body.Font = Ink.Text(13f * s);
                 body.ForeColor = KitInk.Sub;
-                body.MaximumSize = new Size(inner, 0);
                 foreach (var l in new[] { count, title, body }) l.BackColor = KitInk.Window;
-                count.Location = new Point(pad, u(22));
-                title.Location = new Point(pad + (at == 0 ? u(68) : 0), count.Bottom + u(18));
-                body.Location = new Point(pad, Math.Max(title.Bottom, at == 0 ? title.Top + u(52) : title.Bottom) + u(14));
+                Size counter = TextRenderer.MeasureText(count.Text, count.Font);
+                count.SetBounds(pad, u(6), Math.Min(inner, counter.Width), counter.Height);
+                bool separateProgress = count.Right + u(8 + steps.Length * 12) > w - pad;
+                progressY = separateProgress ? count.Height + u(12) : count.Height / 2;
+                int titleInset = at == 0 ? u(68) : 0;
+                int titleW = inner - titleInset;
+                title.SetBounds(pad + titleInset, count.Bottom + u(separateProgress ? 34 : 18),
+                    titleW, KitInk.WrapH(title.Text, title.Font, titleW));
+                int bodyY = Math.Max(title.Bottom, at == 0 ? title.Top + u(52) : title.Bottom) + u(14);
+                body.SetBounds(pad, bodyY, inner, KitInk.WrapH(body.Text, body.Font, inner));
                 // Doable steps say so instead of Lanjut
                 bool doable = step.Done != null;
                 next.Text = at == steps.Length - 1 ? Lang.T("Selesai") : doable ? Lang.T("Lewati langkah") : Lang.T("Lanjut");
                 next.Primary = !doable;
                 back.Text = Lang.T("Kembali");
-                back.Visible = at > 0;
+                bool showBack = at > 0, showSkip = at < steps.Length - 1;
+                back.Visible = showBack;
                 skip.Text = Lang.T("Tutup tur");
-                skip.Visible = at < steps.Length - 1;
+                skip.Visible = showSkip;
                 int btnH = u(36), by = body.Bottom + u(24);
+                var buttonFont = Ink.Text(12.5f * s);
+                openSettings.Visible = step.OpenSettings != null;
+                if (step.OpenSettings != null)
+                {
+                    openSettings.Text = Lang.T("Atur agen");
+                    openSettings.Font = buttonFont;
+                    openSettings.SetBounds(pad, by, Math.Min(inner, TextRenderer.MeasureText(openSettings.Text, openSettings.Font).Width + u(32)), openSettings.PreferredControlHeight(btnH, s));
+                    by = openSettings.Bottom + u(12);
+                }
                 foreach (var b in new[] { next, back, skip })
                 {
-                    b.Font = UiFont(12.5f);
-                    b.Size = new Size(TextRenderer.MeasureText(b.Text, b.Font).Width + u(32), btnH);
+                    b.Font = buttonFont;
+                    b.Size = new Size(Math.Min(w - edge * 2, TextRenderer.MeasureText(b.Text, b.Font).Width + u(32)), b.PreferredControlHeight(btnH, s));
                     b.Top = by;
                 }
-                next.Left = w - u(16) - next.Width;
-                back.Left = next.Left - u(8) - back.Width;
-                skip.Left = u(16);
-                // Long translations must not collide with Back/Next.
-                if (skip.Visible && back.Visible && skip.Right + u(12) > back.Left)
-                {
-                    next.Top += btnH + u(8);
-                    back.Top = next.Top;
-                }
-                ClientSize = new Size(w, next.Bottom + u(20));
-                isle.PlaceTour();
-                Invalidate(true);
+                // One row: Tutup tur left, Kembali and Lanjut right
+                int navW = next.Width + (showBack ? back.Width + gap : 0);
+                bool stacked = showSkip && skip.Width + u(12) + navW > w - edge * 2;
+                int x0 = stacked ? pad : edge;
+                skip.Left = x0;
+                // Doesn't fit: Tutup tur gets its own row above, aligned with Atur agen
+                if (stacked) by += skip.Height + gap;
+                next.SetBounds(w - x0 - next.Width, by, next.Width, next.Height);
+                // Still too narrow: Kembali above Lanjut, both right-aligned
+                bool split = showBack && navW > w - x0 * 2;
+                back.SetBounds(split ? w - x0 - back.Width : next.Left - gap - back.Width, by, back.Width, back.Height);
+                if (split) next.Top = back.Bottom + gap;
+                return next.Bottom + u(20);
             }
 
             protected override void OnPaint(PaintEventArgs e)
@@ -298,21 +368,24 @@ namespace Deskmate
                 var g = e.Graphics;
                 KitInk.Smooth(g);
                 float s = Ui;
+                // Grabber stays in place when the card scrolls.
+                KitInk.FillRound(g, new RectangleF(ClientSize.Width / 2f - 18 * s, 8 * s, 36 * s, 4 * s), 2 * s, KitInk.Line);
+            }
+
+            void PaintStep(object sender, PaintEventArgs e)
+            {
+                var g = e.Graphics;
+                float s = Ui;
+                KitInk.Smooth(g);
                 if (at == 0)
-                {
                     g.DrawIcon(brandIcon, new Rectangle((int)(24 * s), title.Top, (int)(52 * s), (int)(52 * s)));
-                }
-                // Grabber: the card can be dragged
-                using (var path = Ink.Round(new RectangleF(ClientSize.Width / 2f - 18 * s, 8 * s, 36 * s, 4 * s), 2 * s))
-                using (var b = new SolidBrush(KitInk.Line)) g.FillPath(b, path);
                 // Progress: one dot per step
-                float r = 3f * s, gap = 6f * s, x = ClientSize.Width - 24 * s, y = count.Top + count.Height / 2f;
+                float r = 3f * s, gap = 6f * s, x = scroller.ClientSize.Width - 24 * s, y = count.Top + progressY;
                 for (int i = steps.Length - 1; i >= 0; i--)
                 {
                     float wDot = i == at ? 14 * s : r * 2;
                     x -= wDot;
-                    using (var path = Ink.Round(new RectangleF(x, y - r, wDot, r * 2), r))
-                    g.FillPath(KitInk.BrushOf(i == at ? KitInk.Accent : i < at ? KitInk.Sub : KitInk.Line), path);
+                    KitInk.FillRound(g, new RectangleF(x, y - r, wDot, r * 2), r, i == at ? KitInk.Accent : i < at ? KitInk.Sub : KitInk.Line);
                     x -= gap;
                 }
             }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Text;
 using System.Windows.Forms;
 
 namespace Deskmate
@@ -31,6 +32,9 @@ namespace Deskmate
                 public int EntranceRow;
                 public Color TileColor;
                 public int StatusWidth;
+                // Larger text only (set by LayoutCards): wrapped title and note boxes, scene dropped for the title
+                public float TitleH, NoteH;
+                public bool NoScene;
                 public Bitmap RestCache;
                 public int CacheW, CacheH;
 
@@ -53,7 +57,6 @@ namespace Deskmate
             struct DeckHeader
             {
                 public string Title;
-                public string UpperTitle;
                 public float Y;
             }
 
@@ -71,7 +74,31 @@ namespace Deskmate
             readonly KitPulse pulse;
 
             // Content column bounds (in control coordinates)
-            float padX, colW;
+            float padX, colW, deckLabelH;
+
+            static readonly StringFormat cardTextLeft = NewCardTextFormat(StringAlignment.Near);
+            static readonly StringFormat cardTextCenter = NewCardTextFormat(StringAlignment.Center);
+            static readonly StringFormat cardTextWrap = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Near, Trimming = StringTrimming.EllipsisWord };
+            static Graphics measureG;
+
+            static StringFormat NewCardTextFormat(StringAlignment align)
+            {
+                return new StringFormat(StringFormatFlags.NoWrap)
+                {
+                    Alignment = align, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter
+                };
+            }
+
+            // Card text is GDI+ (cached bitmaps), so it is measured the same way
+            static SizeF MeasureCard(string text, Font f, float width, StringFormat format)
+            {
+                if (measureG == null)
+                {
+                    measureG = Graphics.FromImage(new Bitmap(1, 1));
+                    measureG.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                }
+                return measureG.MeasureString(text ?? "", f, new SizeF(width, 100000f), format);
+            }
 
             public bool HasCards { get { return cards.Count > 0; } }
 
@@ -92,6 +119,7 @@ namespace Deskmate
                     h = h * 397 ^ KitInk.Text.ToArgb();
                     h = h * 397 ^ (Ink.Light ? 1 : 0);
                     h = h * 397 ^ (int)Math.Round(Ui * 100f);
+                    h = h * 397 ^ (int)Math.Round(Ink.TextScale * 100f);
                     return h;
                 }
             }
@@ -110,7 +138,7 @@ namespace Deskmate
                 c.TileColor = tile;
                 c.StatusWidth = string.IsNullOrEmpty(c.Status)
                     ? 0
-                    : TextRenderer.MeasureText(c.Status, Ink.Semi(10.5f * Ui)).Width;
+                    : TextRenderer.MeasureText(c.Status, Ink.Semi(11f * Ui)).Width;
             }
 
             void EnsureThemeCacheValid()
@@ -364,7 +392,7 @@ namespace Deskmate
             }
 
             // Responsive asymmetrical Bento layout:
-            // Wide (>= 740dp): Deck 0 = 2 Hero + 2 Wide; Deck 1 = 3 cols; Deck 2 = 2+1 featured + 3 cols; Deck 3 = 3 cols
+            // Wide (>= 740dp): Deck 0 = 2 Hero + 3 cols; Deck 2 = 2+1 featured + rest; other decks 3 cols
             // Narrow (< 740dp): 2-column Bento layout with Hero cards taller
             void LayoutCards()
             {
@@ -376,7 +404,11 @@ namespace Deskmate
                 colW = Math.Max(260f * s, Width - margin * 2f);
                 padX = margin;
                 float gap = 12f * s;
-                bool wideLayout = colW >= 700f * s;
+                float minCard = (Ink.TextScale > 1f ? 220f + 90f * (Ink.TextScale - 1f) : 0) * s;
+                bool wideLayout = colW >= Math.Max(700f * s, minCard * 3f + gap * 2f);
+                int maxCols = wideLayout ? 3 : colW >= minCard * 2f + gap ? 2 : 1;
+                deckLabelH = PrefsWindow.FitLine(18 * s, Ink.Semi(11f * s), 2 * s);
+                float regularExtra = CardTextExtra(false, s), featuredExtra = CardTextExtra(true, s);
 
                 float y = 18f * s;
                 int rowCounter = 0;
@@ -392,8 +424,8 @@ namespace Deskmate
                         string title = deck >= 0 && deck < deckTitles.Length ? deckTitles[deck] : "";
                         if (!string.IsNullOrEmpty(title))
                         {
-                            deckHeaders.Add(new DeckHeader { Title = title, UpperTitle = title.ToUpperInvariant(), Y = y });
-                            y += 24f * s;
+                            deckHeaders.Add(new DeckHeader { Title = title, Y = y });
+                            y += deckLabelH + 6f * s;
                         }
                     }
 
@@ -404,12 +436,12 @@ namespace Deskmate
 
                     if (deck == 0)
                     {
-                        // Deck 0: Hero pair (look, island) + Wide pair (dock, general)
+                        // Deck 0: Hero pair (look, island), then the rest in 3 cols (2 when narrow)
                         int pos = start;
-                        if (count >= 2 && cards[pos].Featured && cards[pos + 1].Featured)
+                        if (maxCols > 1 && count >= 2 && cards[pos].Featured && cards[pos + 1].Featured)
                         {
                             float w2 = (colW - gap) / 2f;
-                            float h = 120f * s;
+                            float h = FitRow(pos, 2, w2, 120f * s + featuredExtra, s);
                             cards[pos].Rect = new RectangleF(padX, y, w2, h);
                             cards[pos].EntranceRow = rowCounter;
                             cards[pos + 1].Rect = new RectangleF(padX + w2 + gap, y, w2, h);
@@ -420,9 +452,9 @@ namespace Deskmate
                         }
                         while (pos < i)
                         {
-                            int take = Math.Min(2, i - pos);
-                            float w = take == 2 ? (colW - gap) / 2f : colW;
-                            float h = 98f * s;
+                            int take = Math.Min(maxCols, i - pos);
+                            float w = (colW - gap * (take - 1)) / take;
+                            float h = FitRow(pos, take, w, cards[pos].Featured ? 120f * s + featuredExtra : (cards[pos].Wide ? 98f : 100f) * s + regularExtra, s);
                             for (int k = 0; k < take; k++)
                             {
                                 cards[pos + k].Rect = new RectangleF(padX + k * (w + gap), y, w, h);
@@ -437,7 +469,14 @@ namespace Deskmate
                     {
                         // Asymmetrical Bento row: Featured AI card spans 2/3, Coding Agents takes 1/3
                         float unit = (colW - gap * 2f) / 3f;
-                        float hFeat = 116f * s;
+                        float hBase = 116f * s + featuredExtra;
+                        float hFeat = Math.Max(FitRow(start, 1, unit * 2f + gap, hBase, s), FitRow(start + 1, 1, unit, hBase, s));
+                        if (hFeat > hBase)
+                        {
+                            // Settle both cards on the shared height (the scenes grow with it)
+                            FitCard(cards[start], unit * 2f + gap, hBase, hFeat, s);
+                            FitCard(cards[start + 1], unit, hBase, hFeat, s);
+                        }
                         cards[start].Rect = new RectangleF(padX, y, unit * 2f + gap, hFeat);
                         cards[start].EntranceRow = rowCounter;
                         cards[start + 1].Rect = new RectangleF(padX + unit * 2f + gap * 2f, y, unit, hFeat);
@@ -450,7 +489,7 @@ namespace Deskmate
                         {
                             int cols = Math.Min(3, i - pos);
                             float w = (colW - gap * (cols - 1)) / cols;
-                            float h = 100f * s;
+                            float h = FitRow(pos, cols, w, 100f * s + regularExtra, s);
                             for (int k = 0; k < cols; k++)
                             {
                                 cards[pos + k].Rect = new RectangleF(padX + k * (w + gap), y, w, h);
@@ -464,14 +503,13 @@ namespace Deskmate
                     else
                     {
                         // Standard 3-col (wide) or 2-col (narrow) deck
-                        int maxCols = wideLayout ? 3 : 2;
                         int pos = start;
                         while (pos < i)
                         {
                             int rem = i - pos;
                             int cols = Math.Min(maxCols, rem);
                             float w = (colW - gap * (cols - 1)) / cols;
-                            float h = (cards[pos].Featured ? 116f : 100f) * s;
+                            float h = FitRow(pos, cols, w, cards[pos].Featured ? 116f * s + featuredExtra : 100f * s + regularExtra, s);
                             for (int k = 0; k < cols; k++)
                             {
                                 cards[pos + k].Rect = new RectangleF(padX + k * (w + gap), y, w, h);
@@ -485,6 +523,43 @@ namespace Deskmate
                 }
                 maxEntranceRow = Math.Max(0, rowCounter - 1);
                 contentHeight = y + 18f * s;
+            }
+
+            // Larger text: a row grows until each card's title and note wrap whole;
+            // a hero or wide card whose title would run into its scene drops the scene
+            float FitRow(int from, int count, float w, float baseH, float s)
+            {
+                float h = baseH;
+                if (Ink.TextScale <= 1f) return h;
+                for (int pass = 0; pass < 2; pass++)
+                    for (int k = 0; k < count; k++) h = Math.Max(h, FitCard(cards[from + k], w, baseH, h, s));
+                return h;
+            }
+
+            // Needed card height for base height baseH, with the scene sized for the row height h
+            float FitCard(Card c, float w, float baseH, float h, float s)
+            {
+                Font tf = CardTitleFont(c.Featured, s), nf = CardNoteFont(c.Featured, s);
+                float titleH = CardTitleHeight(c.Featured, s, tf), noteH = CardNoteHeight(c.Featured, s, nf);
+                c.NoScene = false;
+                c.NoScene = (c.Featured || c.Wide) && MeasureCard(c.Title, tf, 100000f, cardTextLeft).Width > CardTextWidth(c, w, h, s);
+                float tw = (float)Math.Floor(CardTextWidth(c, w, h, s));
+                c.TitleH = Math.Max(titleH, (float)Math.Ceiling(MeasureCard(c.Title, tf, tw, cardTextWrap).Height));
+                c.NoteH = Math.Max(noteH, (float)Math.Ceiling(MeasureCard(c.Subtitle, nf, tw, cardTextWrap).Height));
+                return baseH + c.TitleH - titleH + c.NoteH - noteH;
+            }
+
+            static Font CardTitleFont(bool featured, float s) { return Ink.Semi((featured ? 15f : 13.5f) * s); }
+            static Font CardNoteFont(bool featured, float s) { return Ink.Text((featured ? 11.5f : 11f) * s); }
+
+            // Text column of a card w × h: inside the padding, clear of the scene
+            static float CardTextWidth(Card c, float w, float h, float s)
+            {
+                float pad = (c.Featured ? 14f : 13f) * s;
+                float tw = w - 2f * pad;
+                if ((c.Featured || c.Wide) && !(Ink.TextScale > 1f && c.NoScene))
+                    tw = Math.Max(80f * s, Math.Min(tw, w - SettingsArt.SceneReserve(c.Id, h) - pad));
+                return tw;
             }
 
             RectangleF ScreenRectOf(Card c)
@@ -694,10 +769,12 @@ namespace Deskmate
                 int ch = Math.Max(4, (int)Math.Ceiling(c.Rect.Height) + 2);
                 if (c.RestCache != null && c.CacheW == cw && c.CacheH == ch) return c.RestCache;
                 c.ClearCache();
-                var bmp = new Bitmap(cw, ch, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+                // Match the opaque control background before compositing the cached card.
+                var bmp = new Bitmap(cw, ch, System.Drawing.Imaging.PixelFormat.Format32bppRgb);
                 using (var bg = Graphics.FromImage(bmp))
                 {
                     KitInk.Smooth(bg);
+                    bg.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
                     bg.Clear(KitInk.Window);
                     DrawCardBody(bg, c, new RectangleF(1f, 1f, c.Rect.Width, c.Rect.Height), 0f, false, s);
                 }
@@ -722,9 +799,12 @@ namespace Deskmate
                 for (int i = 0; i < deckHeaders.Count; i++)
                 {
                     float hy = deckHeaders[i].Y - scroll;
-                    if (hy + 22 * s < clip.Top || hy > clip.Bottom) continue;
-                    KitInk.Draw(g, deckHeaders[i].UpperTitle ?? deckHeaders[i].Title, deckFont, KitInk.Faint, new RectangleF(padX + 2 * s, hy, colW, 18 * s), ContentAlignment.MiddleLeft);
+                    if (hy + deckLabelH < clip.Top || hy > clip.Bottom) continue;
+                    KitInk.Draw(g, deckHeaders[i].Title, deckFont, KitInk.Faint, new RectangleF(padX + 2 * s, hy, colW, deckLabelH), ContentAlignment.MiddleLeft);
                 }
+
+                // Use the same antialiased text rasterizer on live and cached cards.
+                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
 
                 // Draw non-hovered cards first, then hovered/focused card on top so elevation shadow never clips under neighbors
                 int topCard = ActiveCardIndex();
@@ -773,7 +853,7 @@ namespace Deskmate
                 float p = Math.Max(0f, Math.Min(1.15f, c.Press.Value));
                 bool kbFocus = Focused && !KitInk.ByMouse && idx == focusIndex;
 
-                // Fast path: blit cached resting bitmap (< 0.03ms per card, zero GDI TextRenderer roundtrips!)
+                // Blit the resting card without rasterizing its text and artwork every frame.
                 if (h <= 0.002f && p <= 0.002f && !kbFocus)
                 {
                     var bmp = EnsureRestCache(c, s);
@@ -801,6 +881,23 @@ namespace Deskmate
                 DrawCardBody(g, c, drawR, h, kbFocus, s);
             }
 
+            static float CardTitleHeight(bool featured, float s, Font font)
+            {
+                return PrefsWindow.FitLine((featured ? 22f : 20f) * s, font, 2 * s);
+            }
+
+            static float CardNoteHeight(bool featured, float s, Font font)
+            {
+                return PrefsWindow.FitLine((featured ? 18f : 16f) * s, font, 2 * s);
+            }
+
+            static float CardTextExtra(bool featured, float s)
+            {
+                if (Ink.TextScale <= 1f) return 0;
+                return CardTitleHeight(featured, s, Ink.Semi((featured ? 15f : 13.5f) * s))
+                    + CardNoteHeight(featured, s, Ink.Text((featured ? 11.5f : 11f) * s)) - (featured ? 40f : 36f) * s;
+            }
+
             void DrawCardBody(Graphics g, Card c, RectangleF drawR, float active, bool kbFocus, float s)
             {
                 float radius = (c.Featured ? 14f : 12f) * s;
@@ -815,7 +912,7 @@ namespace Deskmate
                 Color cardBg = Ink.Mix(KitInk.Group, tile, Math.Min(0.18f, tintAmt));
                 KitInk.FillRound(g, drawR, radius, cardBg);
                 // Hero and wide cards carry their category scene along the right edge
-                if (c.Featured || c.Wide) SettingsArt.DrawScene(g, c.Id, drawR, radius);
+                if ((c.Featured || c.Wide) && !(Ink.TextScale > 1f && c.NoScene)) SettingsArt.DrawScene(g, c.Id, drawR, radius);
 
                 // Crisp border: hairline normally, category accent on hover/focus
                 Color edgeColor = active > 0.04f
@@ -824,18 +921,10 @@ namespace Deskmate
                 float edgeW = (1f + 0.65f * active) * s;
                 KitInk.StrokeRound(g, drawR, radius, edgeColor, edgeW);
 
-                // Featured Hero cards get a refined left vertical accent bar
-                if (c.Featured)
-                {
-                    float barH = drawR.Height * (0.38f + 0.18f * active);
-                    var bar = new RectangleF(drawR.X + 4.5f * s, drawR.Y + (drawR.Height - barH) / 2f, 3f * s, barH);
-                    KitInk.FillRound(g, bar, 1.5f * s, Ink.Mix(KitInk.Line, tile, 0.55f + 0.45f * active));
-                }
-
                 // Icon tile
                 float pad = (c.Featured ? 14f : 13f) * s;
                 float iconSize = (c.Featured ? 40f : 34f) * s;
-                float iconX = drawR.X + pad + (c.Featured ? 4f * s : 0f);
+                float iconX = drawR.X + pad;
                 float iconY = drawR.Y + pad;
                 var iconRect = new RectangleF(iconX, iconY, iconSize, iconSize);
                 if (c.Glyph == KitRow.MarkGlyph)
@@ -850,7 +939,8 @@ namespace Deskmate
                 }
 
                 // Chevron, status pill, and palette dots aligned on one crisp horizontal axis
-                float pillH = 20f * s;
+                Font statusFont = Ink.Semi(11f * s);
+                float pillH = PrefsWindow.FitLine(20f * s, statusFont, 4 * s);
                 float pillY = iconY + (iconSize - pillH) / 2f;
                 float chevShift = 3.5f * s * active;
                 var chevRect = new RectangleF(drawR.Right - 28f * s + chevShift, pillY, 18f * s, pillH);
@@ -861,15 +951,16 @@ namespace Deskmate
                 float statusLeft = drawR.Right - 30f * s;
                 if (!string.IsNullOrEmpty(c.Status))
                 {
-                    Font sf = Ink.Semi(10.5f * s);
-                    float pillW = Math.Min(drawR.Width * 0.48f, c.StatusWidth + 14f * s);
+                    // Larger text: the pill may use the whole row beside the icon before it ellipsizes
+                    float pillMax = Ink.TextScale > 1f ? drawR.Right - 30f * s - iconRect.Right - 9f * s : drawR.Width * 0.48f;
+                    float pillW = Math.Min(pillMax, c.StatusWidth + 14f * s);
                     float pillX = drawR.Right - 30f * s - pillW;
                     if (pillX > iconRect.Right + 8f * s)
                     {
                         var pillR = new RectangleF(pillX, pillY, pillW, pillH);
                         Color pillBg = Ink.Mix(cardBg, tile, Ink.Light ? 0.13f : 0.22f);
                         KitInk.FillRound(g, pillR, pillH / 2f, pillBg);
-                        KitInk.Draw(g, c.Status, sf, KitInk.Text, pillR, ContentAlignment.MiddleCenter);
+                        g.DrawString(c.Status, statusFont, KitInk.BrushOf(KitInk.Text), Rectangle.Round(pillR), cardTextCenter);
                         statusLeft = pillX - 6f * s;
                     }
                 }
@@ -880,31 +971,25 @@ namespace Deskmate
                     float dot = 9f * s, dotGap = 4f * s;
                     float dy = pillY + (pillH - dot) / 2f;
                     float dx = statusLeft - (dot * 3 + dotGap * 2) - 4f * s;
-                    Color[] dots = { KitInk.Window, KitInk.Group, KitInk.Accent };
                     for (int k = 0; k < 3; k++)
                     {
                         var dr = new RectangleF(dx + k * (dot + dotGap), dy, dot, dot);
-                        g.FillEllipse(KitInk.BrushOf(dots[k]), dr);
+                        g.FillEllipse(KitInk.BrushOf(k == 0 ? KitInk.Window : k == 1 ? KitInk.Group : KitInk.Accent), dr);
                         g.DrawEllipse(KitInk.PenOf(KitInk.Line, 1f * s), dr);
                     }
                 }
 
                 // Title & subtitle
                 float tx = iconX;
-                float tw = drawR.Width - (tx - drawR.X) - pad;
-                if (c.Featured || c.Wide)
-                    tw = Math.Max(80f * s, Math.Min(tw, drawR.Right - SettingsArt.SceneReserve(c.Id, drawR.Height) - tx));
+                float tw = CardTextWidth(c, drawR.Width, drawR.Height, s);
                 float titleY = iconRect.Bottom + 8f * s;
-                if (c.Featured)
-                {
-                    KitInk.Draw(g, c.Title, Ink.Semi(15f * s), KitInk.Text, new RectangleF(tx, titleY, tw, 22f * s), ContentAlignment.MiddleLeft);
-                    KitInk.Draw(g, c.Subtitle, Ink.Text(11.5f * s), KitInk.Sub, new RectangleF(tx, titleY + 21f * s, tw, 18f * s), ContentAlignment.MiddleLeft);
-                }
-                else
-                {
-                    KitInk.Draw(g, c.Title, Ink.Semi(13.5f * s), KitInk.Text, new RectangleF(tx, titleY, tw, 20f * s), ContentAlignment.MiddleLeft);
-                    KitInk.Draw(g, c.Subtitle, Ink.Text(11f * s), KitInk.Sub, new RectangleF(tx, titleY + 19f * s, tw, 16f * s), ContentAlignment.MiddleLeft);
-                }
+                Font titleFont = CardTitleFont(c.Featured, s), noteFont = CardNoteFont(c.Featured, s);
+                float titleH = CardTitleHeight(c.Featured, s, titleFont), noteH = CardNoteHeight(c.Featured, s, noteFont);
+                // Larger text: wrapped boxes measured by LayoutCards
+                bool wrap = Ink.TextScale > 1f && c.TitleH > 0;
+                if (wrap) { titleH = c.TitleH; noteH = c.NoteH; }
+                g.DrawString(c.Title, titleFont, KitInk.BrushOf(KitInk.Text), Rectangle.Round(new RectangleF(tx, titleY, tw, titleH)), wrap ? cardTextWrap : cardTextLeft);
+                g.DrawString(c.Subtitle, noteFont, KitInk.BrushOf(KitInk.Sub), Rectangle.Round(new RectangleF(tx, titleY + titleH - s, tw, noteH)), wrap ? cardTextWrap : cardTextLeft);
 
                 // Keyboard focus ring
                 if (kbFocus)

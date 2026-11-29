@@ -69,8 +69,10 @@ namespace Deskmate
             // Previews paint the real default tones, so the cards always match the windows they choose
             static readonly Tone NightTone = Tone.Dark(), PaperTone = Tone.Paper();
 
-            float LabelH { get { return 15f * Ui; } }
+            float LabelH { get { return PrefsWindow.FitLine(15f * Ui, Ink.Semi(11f * Ui), 2 * Ui); } }
             float LabelGap { get { return 4f * Ui; } }
+
+            internal static Size SettingsSize(float s) { return PreviewPickerSize(Labels, 252, 84, 7, s); }
 
             RectangleF TileRect(int i)
             {
@@ -211,8 +213,8 @@ namespace Deskmate
                 var under = KitInk.Under(this);
                 g.Clear(under);
                 float s = Ui, radius = Ink.RadiusControl * s;
-                var labelFont = Ink.Text(10.8f * s);
-                var selectedFont = Ink.Semi(10.8f * s);
+                var labelFont = Ink.Text(11f * s);
+                var selectedFont = Ink.Semi(11f * s);
 
                 if (drawnIndex != SelectedIndex) { drawnIndex = SelectedIndex; badgePop.Snap(1f); }
                 for (int i = 0; i < Labels.Length; i++)
@@ -347,6 +349,8 @@ namespace Deskmate
 
             float Gap { get { return 5f * Ui; } }
 
+            internal static Size SettingsSize(float s) { return PreviewPickerSize(Labels, 300, 64, 5, s); }
+
             RectangleF CellRect(int i)
             {
                 float w = (Width - Gap * (Kinds.Length - 1)) / Kinds.Length;
@@ -477,8 +481,8 @@ namespace Deskmate
                 var under = KitInk.Under(this);
                 g.Clear(under);
                 float s = Ui, radius = Ink.RadiusControl * s;
-                var labelFont = Ink.Text(10.5f * s);
-                var selectedFont = Ink.Semi(10.5f * s);
+                var labelFont = Ink.Text(11f * s);
+                var selectedFont = Ink.Semi(11f * s);
 
                 if (drawnIndex != SelectedIndex) { drawnIndex = SelectedIndex; selSpring.Snap(SelectedIndex); }
                 float cellW = (Width - Gap * (Kinds.Length - 1)) / Kinds.Length;
@@ -496,7 +500,8 @@ namespace Deskmate
                     var sample = new RectangleF(cell.X + 6 * s, cell.Y + 6 * s, cell.Width - 12 * s, 30 * s);
                     DrawSample(g, sample, Kinds[i], s);
 
-                    var label = new RectangleF(cell.X, sample.Bottom + 2 * s, cell.Width, 15 * s);
+                    float labelH = PrefsWindow.FitLine(15f * s, selectedFont, 2 * s);
+                    var label = new RectangleF(cell.X, sample.Bottom + 2 * s, cell.Width, labelH);
                     KitInk.Draw(g, Lang.T(Labels[i]), sel ? selectedFont : labelFont, sel || i == hover ? KitInk.Text : KitInk.Sub, label, ContentAlignment.MiddleCenter);
 
                     if (sel && Focused && ShowFocusCues && !KitInk.ByMouse)
@@ -537,6 +542,17 @@ namespace Deskmate
                 KitInk.StrokeRound(g, r, radius, kind == GlassKind.Solid ? Color.FromArgb(GlassRecipe.Border(kind, Ink.Light), KitInk.Faint) : Ink.Sheen(GlassRecipe.Border(kind, Ink.Light)), 1f * s);
             }
 
+        }
+
+        static Size PreviewPickerSize(string[] labels, int width, int height, int gap, float s)
+        {
+            if (Ink.TextScale <= 1f) return new Size((int)(width * s), (int)(height * s));
+            var font = Ink.Semi(11f * s);
+            float widest = 0;
+            foreach (string label in labels) widest = Math.Max(widest, TextRenderer.MeasureText(Lang.T(label), font).Width);
+            float preferredW = Math.Max(width * s, (widest + 6 * s) * labels.Length + (labels.Length - 1) * gap * s);
+            float preferredH = (height - 15) * s + PrefsWindow.FitLine(15 * s, font, 2 * s);
+            return new Size((int)Math.Ceiling(preferredW), (int)Math.Ceiling(preferredH));
         }
     }
 }

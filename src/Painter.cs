@@ -376,6 +376,18 @@ namespace Deskmate
             G.TranslateTransform(-cx, -cy);
         }
 
+        // A 1:1 blit in device coordinates with the same opacity as vector ink.
+        internal void ImagePixels(Image img, Rectangle dst)
+        {
+            if (Alpha >= 1f) G.DrawImage(img, dst, 0, 0, dst.Width, dst.Height, GraphicsUnit.Pixel);
+            else
+            {
+                matrix.Matrix33 = Alpha;
+                imageAttr.SetColorMatrix(matrix);
+                G.DrawImage(img, dst, 0, 0, dst.Width, dst.Height, GraphicsUnit.Pixel, imageAttr);
+            }
+        }
+
         public void Image(Image img, RectangleF r, float radius)
         {
             matrix.Matrix33 = Alpha;
@@ -445,7 +457,11 @@ namespace Deskmate
     {
         string shown = "", prev = "";
         DateTime changedUtc = DateTime.MinValue;
-        const double Duration = 0.42;
+        readonly double Duration;
+        // Glance numbers use a plain ease-out; the clock and timer keep the small overshoot
+        readonly bool settle;
+
+        public Roller(double seconds = 0.42, bool settle = true) { Duration = seconds; this.settle = settle; }
 
         public void Set(string s)
         {
@@ -453,6 +469,13 @@ namespace Deskmate
             prev = shown;
             shown = s;
             changedUtc = DateTime.UtcNow;
+        }
+
+        // First value shows without rolling
+        public void Snap(string s)
+        {
+            prev = shown = s;
+            changedUtc = DateTime.MinValue;
         }
 
         public string Value { get { return shown; } }
@@ -478,7 +501,7 @@ namespace Deskmate
             float total = CharsWidth(p, f, shown);
             float left = align == StringAlignment.Near ? x : align == StringAlignment.Far ? x - total : x - total / 2;
             float raw = (float)((now - changedUtc).TotalSeconds / Duration);
-            float t = Anim.Reduced ? Ease.OutCubic(raw) : Ease.OutBack(raw);
+            float t = Anim.Reduced || !settle ? Ease.OutCubic(raw) : Ease.OutBack(raw);
             float lineH = f.Size * 1.05f;
             int offset = prev.Length - shown.Length;
             float cx = left;

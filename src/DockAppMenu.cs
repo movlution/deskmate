@@ -77,6 +77,8 @@ namespace Deskmate
                 H = BuildLayout(maxLayoutH);
             }
 
+            protected override Image TintSource() { return dock.IconFor(app.Key); }
+
             float InnerW { get { return W - Pad * 2f; } }
 
             void AddItem(string id, string label, char icon, bool danger, bool enabled, RectangleF rect)
@@ -327,12 +329,15 @@ namespace Deskmate
             protected override void Draw()
             {
                 BuildLayout(H > 0 ? H : maxLayoutH);
+                Reveal(0);
                 DrawHeader();
                 if (app.Running)
                 {
-                    if (app.Wins.Count > 1) DrawWindowList();
+                    if (app.Wins.Count > 1) { Reveal(1); DrawWindowList(); }
+                    Reveal(2);
                     DrawPills();
                 }
+                Reveal(3);
                 g.DrawLine(p.P(p.T.Line, 1f), Pad + 4f, topSepY, W - Pad - 4f, topSepY);
                 DrawGlidingHighlight();
                 DrawRows();
@@ -476,6 +481,7 @@ namespace Deskmate
                 for (int i = 0; i < rows.Count; i++)
                 {
                     var row = rows[i];
+                    Reveal(3 + i);
                     if (row.SepBefore)
                     {
                         float sepY = row.Rect.Y - SepGap / 2f;

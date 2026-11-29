@@ -89,6 +89,56 @@ public static class F29PassHelper {
         $langType.GetField("English", [System.Reflection.BindingFlags]'Public,Static').SetValue($null, $false)
     }
 
+    It "Exposes the first painted hit snapshot before pointer input, with a selected tab and device bounds" {
+        $isle = New-TestIsland
+        $bmp = New-Object System.Drawing.Bitmap(560, 240)
+        $g = [System.Drawing.Graphics]::FromImage($bmp)
+        try {
+            Setup-Painter $isle $g
+            $islandType.GetField("pointerInside", $flags).SetValue($isle, $false)
+            $islandType.GetField("keyboardMode", $flags).SetValue($isle, $false)
+            $islandType.GetField("page", $flags).SetValue($isle, 6)
+            $viewType = $islandType.GetField("current", $flags).FieldType
+            $islandType.GetField("current", $flags).SetValue($isle, [Enum]::Parse($viewType, "Panel"))
+            $islandType.GetField("scale", $flags).SetValue($isle, [single]1.5)
+            $islandType.GetField("frameLeft", $flags).SetValue($isle, -180)
+            $islandType.GetField("frameTop", $flags).SetValue($isle, 42)
+            $islandType.GetMethod("BeginHitFrame", $flags).Invoke($isle, $null)
+            $islandType.GetMethod("DrawTabs", $flags).Invoke($isle, @([single]560, [DateTime]::UtcNow))
+            $addHit = $islandType.GetMethod("AddHit", $flags, $null, [type[]]@([Drawing.RectangleF], [string], [Action]), $null)
+            $addHit.Invoke($isle, @([Drawing.RectangleF]::FromLTRB(10, 72, 70, 104), "tableAction", $null))
+            $islandType.GetMethod("PublishHits", $flags).Invoke($isle, $null)
+
+            $access = $isle.AccessibilityObject
+            Assert-NotNull ($access.GetChild(0)) "Direct first child query must see already painted regions"
+            $selected = $access.GetSelected()
+            Assert-NotNull $selected "Root must expose the selected page tab"
+            Assert-Equal "PageTab" $selected.Role.ToString() "Real tabs must have the PageTab role"
+            Assert-True (($selected.State -band [Windows.Forms.AccessibleStates]::Selected) -ne 0) "The active page must be selected"
+            $last = $access.GetChild($access.GetChildCount() - 1)
+            Assert-Equal "PushButton" $last.Role.ToString() "A tab-prefixed non-tab must not have the PageTab role"
+            Assert-Equal ([Drawing.Rectangle]::FromLTRB(-165, 150, -75, 198)) $last.Bounds "Hit bounds must include painted origin plus DPI"
+            Assert-Equal $last.Name ($access.HitTest(-160, 155)).Name "Screen point queries must find the same scaled region"
+
+            $islandType.GetField("page", $flags).SetValue($isle, 0)
+            Assert-True ($null -eq $selected.DefaultAction) "A cached child from another page must not invoke a stale action"
+        }
+        finally {
+            $g.Dispose()
+            $bmp.Dispose()
+            $isle.Dispose()
+        }
+    }
+
+    It "Fits text zoom against both dimensions after multiplying per-monitor DPI" {
+        $fit = $islandType.GetMethod("FitIslandScale", $flags)
+        $large = [Drawing.Rectangle]::FromLTRB(0, 0, 3840, 2160)
+        $small = [Drawing.Rectangle]::FromLTRB(0, 0, 1280, 720)
+        Assert-Equal ([single]3.375) $fit.Invoke($null, @([single]1.5, [single]2.25, $large, [single]768, [single]443)) "A roomy display gets the whole requested product"
+        $bounded = [single]$fit.Invoke($null, @([single]1.5, [single]2.25, $small, [single]768, [single]443))
+        Assert-True ($bounded -gt 1.5 -and ($bounded * 768) -le 1280 -and ($bounded * 443) -le 720) "A constrained display fits without reducing only one axis"
+    }
+
     It "1. Island devicesOpen maps to controlMode == 1 and SwitchControlMode(2/3/0) manages height and scan lifecycle" {
         $isle = $null
         try {
@@ -381,7 +431,8 @@ public static class F29PassHelper {
             Assert-True $tb.UseSystemPasswordChar "WifiPassBox text box must mask password initially"
             Assert-False ($revealedField.GetValue($passBox)) "WifiPassBox revealed must start false"
 
-            $passBox.CreateControl()
+            # Create the hidden form HWND before Relayout requests the child edit HWND.
+            [void]$passBox.Handle
             $passBox.Relayout()
             Assert-True ($passBox.ClientSize.Width -gt 200 -and $passBox.ClientSize.Height -gt 80) "WifiPassBox Relayout() must size ClientSize"
 
@@ -558,30 +609,41 @@ public static class F29PassHelper {
         finally { $isle.Dispose() }
     }
 
-    It "12. Tab hit positions are stable when selection changes in both styles" {
+    It "12. Tab hit positions are stable when selection changes; a page outside the tabs gets a trailing chip" {
         $isle = New-TestIsland
         $bitmap = [Drawing.Bitmap]::new(560, 150)
         $graphics = [Drawing.Graphics]::FromImage($bitmap)
         try {
             Setup-Painter $isle $graphics
-            $settings = $islandType.GetField("settings", $flags).GetValue($isle)
             $draw = $islandType.GetMethod("DrawTabs", $flags)
             $pageField = $islandType.GetField("page", $flags)
             $tabs = $islandType.GetField("tabs", $flags).GetValue($isle)
             $hits = $islandType.GetField("hits", $flags).GetValue($isle)
-            foreach ($style in @("icons", "dots")) {
-                $settings.Set("tabs.style", $style)
-                $pageField.SetValue($isle, $tabs[0])
-                Clear-Hits $isle
-                [void]$draw.Invoke($isle, @([single]440, [DateTime]::UtcNow))
-                $before = @($hits | Where-Object { $_.Id -match '^tab\d+$' } | ForEach-Object { $_.Rect.ToString() })
-                Assert-Equal $tabs.Count $before.Count "Every tab must still fit at minimum panel width"
+            $pageField.SetValue($isle, $tabs[0])
+            Clear-Hits $isle
+            [void]$draw.Invoke($isle, @([single]440, [DateTime]::UtcNow))
+            $before = @($hits | Where-Object { $_.Id -match '^tab\d+$' } | ForEach-Object { $_.Rect.ToString() })
+            Assert-Equal $tabs.Count $before.Count "Every tab must still fit at minimum panel width"
 
-                $pageField.SetValue($isle, $tabs[1])
+            $pageField.SetValue($isle, $tabs[1])
+            Clear-Hits $isle
+            [void]$draw.Invoke($isle, @([single]440, [DateTime]::UtcNow))
+            $after = @($hits | Where-Object { $_.Id -match '^tab\d+$' } | ForEach-Object { $_.Rect.ToString() })
+            Assert-Equal ($before -join '|') ($after -join '|') "Changing selection must not move tab targets"
+
+            $pageIds = $islandType.GetField("PageIds", $flags).GetValue($null)
+            $outside = -1
+            for ($i = 0; $i -lt $pageIds.Length; $i++) { if ([Array]::IndexOf($tabs, $i) -lt 0) { $outside = $i; break } }
+            if ($outside -ge 0) {
+                $pageField.SetValue($isle, $outside)
                 Clear-Hits $isle
                 [void]$draw.Invoke($isle, @([single]440, [DateTime]::UtcNow))
-                $after = @($hits | Where-Object { $_.Id -match '^tab\d+$' } | ForEach-Object { $_.Rect.ToString() })
-                Assert-Equal ($before -join '|') ($after -join '|') "Changing selection must not move $style tab targets"
+                $tabHits = @($hits | Where-Object { $_.Id -match '^tab\d+$' })
+                Assert-Equal ($tabs.Count + 1) $tabHits.Count "A page outside the tabs adds one chip, not a slot"
+                $chip = $tabHits | Where-Object { $_.Id -eq "tab$outside" }
+                $last = $tabHits | Where-Object { $_.Id -eq "tab$($tabs[$tabs.Count - 1])" }
+                Assert-True ($chip.Rect.Left -ge $last.Rect.Right) "The chip sits after the last tab"
+                Assert-True ($chip.Rect.Right -le 440 - 88) "The chip stays clear of the tab action"
             }
         }
         finally {

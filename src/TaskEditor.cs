@@ -8,14 +8,13 @@ namespace Deskmate
     sealed class TaskEditor : KitWindow
     {
         readonly KitText title = new KitText();
-        readonly KitCheck hasDue = new KitCheck { Text = Lang.T("Tenggat") };
+        readonly KitCheck hasDue = new KitCheck { Text = Lang.T("Pakai tenggat"), AccessibleName = Lang.T("Pakai tenggat") };
         readonly KitPopup date = new KitPopup();
         readonly KitPopup time = new KitPopup();
-        readonly KitCheck star = new KitCheck { Text = Lang.T("Prioritas") };
+        readonly KitCheck star = new KitCheck { Text = Lang.T("Tandai prioritas"), AccessibleName = Lang.T("Tandai prioritas") };
         readonly KitPopup done = new KitPopup { AccessibleName = Lang.T("Status") };
         readonly Label statusLabel = new Label { Text = Lang.T("Status"), AutoSize = true };
         readonly Label dueLabel = new Label { Text = Lang.T("Tenggat"), AutoSize = true };
-        readonly Label priorityLabel = new Label { Text = Lang.T("Prioritas"), AutoSize = true };
         readonly Panel titleFrame = new Panel { BorderStyle = BorderStyle.FixedSingle };
         readonly Panel noteFrame = new Panel { BorderStyle = BorderStyle.FixedSingle };
         readonly Label warning = new Label { AutoSize = false };
@@ -37,6 +36,7 @@ namespace Deskmate
         readonly KitButton addImage = new KitButton { Text = Lang.T("Tambah gambar") };
         readonly KitButton addTable = new KitButton { Text = Lang.T("Tambah tabel") };
         readonly KitButton tableMenu = new KitButton { Text = Lang.T("Atur tabel ▾"), Enabled = false };
+        readonly Control[] ribbonTools;
         readonly string originalNotes, originalTitle, originalList;
         readonly DateTime? originalDue;
         readonly bool originalStar, originalDone;
@@ -49,7 +49,7 @@ namespace Deskmate
         const int DaysShown = 60;
         DateTime chosen, firstDay;
         TimeSpan[] timeSlots;
-        Font uiFont, fSmall, fTitle;
+        Font fSmall, fTitle;
 
         public string TaskTitle { get { return title.Text.Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ').Trim(); } }
         public DateTime? Due { get { return hasDue.Checked ? (DateTime?)(chosen.Date + timeSlots[time.Selected]) : null; } }
@@ -85,8 +85,6 @@ namespace Deskmate
             done.Items = new[] { Lang.English ? "Not completed" : "Belum selesai", Lang.T("Selesai") };
             done.Selected = item != null && item.Done ? 1 : 0;
             listPick.AccessibleName = Lang.T("Daftar");
-            hasDue.AccessibleName = Lang.T("Tenggat");
-            hasDue.Text = "";
             var loadedLists = TaskLists.Load();
             var listNames = new System.Collections.Generic.List<string>();
             foreach (var l in loadedLists)
@@ -109,7 +107,7 @@ namespace Deskmate
             for (int i = 0; i < 96; i++) slots.Add(TimeSpan.FromMinutes(i * 15));
             if (!slots.Contains(originalTime)) { slots.Add(originalTime); slots.Sort(); }
             timeSlots = slots.ToArray();
-            time.Items = slots.ConvertAll(t => DateTime.Today.Add(t).ToString("HH:mm")).ToArray();
+            time.Items = slots.ConvertAll(t => Fmt.Hm(DateTime.Today.Add(t))).ToArray();
             time.Selected = slots.IndexOf(originalTime);
             originalTitle = TaskTitle;
             originalList = ListName;
@@ -147,8 +145,10 @@ namespace Deskmate
             titleFrame.Controls.Add(title);
             noteFrame.Controls.AddRange(new Control[] { ribbon, notesBox });
             ribbon.Controls.AddRange(new Control[] { bold, italic, sep1, blocks, sep2, addImage, addTable, tableMenu, ribbonLine });
+            ribbonTools = new Control[] { bold, italic, sep1, blocks, addImage, addTable, sep2, tableMenu };
+            canvas.AutoScroll = true;
             page.Controls.AddRange(new Control[] { titleLabel, titleFrame, listLabel, listPick, statusLabel, done, dueLabel, hasDue, date, time,
-                priorityLabel, star, notesLabel, noteFrame });
+                star, notesLabel, noteFrame });
             canvas.Controls.Add(page);
             footerBar.Controls.AddRange(new Control[] { footerLine, warning, cancel, save });
             Controls.AddRange(new Control[] { canvas, footerBar });
@@ -175,8 +175,7 @@ namespace Deskmate
             Close();
         }
 
-        static string DayLabel(DateTime d) { return d.ToString("ddd, dd MMM", UiCulture); }
-        static System.Globalization.CultureInfo UiCulture { get { return System.Globalization.CultureInfo.CurrentCulture; } }
+        static string DayLabel(DateTime d) { return d.ToString("ddd, d MMM", Fmt.Id); }
 
         void RefreshDates()
         {
@@ -237,12 +236,8 @@ namespace Deskmate
             base.OnHandleCreated(e);
             if (!layoutReady)
             {
-                Rectangle area = Screen.FromHandle(Handle).WorkingArea;
-                int borderWidth = Width - ClientSize.Width, borderHeight = Height - ClientSize.Height;
-                MinimumSize = new Size(Math.Min(area.Width, (int)(680 * Ui) + borderWidth),
-                    Math.Min(area.Height, (int)(540 * Ui) + borderHeight));
-                ClientSize = new Size(Math.Min(area.Width - borderWidth, (int)(800 * Ui)),
-                    Math.Min(area.Height - borderHeight, (int)(695 * Ui)));
+                Size room = MaxClientArea();
+                ClientSize = new Size(Math.Min(room.Width, Px(800)), Math.Min(room.Height, Px(695)));
                 layoutReady = true;
             }
             Relayout();
@@ -258,87 +253,125 @@ namespace Deskmate
         public override void Relayout()
         {
             if (!layoutReady) return;
-            if (uiFont == null) uiFont = UiFont(14);
-            if (fSmall == null) fSmall = UiFont(13);
-            if (fTitle == null) fTitle = new Font(Ink.MenuFamily, 24 * Ui, FontStyle.Bold, GraphicsUnit.Pixel);
+            var uiFont = Ink.Text(14 * Ui);
+            fSmall = Ink.Text(13 * Ui);
+            float titleSize = 24 * Ui * Ink.TextScale;
+            var priorTitle = fTitle;
+            if (fTitle == null || fTitle.Size != titleSize)
+                fTitle = new Font(Ink.MenuFamily, titleSize, FontStyle.Bold, GraphicsUnit.Pixel);
             Font = uiFont;
             BackColor = KitInk.Window;
             ForeColor = KitInk.Text;
-            titleLabel.Font = listLabel.Font = notesLabel.Font = statusLabel.Font = dueLabel.Font = priorityLabel.Font = uiFont;
+            titleLabel.Font = listLabel.Font = notesLabel.Font = statusLabel.Font = dueLabel.Font = uiFont;
             listPick.Font = date.Font = time.Font = star.Font = done.Font = hasDue.Font = fSmall;
             bold.Font = italic.Font = blocks.Font = fSmall;
             // Title reads as the page heading, not a form field
             addImage.Font = addTable.Font = tableMenu.Font = fSmall;
             title.Font = fTitle;
+            if (priorTitle != null && priorTitle != fTitle) priorTitle.Dispose();
+            // Keep the window resizable without insisting on a size larger than this DPI's work area.
+            var room = MaxClientArea();
+            MinimumSize = new Size(Math.Min(room.Width, Px(680)) + Width - ClientSize.Width,
+                Math.Min(room.Height, Px(540)) + Height - ClientSize.Height);
+            if (ClientSize.Width > room.Width || ClientSize.Height > room.Height)
+                ClientSize = new Size(Math.Min(ClientSize.Width, room.Width), Math.Min(ClientSize.Height, room.Height));
+            Native.ThemeScroll(canvas);
             // Grey canvas, raised sheet: the sheet is the only bright surface
             ribbon.BackColor = footerBar.BackColor = KitInk.Window;
             canvas.BackColor = page.BackColor = KitInk.Window;
             titleFrame.BackColor = noteFrame.BackColor = KitInk.Group;
             title.BackColor = KitInk.Group;
             title.ForeColor = KitInk.Text;
-            listLabel.BackColor = notesLabel.BackColor = KitInk.Group;
-            listLabel.ForeColor = notesLabel.ForeColor = KitInk.Sub;
             warning.BackColor = KitInk.Window;
             ribbonLine.BackColor = footerLine.BackColor = sep1.BackColor = sep2.BackColor = KitInk.Line;
             warning.ForeColor = Ink.Base.Negative;
             LayoutFields();
             // Body sits on the page itself, like a document
             notesBox.SetTheme(KitInk.Group, KitInk.Text, KitInk.Sub, KitInk.Hover);
+            notesBox.SetTextScale(Ink.TextScale);
             notesBox.LoadMarkdown(originalNotes);
         }
 
         void LayoutFields()
         {
             int w = ClientSize.Width, h = ClientSize.Height, margin = Px(18), gap = Px(8);
-            int width = Math.Max(1, w - margin * 2), right = margin + width;
-            int line = Math.Max(1, Px(1)), foot = Px(54), footTop = Math.Max(0, h - foot);
+            int line = Math.Max(1, Px(1)), row = save.PreferredControlHeight(Px(36), Ui);
+            int foot = row + Px(20), footTop = Math.Max(0, h - foot);
+            int at = -canvas.AutoScrollPosition.Y;
+            canvas.SuspendLayout();
+            canvas.AutoScrollPosition = Point.Empty;
             canvas.SetBounds(0, 0, w, footTop);
-            page.SetBounds(0, 0, w, footTop);
             footerBar.SetBounds(0, footTop, w, foot);
-            titleFrame.SetBounds(margin, Px(18), width, Px(46));
+            int pageH = PlacePage(w, footTop, row, line, margin, gap);
+            if (pageH > footTop)
+                pageH = PlacePage(w - SystemInformation.VerticalScrollBarWidth, footTop, row, line, margin, gap);
+            page.Size = new Size(page.Width, pageH);
+            canvas.ResumeLayout();
+            canvas.AutoScrollPosition = new Point(0, at);
+
+            footerLine.SetBounds(0, 0, w, line);
+            int fy = (foot - row) / 2, saveW = Math.Max(Px(96), Fit(save)), cancelW = Math.Max(Px(82), Fit(cancel));
+            save.SetBounds(w - margin - saveW, fy, saveW, row);
+            cancel.SetBounds(save.Left - gap - cancelW, fy, cancelW, row);
+            warning.SetBounds(margin, fy, Math.Max(1, cancel.Left - margin - gap), row);
+            warning.TextAlign = ContentAlignment.MiddleLeft;
+        }
+
+        int PlacePage(int w, int footTop, int row, int line, int margin, int gap)
+        {
+            page.Width = Math.Max(1, w);
+            int width = Math.Max(1, w - margin * 2), right = margin + width;
+            titleFrame.SetBounds(margin, Px(18), width, Math.Max(Px(46), title.PreferredHeight + Px(10)));
             title.SetBounds(Px(13), (titleFrame.ClientSize.Height - title.PreferredHeight) / 2,
                 Math.Max(1, titleFrame.ClientSize.Width - Px(26)), title.PreferredHeight);
 
             int gutter = Px(42), col = Math.Max(1, (width - gutter) / 2), x2 = right - col;
-            int row = Px(34), y = Px(80);
+            int labelH = Math.Max(Px(21), Math.Max(listLabel.PreferredHeight, statusLabel.PreferredHeight) + Px(2));
+            int timeW = Ink.TextScale > 1f ? Math.Max(Px(100), Fit(time)) : Math.Min(Px(100), col / 3);
+            bool stack = Ink.TextScale > 1f &&
+                (col < gap + timeW + Math.Max(Px(80), Fit(date))
+                || col < Math.Max(Fit(done), Math.Max(Fit(star), Fit(hasDue)) + Px(22)));
+            if (stack) { col = width; x2 = margin; }
+            timeW = Math.Min(timeW, col / 2);
+            int y = titleFrame.Bottom + Px(16);
             listLabel.Location = new Point(margin, y);
-            statusLabel.Location = new Point(x2, y);
-            listPick.SetBounds(margin, y + Px(21), col, row);
-            done.SetBounds(x2, y + Px(21), col, row);
-            y += Px(70);
+            listPick.SetBounds(margin, y + labelH, col, row);
+            int statusY = stack ? listPick.Bottom + Px(15) : y;
+            statusLabel.Location = new Point(x2, statusY);
+            done.SetBounds(x2, statusY + labelH, col, row);
+            y = done.Bottom + Px(15);
+            // Tenggat: a labeled switch row, then the date and time it unlocks
             dueLabel.Location = new Point(margin, y);
-            priorityLabel.Location = new Point(x2, y);
-            y += Px(21);
-            int check = Px(26), timeW = Math.Min(Px(100), col / 3);
-            hasDue.SetBounds(margin, y, check, row);
-            date.SetBounds(margin + check + gap, y, Math.Max(1, col - check - timeW - 2 * gap), row);
-            time.SetBounds(margin + col - timeW, y, timeW, row);
+            y += labelH;
+            hasDue.SetBounds(margin, y, col, row);
+            // The priority check names itself, so it needs no label; side by side it lines up with the due switch
             star.SetBounds(x2, y, col, row);
-
-            y += row + Px(18);
+            y = hasDue.Bottom + gap;
+            date.SetBounds(margin, y, Math.Max(1, col - timeW - gap), row);
+            time.SetBounds(margin + col - timeW, y, timeW, row);
+            y = time.Bottom;
+            if (stack) { star.SetBounds(margin, y + Px(15), col, row); y = star.Bottom; }
+            y += Px(18);
             notesLabel.Location = new Point(margin, y);
-            y += Px(23);
+            y += Math.Max(Px(23), notesLabel.PreferredHeight + Px(2));
             noteFrame.SetBounds(margin, y, width, Math.Max(1, footTop - y - margin));
-            int rw = noteFrame.ClientSize.Width, btn = Px(30), inset = Px(8), x = inset, top = inset;
-            foreach (Control tool in new Control[] { bold, italic, sep1, blocks, addImage, addTable, sep2, tableMenu })
+            int rw = noteFrame.ClientSize.Width, btn = blocks.PreferredControlHeight(Px(30), Ui), inset = Px(8), x = inset, top = inset;
+            foreach (Control tool in ribbonTools)
             {
                 bool separator = tool == sep1 || tool == sep2;
                 int tw = separator ? line : tool == bold || tool == italic ? btn : Fit(tool);
+                tw = Math.Min(tw, Math.Max(1, rw - 2 * inset));
                 if (x > inset && x + tw > rw - inset) { x = inset; top += btn + Px(4); }
                 tool.SetBounds(x, top + (separator ? Px(5) : 0), tw, separator ? btn - Px(10) : btn);
                 x += tw + Px(5);
             }
             int ribbonH = top + btn + inset;
+            noteFrame.Height = Math.Max(ribbonH + Px(110), footTop - y - margin);
             ribbon.SetBounds(0, 0, rw, ribbonH);
             ribbonLine.SetBounds(0, ribbonH - line, rw, line);
             notesBox.SetBounds(0, ribbonH, rw, Math.Max(1, noteFrame.ClientSize.Height - ribbonH));
 
-            footerLine.SetBounds(0, 0, w, line);
-            int fy = (foot - row) / 2;
-            save.SetBounds(right - Px(96), fy, Px(96), row);
-            cancel.SetBounds(save.Left - gap - Px(82), fy, Px(82), row);
-            warning.SetBounds(margin, fy, Math.Max(1, cancel.Left - margin - gap), row);
-            warning.TextAlign = ContentAlignment.MiddleLeft;
+            return Math.Max(footTop, noteFrame.Bottom + margin);
         }
 
         int Fit(Control c) { return TextRenderer.MeasureText(c.Text, fSmall ?? Font).Width + Px(18); }
@@ -360,8 +393,6 @@ namespace Deskmate
             base.Dispose(disposing);
             if (disposing)
             {
-                if (uiFont != null) uiFont.Dispose();
-                if (fSmall != null) fSmall.Dispose();
                 if (fTitle != null) fTitle.Dispose();
             }
         }

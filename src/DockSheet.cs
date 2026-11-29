@@ -50,6 +50,14 @@ namespace Deskmate
             readonly List<Bitmap> sheetFlyerImgs = new List<Bitmap>();
             DateTime sheetFlyUtc = DateTime.MinValue;
             const double SheetScatterSecs = 0.42;
+            // Arrival, only while Anim.JuiceScale > 0: a spring pop drawn at scale on a canvas with room to overshoot
+            readonly DockArrival arrive = new DockArrival();
+            // Transparent margin around the card: on the canvas for the sheet's life, on the window only while it pops
+            int canvasPad, stagePad;
+            float stageDx, stageDy, stageS;
+            GraphicsState revealState;
+            float revealAlpha;
+            bool revealOn;
 
             // Fading out: no more input
             protected bool Leaving { get { return leaving; } }
@@ -102,6 +110,7 @@ namespace Deskmate
             {
                 if (leaving) return;
                 if (!Visible || Anim.Reduced || g == null || open.Value < 0.05f) { Finish(); return; }
+                EndArrival();
                 leaving = true;
                 Tune(open, 760, 0.96f);
                 open.Target = 0;
@@ -128,6 +137,7 @@ namespace Deskmate
                 if (pacer != null) pacer.Stop();
                 if (frost != null) frost.Stop();
                 if (sheetBackdrop != null) { sheetBackdrop.Dispose(); sheetBackdrop = null; }
+                arrive.Dispose();
                 Teardown();
                 Free();
                 if (plate != null) plate.Dispose();
@@ -151,6 +161,8 @@ namespace Deskmate
             protected virtual void HoverMoved(string id) { }
             // Own motion; true while running
             protected virtual bool Animating(float dt) { return false; }
+            // App icon whose dominant colour tints the arrival sheen and hairline
+            protected virtual Image TintSource() { return null; }
 
             protected void Animate()
             {
@@ -166,14 +178,33 @@ namespace Deskmate
                 Render();
             }
 
+            // Fixed sheets fit their complete layout; a scrolling sheet can offer a shorter viewport.
+            protected virtual float MinimumLayoutHeight { get { return H; } }
+
+            // Zoom the laid-out sheet, including its hit targets, only as far as the screen allows.
+            void FitLayout(Rectangle mon, int barTop)
+            {
+                if (Ink.TextScale <= 1f)
+                {
+                    H = Math.Max(80, Math.Min(H, (barTop - mon.Top) / scale - 40));
+                    return;
+                }
+                float fitWidth = mon.Width / (W + 16);
+                float room = Math.Max(1, barTop - mon.Top);
+                float minimum = MinimumLayoutHeight;
+                scale = Math.Min(scale * Ink.TextScale, Math.Min(fitWidth, room / (minimum + 40)));
+                if (minimum < H) H = Math.Max(minimum, Math.Min(H, room / scale - 40));
+            }
+
             // Over its button, within the dock
             public void OpenAt(Rectangle anchor, Rectangle span, Rectangle mon, int barTop, float sc)
             {
                 var tw = System.Diagnostics.Stopwatch.StartNew();
                 scale = sc;
-                Opening(mon, barTop);
+                // Keep Opening's measurements in the same logical coordinates as Render.
+                using (new Ink.LayoutText(true)) Opening(mon, barTop);
                 double tOpening = tw.Elapsed.TotalMilliseconds;
-                H = Math.Max(80, Math.Min(H, (barTop - mon.Top) / scale - 40));
+                FitLayout(mon, Ink.TextScale > 1f ? Math.Min(barTop, anchor.Top) : barTop);
                 if (!IsHandleCreated) CreateHandle();
                 int pw = (int)Math.Ceiling(W * scale), ph = (int)Math.Ceiling(H * scale);
                 int want = anchor.X + anchor.Width / 2 - pw / 2;
@@ -182,8 +213,9 @@ namespace Deskmate
                 int left = Math.Max(mon.Left + (int)(8 * scale), Math.Min(mon.Right - (int)(8 * scale) - pw, want));
                 baseX = left;
                 baseY = Math.Min(barTop, anchor.Top) - (int)(10 * scale) - ph;
-                MakeCanvas(pw, ph);
-                Bounds = new Rectangle(baseX, baseY + Rise(), pw, ph);
+                BeginArrival(pw, ph, mon);
+                MakeCanvas(pw, ph, stagePad);
+                Bounds = new Rectangle(baseX - stagePad, baseY + Rise() - stagePad, pw + stagePad * 2, ph + stagePad * 2);
                 if (dock.Glass && (!CompGlass.Available || (isle != null && isle.WallGlassOn)))
                 {
                     frost = new DockFrost(pl => { try { BeginInvoke(new Action(() => TakePlate(pl))); } catch (Exception) { pl.Dispose(); } });
@@ -198,6 +230,7 @@ namespace Deskmate
                 double tRender = tw.Elapsed.TotalMilliseconds;
                 Show();
                 Present();
+                arrive.Restart();
                 double tShow = tw.Elapsed.TotalMilliseconds;
                 if (!Anim.Reduced) Animate();
                 // Test runs leave the user's focus alone
@@ -218,6 +251,11 @@ namespace Deskmate
             {
                 if (IsDisposed || !Visible || cw <= 0 || ch <= 0) return;
                 bool software = dock.Glass && (!CompGlass.Available || (isle != null && isle.WallGlassOn));
+                if (software && canvasPad > 0)
+                {
+                    EndArrival();
+                    MakeCanvas(cw, ch);
+                }
                 bool live = software && !(isle != null && isle.WallGlassOn);
                 if (Handle != IntPtr.Zero)
                     Native.SetWindowDisplayAffinity(Handle, live ? Native.WDA_EXCLUDEFROMCAPTURE : 0);
@@ -242,6 +280,64 @@ namespace Deskmate
 
 
             int Rise() { return (int)Math.Round((1 - open.Value) * 14 * scale); }
+
+            void BeginArrival(int pw, int ph, Rectangle mon)
+            {
+                stagePad = 0;
+                if (!arrive.Begin(W, H, TintSource())) return;
+                // Same damping as the Bouncy preset, with today's arrival time
+                Springs.Tune(open, 0.34f, Springs.BouncyDamping);
+                // Software glass paints its backdrop in device pixels, so it arrives without the scale
+                if (dock.Glass && (!CompGlass.Available || (isle != null && isle.WallGlassOn))) return;
+                stagePad = (int)Math.Ceiling(Math.Max(pw, ph) * 0.03f * arrive.Juice) + 2;
+                // The window keeps the monitor margin the card keeps, so a sheet at the edge pops with less room
+                int room = Math.Min(baseX - (mon.Left + (int)(8 * scale)), mon.Right - (int)(8 * scale) - (baseX + pw));
+                stagePad = Math.Max(0, Math.Min(stagePad, room));
+            }
+
+            // Grows from the bottom edge, nearest the dock icon; the overshoot is gained so a 2 percent peak is visible
+            float ArriveScale()
+            {
+                float dev = open.Value - 1;
+                return 1 + arrive.Juice * (dev < 0 ? 0.06f * dev : 0.7f * dev);
+            }
+
+            bool StepArrival()
+            {
+                if (!arrive.Active) return false;
+                bool settled = open.Settled;
+                if (settled) stagePad = 0;
+                if (settled && arrive.Finished) { EndArrival(); return false; }
+                return true;
+            }
+
+            void EndArrival()
+            {
+                arrive.End();
+                stagePad = 0;
+            }
+
+            // Staggered arrival of the block drawn after this call; ends with the next call or when Draw returns
+            protected void Reveal(int i)
+            {
+                EndReveal();
+                float dy;
+                float e = arrive.Reveal(i, out dy);
+                if (e >= 1f) return;
+                revealAlpha = p.Alpha;
+                revealState = g.Save();
+                revealOn = true;
+                p.Alpha = revealAlpha * e;
+                g.TranslateTransform(0, dy);
+            }
+
+            void EndReveal()
+            {
+                if (!revealOn) return;
+                revealOn = false;
+                g.Restore(revealState);
+                p.Alpha = revealAlpha;
+            }
 
             void Step()
             {
@@ -270,6 +366,7 @@ namespace Deskmate
             {
                 var now = DateTime.UtcNow;
                 open.Step(dt);
+                bool arriving = StepArrival();
                 bool moreSquish = StepSquish(dt);
                 bool moreFly = SheetFlyersMoving(now);
                 if (leaving && open.Value < 0.03f && !moreFly)
@@ -280,7 +377,7 @@ namespace Deskmate
                 }
                 bool more = !leaving && (Animating(dt) || moreSquish || moreFly);
                 Render();
-                return !open.Settled || more || (leaving && open.Value >= 0.03f);
+                return !open.Settled || more || arriving || (leaving && open.Value >= 0.03f);
             }
 
             bool StepSquish(float dt)
@@ -358,7 +455,7 @@ namespace Deskmate
                 using (var bg = Graphics.FromImage(img))
                 {
                     bg.CompositingMode = CompositingMode.SourceCopy;
-                    bg.DrawImage(canvas, new Rectangle(0, 0, px.Width, px.Height), px, GraphicsUnit.Pixel);
+                    bg.DrawImage(canvas, new Rectangle(0, 0, px.Width, px.Height), new Rectangle(px.X + canvasPad, px.Y + canvasPad, px.Width, px.Height), GraphicsUnit.Pixel);
                 }
                 sheetFlyerImgs.Add(img);
                 const int cols = 4, rows = 4;
@@ -431,19 +528,23 @@ namespace Deskmate
                 else RequestRender();
             }
 
-            void MakeCanvas(int w, int hh)
+            void MakeCanvas(int w, int hh) { MakeCanvas(w, hh, 0); }
+
+            void MakeCanvas(int w, int hh, int pad)
             {
                 Free();
                 cw = w;
                 ch = hh;
-                var bmi = new Native.BITMAPINFOHEADER { biSize = Marshal.SizeOf(typeof(Native.BITMAPINFOHEADER)), biWidth = w, biHeight = -hh, biPlanes = 1, biBitCount = 32 };
+                canvasPad = pad;
+                int bw = w + pad * 2, bh = hh + pad * 2;
+                var bmi = new Native.BITMAPINFOHEADER { biSize = Marshal.SizeOf(typeof(Native.BITMAPINFOHEADER)), biWidth = bw, biHeight = -bh, biPlanes = 1, biBitCount = 32 };
                 IntPtr screen = Native.GetDC(IntPtr.Zero);
                 memDC = Native.CreateCompatibleDC(screen);
                 Native.ReleaseDC(IntPtr.Zero, screen);
                 IntPtr bits;
                 dib = Native.CreateDIBSection(memDC, ref bmi, 0, out bits, IntPtr.Zero, 0);
                 oldBmp = Native.SelectObject(memDC, dib);
-                canvas = new Bitmap(w, hh, w * 4, PixelFormat.Format32bppPArgb, bits);
+                canvas = new Bitmap(bw, bh, bw * 4, PixelFormat.Format32bppPArgb, bits);
                 g = Graphics.FromImage(canvas);
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
@@ -468,13 +569,20 @@ namespace Deskmate
             {
                 if (g == null || IsDisposed) return;
                 hits.Clear();
+                revealOn = false;
                 p.T = dock.Glass ? Ink.Base.OnGlass() : Ink.Base;
                 p.Shadow = dock.Glass && isle != null && GlassRecipe.NeedsShadow(isle.Kind);
                 p.HalfPx = 0.5f / scale;
                 float fade = Ease.Clamp01(open.Value);
                 p.Alpha = fade;
                 g.ResetTransform();
-                g.ScaleTransform(scale, scale);
+                // The card is drawn where the pop puts it; at rest that is the canvas margin, so pixels match a plain canvas
+                float pop = stagePad > 0 ? ArriveScale() : 1f;
+                stageS = pop;
+                stageDx = canvasPad + (cw - cw * pop) / 2;
+                stageDy = canvasPad + (ch - ch * pop);
+                if (canvasPad > 0) g.TranslateTransform(stageDx, stageDy);
+                g.ScaleTransform(scale * pop, scale * pop);
                 var r = new RectangleF(0.5f, 0.5f, cw / scale - 1, ch / scale - 1);
                 bool gpu = dock.Glass && CompGlass.Available && !(isle != null && isle.WallGlassOn);
                 bool glass = !gpu && plate != null && dock.Glass;
@@ -536,6 +644,7 @@ namespace Deskmate
                         g.FillRectangle(lg, r.X, r.Y, r.Width, 54);
                     }
                     Backdrop(r);
+                    arrive.Sheen(g, path, cw / scale, ch / scale);
                     g.Restore(st);
                     if (glass)
                     {
@@ -551,11 +660,15 @@ namespace Deskmate
                         g.Restore(cs);
                     }
                     int borderA = dock.Glass ? GlassRecipe.Border(kind, Ink.Light) : (Ink.Light ? 70 : 40);
-                    g.DrawPath(p.P(Color.FromArgb(borderA, p.T.Highlight), 1f), path);
+                    g.DrawPath(p.P(Color.FromArgb(borderA, arrive.Edge(p.T.Highlight)), 1f), path);
                 }
-                tipText = null;
-                Draw();
-                if (tipText != null) DrawTip();
+                using (new Ink.LayoutText(true))
+                {
+                    tipText = null;
+                    Draw();
+                    EndReveal();
+                    if (tipText != null) DrawTip();
+                }
                 DrawSheetFlyers(DateTime.UtcNow);
                 p.Alpha = 1;
                 Present();
@@ -566,9 +679,9 @@ namespace Deskmate
                 if (g == null || IsDisposed) return;
                 g.Flush(FlushIntention.Sync);
                 if (!IsHandleCreated || cw <= 0 || ch <= 0) return;
-                var dst = new Native.POINT(baseX, baseY + Rise());
-                var size = new Native.SIZE(cw, ch);
-                var src = new Native.POINT(0, 0);
+                var dst = new Native.POINT(baseX - stagePad, baseY + Rise() - stagePad);
+                var size = new Native.SIZE(cw + stagePad * 2, ch + stagePad * 2);
+                var src = new Native.POINT(canvasPad - stagePad, canvasPad - stagePad);
                 var blend = new Native.BLENDFUNCTION { SourceConstantAlpha = 255, AlphaFormat = 1 };
                 Native.UpdateLayeredWindow(Handle, IntPtr.Zero, ref dst, ref size, memDC, ref src, 0, ref blend, Native.ULW_ALPHA);
                 SyncSheetBackdrop(dst.X, dst.Y);
@@ -588,13 +701,16 @@ namespace Deskmate
                 if (sheetBackdrop == null) sheetBackdrop = new CompGlass.CompBackdrop();
                 GlassKind kind = isle != null ? isle.Kind : GlassKind.Frost;
                 var spec = CompGlass.Spec(kind, true, scale, fade);
-                sheetPills[0] = new CompGlass.PillSpec(0.5f * scale, 0.5f * scale, cw - scale, ch - scale, 20f * scale);
-                sheetBackdrop.Sync(Handle, new Rectangle(x, y, cw, ch), true, spec, sheetPills, 1, null, null, scale, "");
+                int ww = cw, hh = ch;
+                float s = 1, ox = 0, oy = 0;
+                if (stagePad > 0) { ww += stagePad * 2; hh += stagePad * 2; s = stageS; ox = stageDx; oy = stageDy; }
+                sheetPills[0] = new CompGlass.PillSpec(ox + 0.5f * scale * s, oy + 0.5f * scale * s, (cw - scale) * s, (ch - scale) * s, 20f * scale * s);
+                sheetBackdrop.Sync(Handle, new Rectangle(x, y, ww, hh), true, spec, sheetPills, 1, null, null, scale, "");
             }
 
             protected override void OnPaint(PaintEventArgs e)
             {
-                if (canvas != null) e.Graphics.DrawImageUnscaled(canvas, 0, 0);
+                if (canvas != null) e.Graphics.DrawImageUnscaled(canvas, stagePad - canvasPad, stagePad - canvasPad);
             }
 
             // Darker footer shelf
@@ -609,7 +725,7 @@ namespace Deskmate
 
             protected void Hit(RectangleF r, string id) { hits.Add(new KeyValuePair<RectangleF, string>(r, id)); }
 
-            protected PointF Local(Point pt) { return new PointF(pt.X / scale, pt.Y / scale); }
+            protected PointF Local(Point pt) { return new PointF((pt.X - stagePad) / scale, (pt.Y - stagePad) / scale); }
 
             protected string HitAt(Point pt)
             {
@@ -623,12 +739,12 @@ namespace Deskmate
                 base.OnMouseMove(e);
                 if (leaving) return;
                 if (e.Button == MouseButtons.None && pressId != null) pressId = null;
-                if (pressId != null && e.Button == MouseButtons.Left && Drag(pressId, Local(e.Location))) { Render(); return; }
+                if (pressId != null && e.Button == MouseButtons.Left && Drag(pressId, Local(e.Location))) { RequestRender(); return; }
                 string id = HitAt(e.Location);
                 HoverMoved(id);
                 if (id == hotId) return;
                 hotId = id;
-                Render();
+                RequestRender();
             }
 
             protected override void OnMouseLeave(EventArgs e)
@@ -639,7 +755,7 @@ namespace Deskmate
                 pressId = null;
                 HoverMoved(null);
                 if (squish.Count > 0) Animate();
-                Render();
+                RequestRender();
             }
 
             protected override void OnMouseDown(MouseEventArgs e)

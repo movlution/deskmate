@@ -23,10 +23,21 @@ namespace Deskmate
                 float s = UiScale;
                 var r = Body(s);
                 bool live = Enabled;
-                if (live && (pressed || hovered || !Ghost))
+                bool fill = live && (pressed || hovered || !Ghost);
+                Color ink = !live ? KitInk.DisabledText : Ghost && !hovered ? KitInk.Sub : KitInk.Text;
+                if (Ink.HighContrast)
+                {
+                    Color bg;
+                    if (fill || !Ghost)
+                    {
+                        KitInk.ButtonColors(live, hovered || pressed, out bg, out ink);
+                        KitInk.FillRound(g, r, Radius(r, s), bg);
+                        KitInk.ControlEdge(g, r, Radius(r, s), live ? SystemColors.WindowText : ink);
+                    }
+                }
+                else if (fill)
                     KitInk.FillRound(g, r, Radius(r, s), pressed ? KitInk.Tint(0.22f) : hovered ? KitInk.Tint(0.17f) : KitInk.Line);
                 if (pressed && live) r.Offset(0, 0.75f * s);
-                Color ink = !live ? KitInk.Faint : Ghost && !hovered ? KitInk.Sub : KitInk.Text;
                 if (Pixels != null)
                 {
                     int unit = Math.Max(1, (int)Math.Round(2 * IconScale)), size = 7 * unit;

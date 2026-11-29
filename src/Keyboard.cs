@@ -135,6 +135,11 @@ namespace Deskmate
                 case "term": return Lang.T("Terminal");
                 case "notifRetry": return Lang.T("Coba lagi");
                 case "prefsOpen": return Lang.T("Pengaturan");
+                case "agentLink": return Lang.T("Atur agen");
+                case "openLocalTasks": return Lang.T("Buka tugas lokal");
+                case "linkTasks":
+                case "linkSchedule": return Lang.T("Buka integrasi");
+                case "convInstall": return Lang.T("Cara pasang");
                 case "voiceFolder": return Lang.T("Folder rekaman");
                 case "clearVoice": return Lang.T("Kosongkan");
                 case "historyText": return Lang.T("Teks");

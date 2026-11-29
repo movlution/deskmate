@@ -15,6 +15,7 @@ namespace Deskmate
         public DateTime ResetUtc;
         public int Told, Minutes;
         public string PctText = "", ResetText = "", Kind = "", Label = "";
+        public readonly Roller PctRoll = new Roller(0.25, false);
     }
 
     class QuotaInfo

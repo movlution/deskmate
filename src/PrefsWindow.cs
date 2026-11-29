@@ -40,7 +40,7 @@ namespace Deskmate
                             var rows = new List<KitRow>();
                             Build(part, rows, false);
                             var text = new List<string>();
-                            foreach (var r in rows) { text.Add(r.Title + "\n" + r.Detail); if (r.Field != null) r.Field.Dispose(); r.Dispose(); }
+                            foreach (var r in rows) { text.Add(r.Title + "\n" + r.Detail); r.Dispose(); }
                             searchIndex[part] = text;
                         }
                 }
@@ -54,6 +54,82 @@ namespace Deskmate
                 foreach (var t in text) if (t.IndexOf(q, StringComparison.CurrentCultureIgnoreCase) >= 0) return true;
                 return false;
             }
+
+            void FillSearch(string query)
+            {
+                var head = new PageHeader
+                {
+                    Glyph = '\uE721',
+                    Title = Lang.F("Hasil untuk \"{0}\"", query),
+                    Note = Lang.T("Menampilkan pengaturan yang cocok di semua kategori"),
+                    Tile = KitInk.Accent,
+                };
+
+                EnsureSearchIndex();
+                const StringComparison comparison = StringComparison.CurrentCultureIgnoreCase;
+                var groups = new SortedList<int, List<KitRow>>();
+                var categories = new List<string[]>();
+                var rows = new List<KitRow>();
+                int found = 0;
+                for (int i = 0; i < Sections.Length; i++)
+                {
+                    var sec = Sections[i];
+                    string keywords;
+                    if (Lang.T(sec[1]).IndexOf(query, comparison) >= 0 ||
+                        (SectionKeywords.TryGetValue(sec[0], out keywords) && keywords.IndexOf(query, comparison) >= 0))
+                        categories.Add(sec);
+
+                    foreach (var part in PartsOf(sec[0]))
+                        if (PartMatches(part, query)) Build(part, rows, false);
+                    foreach (var row in rows)
+                    {
+                        int rank = string.Equals(row.Title, query, comparison) ? 0 :
+                            row.Title.IndexOf(query, comparison) >= 0 ? 1 :
+                            row.Detail.IndexOf(query, comparison) >= 0 ? 2 : -1;
+                        if (rank < 0) { row.Dispose(); continue; }
+                        // Rank first; category and builder order break ties.
+                        int key = rank * Sections.Length + i;
+                        List<KitRow> group;
+                        if (!groups.TryGetValue(key, out group)) groups.Add(key, group = new List<KitRow>());
+                        group.Add(row);
+                        found++;
+                    }
+                    rows.Clear();
+                }
+                head.Status = found == 1 ? Lang.T("1 hasil") : Lang.F("{0} hasil", found);
+                AddHeader(head);
+                foreach (var entry in groups)
+                {
+                    var sec = Sections[entry.Key % Sections.Length];
+                    activeGroupTile = SectionTileColor(sec[0]);
+                    Caption(Lang.T(sec[1]));
+                    Group(entry.Value);
+                }
+
+                head.AccessibleDescription = head.Status + ". " + head.Note;
+                if (categories.Count > 0)
+                {
+                    Caption(Lang.T("Kategori yang cocok"));
+                    foreach (var sec in categories)
+                    {
+                        var link = Button(Lang.T(sec[1]), false, () => EnterSection(sec[0], null, true));
+                        link.AccessibleName = link.Text;
+                        link.AccessibleRole = AccessibleRole.Link;
+                        link.Location = new Point(left, (int)y);
+                        content.Controls.Add(link);
+                        y += link.Height + Ink.Sp8 * Ui;
+                    }
+                }
+                else if (found == 0)
+                {
+                    var empty = new SearchEmptyCard(Lang.T("Tidak ada yang cocok"),
+                        Lang.T("Coba kata kunci lain seperti tema, dock, sholat, atau dikte"), Ui);
+                    empty.SetBounds(left, (int)y, rowW, empty.Height);
+                    content.Controls.Add(empty);
+                    y += empty.Height + Ink.Sp20 * Ui;
+                }
+            }
+
             readonly KitScrollPanel content = new KitScrollPanel();
             readonly SettingsHub hub = new SettingsHub();
             bool building, indexing, redrawFrozen, animateNextFill, syncingPartNav, partJumpActive;
@@ -316,7 +392,7 @@ namespace Deskmate
             static readonly Dictionary<string, string[]> PartMeta = new Dictionary<string, string[]>
             {
                 { "island", new[] { "\uE737", "sky", "Posisi, bentuk, ukuran, layar, perilaku, dan saat diam" } },
-                { "tabs", new[] { "\uECA5", "violet", "Gaya tab, urutan tab panel, dan kartu Ringkasan" } },
+                { "tabs", new[] { "\uECA5", "violet", "Urutan tab panel dan kartu Ringkasan" } },
                 { "combo", new[] { "\uE765", "amber", "Combo ketikan, efek suara, Fever Mode, XP, dan Sprint 30 detik" } },
                 { "pet", new[] { "\uEB51", "emerald", "Hewan pendamping di dock, pet buatan sendiri, dan teman online" } },
                 { "work", new[] { "\uE73A", "amber", "Daftar tugas lokal, catatan, fokus, dan prioritas harian" } },
@@ -331,21 +407,21 @@ namespace Deskmate
 
             static readonly Dictionary<string, string> SectionNotes = new Dictionary<string, string>
             {
-                { "about", "Versi, pembaruan, tur, dan pembuat Deskmate" },
-                { "general", "Bahasa, jam, mulai bersama Windows, pembaruan, dan data Deskmate" },
-                { "look", "Tema, material kaca, warna aksen, paket tema, dan warna kustom" },
-                { "island", "Letak, ukuran, perilaku, saat diam, serta tab dan kartu panel" },
-                { "dock", "Bar aplikasi dan widget, atau pengganti taskbar" },
-                { "messages", "Notifikasi pesan, aturan aplikasi, mode berbagi layar, VIP, dan Senyap" },
-                { "work", "Tugas, fokus, catatan, serta Kulia, Notion, Todoist, dan iCal" },
-                { "remind", "Lokasi cuaca, jadwal sholat, minum air, mata, dan peregangan" },
-                { "ai", "Layanan AI, dikte, teleprompter, dan rapat" },
-                { "agents", "Claude Code, Codex, dan agen coding lainnya" },
-                { "ingat", "Memori aktivitas lokal: cari dan tanya apa yang sudah kamu kerjakan, plus MCP" },
-                { "files", "Lirik musik, visualizer, rak berkas, clipboard, screenshot, dan Downloads" },
-                { "system", "HUD keyboard, baterai, flashdisk, dan HP Android" },
-                { "game", "Combo ketikan, XP, Sprint 30 detik, dan pet yang menemani di dock" },
-                { "keys", "Pintasan keyboard, pembaca layar, dan kenyamanan gerak" },
+                { "about", "Versi, pembaruan, dan tur" },
+                { "general", "Bahasa, jam, startup, dan data" },
+                { "look", "Tema, material, dan warna aksen" },
+                { "island", "Letak, ukuran, perilaku, dan tab" },
+                { "dock", "Bar aplikasi atau pengganti taskbar" },
+                { "messages", "Notifikasi, VIP, dan Senyap" },
+                { "work", "Tugas, fokus, catatan, dan integrasi" },
+                { "remind", "Cuaca, sholat, minum, dan peregangan" },
+                { "ai", "Layanan AI, dikte, dan rapat" },
+                { "agents", "Claude Code, Codex, dan lainnya" },
+                { "ingat", "Cari dan tanya yang sudah kamu kerjakan" },
+                { "files", "Lirik, rak, clipboard, dan Downloads" },
+                { "system", "HUD, baterai, flashdisk, dan HP" },
+                { "game", "Combo ketikan, XP, dan pet" },
+                { "keys", "Pintasan, pembaca layar, dan gerak" },
             };
 
             static readonly Dictionary<string, string> SectionKeywords = new Dictionary<string, string>
@@ -472,6 +548,7 @@ namespace Deskmate
                 content.Visible = true;
                 animateNextFill = animate;
                 nextEntranceDir = dir;
+                PlaceSearchBox();
                 Invalidate(TopBarRect());
                 if (IsHandleCreated) Fill();
             }
@@ -511,6 +588,7 @@ namespace Deskmate
                     section = "search";
                     hub.Visible = false;
                     content.Visible = true;
+                    PlaceSearchBox();
                     Invalidate(TopBarRect());
                     Fill();
                 }
@@ -523,6 +601,7 @@ namespace Deskmate
                         inHub = false;
                         hub.Visible = false;
                         content.Visible = true;
+                        PlaceSearchBox();
                         Invalidate(TopBarRect());
                         Fill();
                     }
@@ -574,6 +653,7 @@ namespace Deskmate
                 building = false;
                 hub.Visible = false;
                 content.Visible = true;
+                PlaceSearchBox();
                 Invalidate(TopBarRect());
                 if (IsHandleCreated) Fill();
             }
@@ -607,48 +687,85 @@ namespace Deskmate
             }
 
             // Reposition existing page controls on window resize without destroying or losing scroll/state
-            void ReflowContent()
+            void ReflowContent(bool force = false)
             {
                 FinishPageEntrance();
                 int room = content.Width - SystemInformation.VerticalScrollBarWidth;
                 int newRowW = Math.Max((int)(280 * Ui), Math.Min((int)(840 * Ui), room - (int)(52 * Ui)));
                 int newLeft = Math.Max((int)(26 * Ui), (room - newRowW) / 2);
-                if (newRowW == rowW && newLeft == left) return;
+                if (!force && newRowW == rowW && newLeft == left) return;
                 rowW = newRowW;
                 left = newLeft;
                 content.SuspendLayout();
+                int heightChange = 0;
                 foreach (Control c in content.Controls)
                 {
+                    c.Top += heightChange;
                     var head = c as PageHeader;
-                    if (head != null) { head.Left = left; head.Width = rowW; head.Invalidate(); continue; }
+                    if (head != null)
+                    {
+                        int oldH = head.Height;
+                        head.SetBounds(left, head.Top, rowW, head.PreferredHeight(Ui, rowW));
+                        heightChange += head.Height - oldH;
+                        head.Invalidate();
+                        continue;
+                    }
                     var cap = c as DeckCaption;
-                    if (cap != null) { cap.Left = left; cap.Width = rowW; cap.Invalidate(); continue; }
+                    if (cap != null)
+                    {
+                        int oldH = cap.Height;
+                        cap.Left = left;
+                        cap.Reflow(rowW);
+                        heightChange += cap.Height - oldH;
+                        continue;
+                    }
                     var banner = c as PartBanner;
-                    if (banner != null) { banner.Left = left; banner.Width = rowW; banner.Reflow(); continue; }
+                    if (banner != null)
+                    {
+                        int oldH = banner.Height;
+                        int top;
+                        if (banner.Tag is string && partTop.TryGetValue((string)banner.Tag, out top) && top > 0)
+                            partTop[(string)banner.Tag] = top + heightChange;
+                        banner.Left = left;
+                        banner.Reflow(rowW);
+                        heightChange += banner.Height - oldH;
+                        continue;
+                    }
                     var foot = c as SubMenuFooter;
                     if (foot != null) { foot.Left = left; foot.Width = rowW; foot.Invalidate(); continue; }
                     var empty = c as SearchEmptyCard;
-                    if (empty != null) { empty.Left = left; empty.Width = rowW; empty.Reflow(); continue; }
-                    if (c == partNav && partNav != null) { partNav.Left = left; partNav.Width = rowW; partNav.Invalidate(); continue; }
+                    if (empty != null) { empty.Left = left; empty.Width = rowW; continue; }
+                    if (c == partNav || c is KitButton) { c.Left = left; if (c == partNav) c.Width = rowW; continue; }
                     var g = c as KitGroup;
                     if (g != null)
                     {
                         g.Left = left;
                         g.Width = rowW;
+                        int top = 0;
                         foreach (Control child in g.Controls)
                         {
                             var r = child as KitRow;
                             if (r == null) continue;
                             r.Width = rowW;
-                            PlaceField(r);
+                            r.Top = top;
+                            LayoutRow(r);
+                            top += r.Height;
                         }
+                        heightChange += top - g.Height;
+                        g.Height = top;
                         g.Invalidate(true);
                         continue;
                     }
                     var lbl = c as Label;
                     if (lbl != null && lbl.Tag is int)
+                    {
                         lbl.Left = left + (int)lbl.Tag;
+                        int oldH = lbl.Height;
+                        SizeNote(lbl);
+                        heightChange += lbl.Height - oldH;
+                    }
                 }
+                y += heightChange;
                 content.ResumeLayout();
             }
 
@@ -689,32 +806,32 @@ namespace Deskmate
             {
                 var decks = new[]
                 {
-                    Lang.T("Utama & Tampilan"),
-                    Lang.T("Produktivitas & Harian"),
-                    Lang.T("AI, Agen & Sistem"),
-                    Lang.T("Bermain, Kontrol & Info"),
+                    Lang.T("Dasar & tampilan"),
+                    Lang.T("Harian"),
+                    Lang.T("AI & agen"),
+                    Lang.T("Bermain & info"),
                 };
-                // Curated Bento deck order: featured Hero cards lead
+                // Deck order: hero pair leads, everyday settings stay in the first two decks
                 var spec = new[]
                 {
-                    // Deck 0: Hero pair + Wide pair
+                    // Deck 0: hero pair, then Dock, Umum, and keys side by side
                     new object[] { "look", 0, true, false, true },
                     new object[] { "island", 0, true, false, false },
-                    new object[] { "dock", 0, false, true, false },
-                    new object[] { "general", 0, false, true, false },
-                    // Deck 1: Productivity & Daily
+                    new object[] { "dock", 0, false, false, false },
+                    new object[] { "general", 0, false, false, false },
+                    new object[] { "keys", 0, false, false, false },
+                    // Deck 1: daily
                     new object[] { "messages", 1, false, false, false },
                     new object[] { "work", 1, false, false, false },
                     new object[] { "remind", 1, false, false, false },
-                    // Deck 2: AI featured (2-col) + Agents + Memory, Files, Devices
+                    new object[] { "files", 1, false, false, false },
+                    new object[] { "system", 1, false, false, false },
+                    // Deck 2: AI featured (2/3) + Agents (1/3), then Memory
                     new object[] { "ai", 2, true, false, false },
                     new object[] { "agents", 2, false, false, false },
                     new object[] { "ingat", 2, false, false, false },
-                    new object[] { "files", 2, false, false, false },
-                    new object[] { "system", 2, false, false, false },
-                    // Deck 3: Play, Controls & About
+                    // Deck 3: play and about
                     new object[] { "game", 3, false, false, false },
-                    new object[] { "keys", 3, false, false, false },
                     new object[] { "about", 3, false, false, false },
                 };
                 var cards = new List<SettingsHub.Card>();
@@ -771,33 +888,27 @@ namespace Deskmate
                     {
                         bool on = settings.GetBool("dockbar.on", false);
                         if (!on) return Lang.T("Mati");
-                        return settings.GetBool("dockbar.replace", false) ? Lang.T("Ganti Taskbar") : Lang.T("Aktif");
+                        return settings.GetBool("dockbar.replace", false) ? Lang.T("Ganti taskbar") : Lang.T("Aktif");
                     }
                     case "general":
-                        return (Lang.English ? "EN" : "ID") + " · " + (settings.GetBool("clock.24", true) ? Lang.T("24 jam") : Lang.T("12 jam"));
+                        return (Lang.English ? "English" : "Indonesia") + " · " + (settings.GetBool("clock.24", true) ? Lang.T("24 jam") : Lang.T("12 jam"));
                     case "messages":
                         return settings.GetBool("notif", true) ? Lang.T("Aktif") : Lang.T("Mati");
                     case "work":
-                        return Lang.T("Tugas & Fokus");
+                    case "agents":
+                    case "files":
+                    case "system":
+                        // No single live state worth a pill
+                        return "";
                     case "remind":
                     {
                         string city = Cities.NameOf(settings.Get("pray.city", ""));
                         if (!string.IsNullOrEmpty(city)) return city;
-                        return settings.GetBool("pray", false) ? Lang.T("Sholat") : Lang.T("Cuaca");
+                        return settings.GetBool("pray", false) ? Lang.T("Aktif") : "";
                     }
-                    case "ai":
-                    {
-                        bool dict = settings.GetBool("dictate", false);
-                        return dict ? Lang.T("Dikte Aktif") : Lang.T("Siap");
-                    }
-                    case "agents":
-                        return "Claude · Codex";
+                    case "ai": return settings.GetBool("dictate", false) ? Lang.T("Dikte aktif") : "";
                     case "ingat":
                         return settings.GetBool("ingat", false) ? Lang.T("Aktif") : Lang.T("Mati");
-                    case "files":
-                        return settings.GetBool("lyrics", true) ? Lang.T("Lirik & Rak") : Lang.T("Rak Berkas");
-                    case "system":
-                        return Lang.T("HUD & HP");
                     case "game":
                     {
                         bool combo = settings.GetBool("keys.combo", false);
@@ -828,8 +939,12 @@ namespace Deskmate
                 search.Font = Ink.Text(12.5f * Ui);
                 search.BackColor = KitInk.Hover;
                 search.ForeColor = KitInk.Text;
-                // Hint stays while focused
-                SendMessage(search.Handle, 0x1501, (IntPtr)1, Lang.T("Cari pengaturan"));
+                search.AccessibleName = Lang.T("Cari pengaturan");
+                // Hint stays while focused.
+                SendMessage(search.Handle, 0x1501, (IntPtr)1, search.AccessibleName);
+                searchHintWidth = TextRenderer.MeasureText(search.AccessibleName, search.Font).Width;
+                searchKeyWidth = KeyChipWidth("Ctrl+F", 50 * Ui);
+                escapeKeyWidth = KeyChipWidth("Esc", 30 * Ui);
                 searchIndex.Clear();
                 BindHub(section);
                 Place();
@@ -864,18 +979,35 @@ namespace Deskmate
                 hub.Invalidate();
             }
 
-            // Fixed top command bar height, 1x px
-            const float TopBarH = 56;
+            float searchHintWidth, searchKeyWidth, escapeKeyWidth;
 
-            Rectangle TopBarRect() { return new Rectangle(0, 0, ClientSize.Width, (int)Math.Ceiling(TopBarH * Ui) + 2); }
+            internal static float FitLine(float baseline, Font font, float pad)
+            {
+                return Ink.TextScale <= 1f ? baseline : Math.Max(baseline, font.Height + pad);
+            }
+
+            float KeyChipWidth(string label, float baseline)
+            {
+                return Ink.TextScale <= 1f ? baseline : Math.Max(baseline, TextRenderer.MeasureText(label, Ink.Semi(11f * Ui)).Width + 8 * Ui);
+            }
+
+            float SearchHeight() { return FitLine(30 * Ui, search.Font, 10 * Ui); }
+            float BackHeight() { return FitLine(32 * Ui, Ink.Semi(12.5f * Ui), 12 * Ui); }
+            float TopBarHeight() { return Math.Max(56 * Ui, Math.Max(SearchHeight(), BackHeight()) + 16 * Ui); }
+            Rectangle TopBarRect() { return new Rectangle(0, 0, ClientSize.Width, (int)Math.Ceiling(TopBarHeight()) + 2); }
+
+            bool ShowSearchKey(RectangleF well)
+            {
+                return !search.Focused && search.Text.Length == 0 &&
+                    (Ink.TextScale <= 1f || searchHintWidth + searchKeyWidth + 40 * Ui <= well.Width);
+            }
 
             void PlaceSearchBox()
             {
                 float s = Ui;
                 var sw = SearchWell();
                 int h = search.PreferredHeight;
-                bool showHint = !search.Focused && search.Text.Length == 0;
-                float rightPad = showHint ? 56f * s : 28f * s;
+                float rightPad = ShowSearchKey(sw) ? searchKeyWidth + 12 * s : search.Text.Length > 0 ? 28f * s : 8f * s;
                 search.SetBounds(
                     (int)(sw.X + 28 * s),
                     (int)Math.Round(sw.Y + sw.Height / 2f - h / 2f + 1 * s),
@@ -885,8 +1017,7 @@ namespace Deskmate
 
             void Place()
             {
-                float s = Ui;
-                int topH = (int)(TopBarH * s);
+                int topH = (int)TopBarHeight();
                 PlaceSearchBox();
                 hub.SetBounds(0, topH, Math.Max(10, ClientSize.Width), Math.Max(10, ClientSize.Height - topH));
                 content.SetBounds(0, topH, Math.Max(10, ClientSize.Width), Math.Max(10, ClientSize.Height - topH));
@@ -899,8 +1030,11 @@ namespace Deskmate
             {
                 float s = Ui;
                 float w = Math.Max(180 * s, Math.Min(270 * s, ClientSize.Width * 0.30f));
-                float h = 30 * s;
-                return new RectangleF(ClientSize.Width - w - 20 * s, (TopBarH * s - h) / 2f, w, h);
+                if (Ink.TextScale > 1f) w = Math.Max(w, Math.Min(ClientSize.Width * 0.46f, searchHintWidth + 40 * s));
+                // The page title outranks the search well: it gives way down to its minimum first
+                if (!inHub && ShowCrumb(w)) w = Math.Min(w, Math.Max(SearchMinW * s, ClientSize.Width - 20 * s - BackButtonRect().Right - CrumbWidth()));
+                float h = SearchHeight();
+                return new RectangleF(ClientSize.Width - w - 20 * s, (TopBarHeight() - h) / 2f, w, h);
             }
 
             RectangleF SearchClearRect()
@@ -909,14 +1043,83 @@ namespace Deskmate
                 return new RectangleF(r.Right - 26 * Ui, r.Y + 2 * Ui, 24 * Ui, r.Height - 4 * Ui);
             }
 
+            const float SearchMinW = 140;
+
+            // A large title already appears in full on the page. Drop the duplicate rather than showing a sliver.
+            bool ShowCrumb(float searchWidth)
+            {
+                return Ink.TextScale <= 1f || (section == "search" || 38 * Ui + BackFullWidth() + CrumbWidth() + searchWidth <= ClientSize.Width);
+            }
+
+            float BackFullWidth()
+            {
+                return TextRenderer.MeasureText(Lang.T("Menu utama"), Ink.Semi(12.5f * Ui)).Width + 38 * Ui + escapeKeyWidth;
+            }
+
+            // Back drops to its arrow when the page title would otherwise not fit
+            bool BackCompact()
+            {
+                float s = Ui;
+                return !inHub && (Ink.TextScale <= 1f || section == "search")
+                    && 18 * s + BackFullWidth() + CrumbWidth() + SearchMinW * s + 20 * s > ClientSize.Width;
+            }
+
             RectangleF BackButtonRect()
             {
                 float s = Ui;
-                string label = Lang.T("Menu Utama");
-                int tw = TextRenderer.MeasureText(label, Ink.Semi(12.5f * s)).Width;
-                float w = tw + 68 * s;
-                float h = 32 * s;
-                return new RectangleF(18 * s, (TopBarH * s - h) / 2f, w, h);
+                float w = BackCompact() ? 34 * s : BackFullWidth();
+                float h = BackHeight();
+                return new RectangleF(18 * s, (TopBarHeight() - h) / 2f, w, h);
+            }
+
+            string CrumbTitle(out Font f)
+            {
+                f = Ink.Semi((section == "search" ? 13f : 13.5f) * Ui);
+                if (section == "search") return Lang.T("Cari pengaturan");
+                var sec = FindSection(section);
+                return sec != null ? Lang.T(sec[1]) : null;
+            }
+
+            // Breadcrumb after the back button: chevron, tile (pages only), title
+            float CrumbWidth()
+            {
+                if (inHub) return 0;
+                Font f;
+                string t = CrumbTitle(out f);
+                return t == null ? 0 : (section == "search" ? 40 : 68) * Ui + TextRenderer.MeasureText(t, f).Width;
+            }
+
+            RectangleF CrumbTitleRect()
+            {
+                float s = Ui;
+                float bx = BackButtonRect().Right + 28 * s + (section == "search" ? 0 : 28 * s);
+                var searchRect = SearchWell();
+                return new RectangleF(bx, 0, ShowCrumb(searchRect.Width) ? Math.Max(0, searchRect.Left - bx - 12 * s) : 0, TopBarHeight());
+            }
+
+            ToolTip crumbTip;
+            string crumbTipText = "";
+
+            // Names what the bar had to shorten: the arrow-only back, or a cut page title
+            void UpdateCrumbTip(Point at, bool onBack)
+            {
+                string tip = "";
+                if (!inHub)
+                {
+                    Font f;
+                    string t = CrumbTitle(out f);
+                    var tr = CrumbTitleRect();
+                    if (onBack && BackCompact()) tip = Lang.T("Menu utama");
+                    else if (t != null && tr.Contains(at) && TextRenderer.MeasureText(t, f).Width > tr.Width) tip = t;
+                }
+                if (tip == crumbTipText) return;
+                crumbTipText = tip;
+                if (crumbTip == null)
+                {
+                    crumbTip = new ToolTip();
+                    Disposed += delegate { crumbTip.Dispose(); };
+                }
+                crumbTip.SetToolTip(this, tip);
             }
 
             protected override void OnMouseMove(MouseEventArgs e)
@@ -924,6 +1127,7 @@ namespace Deskmate
                 base.OnMouseMove(e);
                 bool oClear = search.Text.Length > 0 && SearchClearRect().Contains(e.Location);
                 bool oBack = !inHub && BackButtonRect().Contains(e.Location);
+                UpdateCrumbTip(e.Location, oBack);
                 if (oClear == overClear && oBack == overBack) return;
                 overClear = oClear;
                 overBack = oBack;
@@ -980,7 +1184,7 @@ namespace Deskmate
             {
                 var g = e.Graphics;
                 float s = Ui;
-                int topH = (int)(TopBarH * s);
+                int topH = (int)TopBarHeight();
                 g.Clear(KitInk.Window);
                 g.FillRectangle(KitInk.BrushOf(KitInk.Side), 0, 0, ClientSize.Width, topH);
                 g.DrawLine(KitInk.PenOf(KitInk.Line, 1f), 0, topH - 1, ClientSize.Width, topH - 1);
@@ -998,9 +1202,10 @@ namespace Deskmate
                     int tw = TextRenderer.MeasureText(title, tf).Width;
                     KitInk.Draw(g, title, tf, KitInk.Text, new RectangleF(54 * s, 0, tw + 8 * s, topH), ContentAlignment.MiddleLeft);
                     string ver = "v" + AppVersion;
-                    Font vf = Ink.Semi(10.5f * s);
+                    Font vf = Ink.Semi(11f * s);
                     int vw = TextRenderer.MeasureText(ver, vf).Width;
-                    var vr = new RectangleF(54 * s + tw + 10 * s, (topH - 20 * s) / 2f, vw + 14 * s, 20 * s);
+                    float vh = FitLine(20 * s, vf, 4 * s);
+                    var vr = new RectangleF(54 * s + tw + 10 * s, (topH - vh) / 2f, vw + 14 * s, vh);
                     if (vr.Right < sw.Left - 14 * s)
                     {
                         KitInk.FillRound(g, vr, 10 * s, KitInk.Hover);
@@ -1019,21 +1224,26 @@ namespace Deskmate
                     KitInk.FillRound(g, br, 9 * s, bBg);
                     KitInk.StrokeRound(g, br, 9 * s, bEdge, 1f * s);
                     KitInk.Draw(g, "\uE72B", Ink.Icons(12f * s), overBack ? secTile : KitInk.Text, new RectangleF(br.X + 8 * s, br.Y, 18 * s, br.Height), ContentAlignment.MiddleCenter);
-                    KitInk.Draw(g, Lang.T("Menu Utama"), Ink.Semi(12.5f * s), KitInk.Text, new RectangleF(br.X + 27 * s, br.Y, br.Width - 62 * s, br.Height), ContentAlignment.MiddleLeft);
-                    var escR = new RectangleF(br.Right - 32 * s, br.Y + 6 * s, 26 * s, br.Height - 12 * s);
-                    KitInk.FillRound(g, escR, 5 * s, Ink.Mix(bBg, KitInk.Text, Ink.Light ? 0.06f : 0.09f));
-                    KitInk.StrokeRound(g, escR, 5 * s, KitInk.Line, 1f * s);
-                    KitInk.Draw(g, "Esc", Ink.Semi(9f * s), KitInk.Faint, escR, ContentAlignment.MiddleCenter);
+                    if (!BackCompact())
+                    {
+                        KitInk.Draw(g, Lang.T("Menu utama"), Ink.Semi(12.5f * s), KitInk.Text, new RectangleF(br.X + 27 * s, br.Y, br.Width - escapeKeyWidth - 32 * s, br.Height), ContentAlignment.MiddleLeft);
+                        float escH = FitLine(20 * s, Ink.Semi(11f * s), 4 * s);
+                        var escR = new RectangleF(br.Right - escapeKeyWidth - 6 * s, br.Y + (br.Height - escH) / 2f, escapeKeyWidth, escH);
+                        KitInk.FillRound(g, escR, 5 * s, Ink.Mix(bBg, KitInk.Text, Ink.Light ? 0.06f : 0.09f));
+                        KitInk.StrokeRound(g, escR, 5 * s, KitInk.Line, 1f * s);
+                        KitInk.Draw(g, "Esc", Ink.Semi(11f * s), KitInk.Faint, escR, ContentAlignment.MiddleCenter);
+                    }
 
                     // Breadcrumb separator + current section badge & title
                     float bx = br.Right + 10 * s;
-                    if (bx + 80 * s < sw.Left)
+                    var crumb = CrumbTitleRect();
+                    if (crumb.Width > 0 && bx + 80 * s < sw.Left)
                     {
                         KitInk.Draw(g, "\uE76C", Ink.Icons(9.5f * s), KitInk.Faint, new RectangleF(bx, 0, 14 * s, topH), ContentAlignment.MiddleCenter);
                         bx += 18 * s;
                         if (section == "search")
                         {
-                            KitInk.Draw(g, Lang.T("Cari pengaturan"), Ink.Semi(13f * s), KitInk.Sub, new RectangleF(bx, 0, Math.Max(40 * s, sw.Left - bx - 12 * s), topH), ContentAlignment.MiddleLeft);
+                            KitInk.Draw(g, Lang.T("Cari pengaturan"), Ink.Semi(13f * s), KitInk.Sub, crumb, ContentAlignment.MiddleLeft);
                         }
                         else
                         {
@@ -1050,7 +1260,7 @@ namespace Deskmate
                                     KitInk.Draw(g, sec[2], Ink.Icons(11f * s), Ink.On(tc), tileR, ContentAlignment.MiddleCenter);
                                 }
                                 bx += 28 * s;
-                                KitInk.Draw(g, Lang.T(sec[1]), Ink.Semi(13.5f * s), KitInk.Text, new RectangleF(bx, 0, Math.Max(40 * s, sw.Left - bx - 12 * s), topH), ContentAlignment.MiddleLeft);
+                                KitInk.Draw(g, Lang.T(sec[1]), Ink.Semi(13.5f * s), KitInk.Text, crumb, ContentAlignment.MiddleLeft);
                             }
                         }
                     }
@@ -1067,12 +1277,13 @@ namespace Deskmate
                     if (overClear) KitInk.FillRound(g, cr, 6 * s, KitInk.Hover);
                     KitInk.Draw(g, "\uE711", Ink.Icons(10f * s), overClear ? KitInk.Text : KitInk.Sub, cr, ContentAlignment.MiddleCenter);
                 }
-                else if (!search.Focused)
+                else if (ShowSearchKey(sw))
                 {
-                    var kr = new RectangleF(sw.Right - 50 * s, sw.Y + 5 * s, 44 * s, sw.Height - 10 * s);
+                    float kh = FitLine(20 * s, Ink.Semi(11f * s), 4 * s);
+                    var kr = new RectangleF(sw.Right - searchKeyWidth - 6 * s, sw.Y + (sw.Height - kh) / 2f, searchKeyWidth, kh);
                     KitInk.FillRound(g, kr, 5 * s, KitInk.Group);
                     KitInk.StrokeRound(g, kr, 5 * s, KitInk.Line, 1f * s);
-                    KitInk.Draw(g, "Ctrl+F", Ink.Semi(9.5f * s), KitInk.Faint, kr, ContentAlignment.MiddleCenter);
+                    KitInk.Draw(g, "Ctrl+F", Ink.Semi(11f * s), KitInk.Faint, kr, ContentAlignment.MiddleCenter);
                 }
             }
 
@@ -1098,6 +1309,7 @@ namespace Deskmate
                     foreach (Control c in content.Controls) old.Add(c);
                     content.Controls.Clear();
                     foreach (var c in old) c.Dispose();
+                    tabFocus.Clear();
                     content.AutoScrollPosition = Point.Empty;
                     // Outer width: the old page's scrollbar must not narrow rows. One centred column, at most 840
                     int room = content.Width - SystemInformation.VerticalScrollBarWidth;
@@ -1110,58 +1322,7 @@ namespace Deskmate
                     activeHeader = null;
                     activeGroupTile = SectionTileColor(section);
                     activeParts = new string[0];
-                    if (section == "search")
-                    {
-                        string q = appliedSearch;
-                        var searchHead = new PageHeader
-                        {
-                            Glyph = '\uE721',
-                            Title = Lang.F("Hasil untuk \"{0}\"", q),
-                            Note = Lang.T("Menampilkan pengaturan yang cocok di semua kategori"),
-                            Tile = KitInk.Accent,
-                            Status = "",
-                        };
-                        searchHead.SetBounds(left, (int)y, rowW, (int)(86 * Ui));
-                        content.Controls.Add(searchHead);
-                        activeHeader = searchHead;
-                        y += (86 + Ink.Sp20) * Ui;
-
-                        int found = 0;
-                        EnsureSearchIndex();
-                        foreach (var s in Sections)
-                        {
-                            string kw;
-                            SectionKeywords.TryGetValue(s[0], out kw);
-                            bool secMatch = Lang.T(s[1]).IndexOf(q, StringComparison.CurrentCultureIgnoreCase) >= 0 || (kw != null && kw.IndexOf(q, StringComparison.CurrentCultureIgnoreCase) >= 0);
-                            var rows = new List<KitRow>();
-                            foreach (var part in PartsOf(s[0])) if (secMatch || PartMatches(part, q)) Build(part, rows, false);
-                            var hits = secMatch ? rows : rows.FindAll(r => r.Title.IndexOf(q, StringComparison.CurrentCultureIgnoreCase) >= 0 || r.Detail.IndexOf(q, StringComparison.CurrentCultureIgnoreCase) >= 0);
-                            if (!secMatch) foreach (var r in rows) if (!hits.Contains(r)) { if (r.Field != null && !r.Field.IsDisposed) r.Field.Dispose(); r.Dispose(); }
-                            if (hits.Count == 0) continue;
-                            found += hits.Count;
-                            activeGroupTile = SectionTileColor(s[0]);
-                            Caption(Lang.T(s[1]));
-                            Group(hits);
-                        }
-                        if (found > 0)
-                        {
-                            searchHead.Status = Lang.F("{0} hasil", found);
-                            searchHead.Invalidate();
-                        }
-                        else
-                        {
-                            searchHead.Status = Lang.T("0 hasil");
-                            searchHead.Invalidate();
-                            var empty = new SearchEmptyCard(
-                                Lang.T("Tidak ada yang cocok"),
-                                Lang.T("Coba kata kunci lain seperti tema, dock, sholat, atau dikte"),
-                                Ui);
-                            empty.SetBounds(left, (int)y, rowW, empty.Height);
-                            empty.Reflow();
-                            content.Controls.Add(empty);
-                            y += empty.Height + Ink.Sp20 * Ui;
-                        }
-                    }
+                    if (section == "search") FillSearch(appliedSearch);
                     else
                     {
                         section = NormalizeSection(section);
@@ -1349,13 +1510,18 @@ namespace Deskmate
                     Tile = sec != null && sec[4].Length > 0 ? Ink.Label(sec[4], true) : Color.Empty,
                     ShowPaletteDots = page == "look",
                 };
+                AddHeader(head);
+                tabFocus["head"] = head;
+            }
+
+            void AddHeader(PageHeader head)
+            {
                 head.AccessibleName = head.Title;
                 head.AccessibleDescription = head.Note;
-                head.SetBounds(left, (int)y, rowW, (int)(86 * Ui));
+                head.SetBounds(left, (int)y, rowW, head.PreferredHeight(Ui, rowW));
                 content.Controls.Add(head);
                 activeHeader = head;
-                tabFocus["head"] = head;
-                y += (86 + Ink.Sp20) * Ui;
+                y += head.Height + Ink.Sp20 * Ui;
             }
 
             void RefreshHeroStatus()
@@ -1366,7 +1532,9 @@ namespace Deskmate
                     if (activeHeader.Status != next)
                     {
                         activeHeader.Status = next;
-                        activeHeader.Invalidate();
+                        activeHeader.AccessibleDescription = next.Length > 0 ? next + ". " + activeHeader.Note : activeHeader.Note;
+                        if (Ink.TextScale > 1f) ReflowContent(true);
+                        else activeHeader.Invalidate();
                     }
                 }
             }
@@ -1430,6 +1598,7 @@ namespace Deskmate
                 building = false;
                 hub.Visible = false;
                 content.Visible = true;
+                PlaceSearchBox();
                 Invalidate(TopBarRect());
                 animateNextFill = true;
                 nextEntranceDir = dir;
@@ -1448,8 +1617,9 @@ namespace Deskmate
             // Section deck heading: category accent pill + real child Label + trailing hairline
             void Caption(string text)
             {
-                var cap = new DeckCaption(text, activeGroupTile, Ui);
-                cap.SetBounds(left, (int)y, rowW, cap.Height);
+                var cap = new DeckCaption(text, Ui);
+                cap.Location = new Point(left, (int)y);
+                cap.Reflow(rowW);
                 content.Controls.Add(cap);
                 y += cap.Height + 6 * Ui;
             }
@@ -1533,7 +1703,7 @@ namespace Deskmate
                         tiles[i] = KitInk.Accent;
                     }
                 }
-                int h = (int)(38 * Ui);
+                int h = (int)Math.Ceiling(FitLine(38 * Ui, Ink.Semi(12.5f * Ui), 14 * Ui));
                 int lastIdx = initialSelected;
                 var nav = new PartTabStrip { Labels = labels, Glyphs = glyphs, Tiles = tiles, Selected = initialSelected };
                 nav.SetBounds(left, (int)(y - Ink.Sp8 * Ui), rowW, h);
@@ -1592,8 +1762,8 @@ namespace Deskmate
                 char glyph = meta != null && meta[0].Length > 0 ? meta[0][0] : '\uE713';
                 Color tile = meta != null && meta[1].Length > 0 ? Ink.Label(meta[1], true) : Ink.Label("slate", true);
                 string sub = meta != null && meta.Length > 2 ? Lang.T(meta[2]) : "";
-                var banner = new PartBanner(glyph, tile, text, sub, withDivider, Ui);
-                banner.SetBounds(left, (int)y, rowW, banner.PreferredH);
+                var banner = new PartBanner(glyph, tile, text, sub, withDivider, Ui) { Tag = partId, Location = new Point(left, (int)y) };
+                banner.Reflow(rowW);
                 content.Controls.Add(banner);
                 y += banner.Height + Ink.Sp12 * Ui;
             }
@@ -1607,7 +1777,7 @@ namespace Deskmate
                 readonly float ui;
                 readonly Label titleLabel;
                 readonly Label subLabel;
-                public readonly int PreferredH;
+                readonly int preferredH;
 
                 public PartBanner(char glyph, Color tile, string title, string sub, bool divider, float ui)
                 {
@@ -1655,25 +1825,40 @@ namespace Deskmate
                         int subH = Math.Max((int)(18 * ui), subLabel.PreferredHeight);
                         subLabel.Height = subH;
                         Controls.Add(subLabel);
-                        PreferredH = topPad + Math.Max((int)(58 * ui), padY + titleH + subGap + subH + padY);
+                        preferredH = topPad + Math.Max((int)(58 * ui), padY + titleH + subGap + subH + padY);
                     }
                     else
                     {
-                        PreferredH = topPad + Math.Max((int)(48 * ui), padY * 2 + titleH);
-                        titleLabel.Location = new Point(tx, topPad + Math.Max(0, (PreferredH - topPad - titleH) / 2));
+                        preferredH = topPad + Math.Max((int)(48 * ui), padY * 2 + titleH);
+                        titleLabel.Location = new Point(tx, topPad + Math.Max(0, (preferredH - topPad - titleH) / 2));
                     }
                 }
 
-                public void Reflow()
+                public void Reflow(int width)
                 {
-                    if (subLabel != null) subLabel.Width = Math.Max(40, Width - subLabel.Left - (int)(12 * ui));
+                    int h = preferredH;
+                    if (Ink.TextScale > 1f)
+                    {
+                        int topPad = divider ? (int)(16 * ui) : 0;
+                        int padY = (int)(8 * ui);
+                        int textW = Math.Max(1, width - titleLabel.Left - (int)(12 * ui));
+                        titleLabel.MaximumSize = new Size(textW, 0);
+                        if (subLabel != null)
+                        {
+                            subLabel.AutoEllipsis = false;
+                            subLabel.Top = topPad + padY + titleLabel.Height + (int)(2 * ui);
+                            subLabel.Size = new Size(textW, subLabel.GetPreferredSize(new Size(textW, 0)).Height);
+                            h = Math.Max(h, subLabel.Bottom + padY);
+                        }
+                        else
+                        {
+                            h = Math.Max(h, topPad + titleLabel.Height + 2 * padY);
+                            titleLabel.Top = topPad + (h - topPad - titleLabel.Height) / 2;
+                        }
+                    }
+                    else if (subLabel != null) subLabel.Width = Math.Max(40, width - subLabel.Left - (int)(12 * ui));
+                    Size = new Size(width, h);
                     Invalidate();
-                }
-
-                protected override void OnResize(EventArgs e)
-                {
-                    base.OnResize(e);
-                    if (subLabel != null) subLabel.Width = Math.Max(40, Width - subLabel.Left - (int)(12 * ui));
                 }
 
                 protected override void OnPaint(PaintEventArgs e)
@@ -1716,7 +1901,7 @@ namespace Deskmate
                     nextSec[4].Length > 0 ? Ink.Label(nextSec[4], true) : Color.Empty);
                 footer.Picked += id => EnterSection(id, null, true, id == prevId ? -1 : 1);
                 footer.GoHub += delegate { ShowHub(true); };
-                footer.SetBounds(left, (int)(y + 4 * Ui), rowW, (int)(66 * Ui));
+                footer.SetBounds(left, (int)(y + 4 * Ui), rowW, SubMenuFooter.PreferredHeight(Ui));
                 content.Controls.Add(footer);
                 y = footer.Bottom + Ink.Sp12 * Ui;
             }
@@ -1728,23 +1913,35 @@ namespace Deskmate
                 int off = (int)(4 * Ui) - LabelPad(l);
                 l.Tag = off;
                 l.Location = new Point(left + off, (int)y);
+                SizeNote(l);
                 content.Controls.Add(l);
-                y += 22 * Ui;
+                y += Math.Max(22 * Ui, l.Height + 4 * Ui);
+            }
+
+            void SizeNote(Label l)
+            {
+                int w = Math.Max(1, rowW - (int)(8 * Ui));
+                var natural = l.GetPreferredSize(Size.Empty);
+                l.AutoSize = natural.Width <= w;
+                l.Size = l.AutoSize ? natural : new Size(w, l.GetPreferredSize(new Size(w, 0)).Height);
             }
 
             // Rows into one rounded category-cohesive card
             void Group(List<KitRow> rows)
             {
                 if (rows.Count == 0) return;
-                var g = new KitGroup { Left = left, Top = (int)y, Width = rowW, AccentTile = activeGroupTile };
+                var g = new KitGroup { Left = left, Top = (int)y, Width = rowW };
                 int top = 0;
+                bool anyGlyph = rows.Exists(x => x.Glyph != '\0');
                 foreach (var r in rows)
                 {
                     r.AccentTile = activeGroupTile;
+                    r.KeepWell = anyGlyph && r.Glyph == '\0';
                     r.Width = rowW;
                     r.Top = top;
                     r.Left = 0;
-                    PlaceField(r);
+                    r.Tag = new Size(r.Field == null ? 0 : r.Field.Width, r.Height);
+                    LayoutRow(r);
                     g.Controls.Add(r);
                     top += r.Height;
                 }
@@ -1753,12 +1950,55 @@ namespace Deskmate
                 y += top + Ink.Sp20 * Ui;
             }
 
+            void LayoutRow(KitRow r)
+            {
+                float s = Ui;
+                var preferred = (Size)r.Tag;
+                int pad = (int)Math.Ceiling(8 * s);
+                var field = r.Field;
+                r.StackField = false;
+                int height = preferred.Height;
+                if (Ink.TextScale > 1f)
+                {
+                    if (field != null)
+                    {
+                        field.Width = Math.Min(preferred.Width, Math.Max(1, r.Width - (int)(32 * s)));
+                        var button = field as KitButton;
+                        if (button != null && button.GetType() == typeof(KitButton))
+                        {
+                            int min = button.PreferredControlHeight((int)(ControlH * s), s);
+                            button.WrapLabel = button.Width < preferred.Width;
+                            button.Height = !button.WrapLabel ? min :
+                                Math.Max(min, KitInk.WrapH(button.Text, button.Font, button.Width - (int)Math.Ceiling(26 * s)) + (int)Math.Ceiling(14 * s));
+                        }
+                    }
+                    float textX = r.TextX(s);
+                    float fullW = r.Width - 16 * s - textX;
+                    float sideBySide = field == null ? fullW : r.Width - field.Width - 28 * s - textX;
+                    if (field != null && r.Title.Length > 0)
+                    {
+                        float titleW = TextRenderer.MeasureText(r.Title, Ink.Text(13 * s)).Width;
+                        if (r.Suffix.Length > 0) titleW += TextRenderer.MeasureText(r.Suffix, Ink.Text(9.5f * s)).Width;
+                        float detailW = TextRenderer.MeasureText(r.Detail, Ink.Text(11.5f * s)).Width;
+                        // Keep the title whole when possible; let the detail wrap beside the control.
+                        r.StackField = sideBySide < Math.Min(Math.Max(titleW, Math.Min(detailW, fullW / 2)), fullW);
+                    }
+                    // A pixel under the painted column, so rounding never wraps one more line than measured
+                    int textH = r.TextBlockHeight(s, (r.StackField ? fullW : sideBySide) - 1);
+                    height = Math.Max(height, Math.Max(textH, field == null ? 0 : field.Height) + 2 * pad);
+                    if (r.StackField) height = Math.Max(height, Math.Max(textH, (int)(28 * s)) + field.Height + 2 * pad);
+                }
+                r.Height = height;
+                PlaceField(r);
+            }
+
             void PlaceField(KitRow r)
             {
-                if (r.Field == null) return;
-                r.Field.Left = r.Width - r.Field.Width - (int)(16 * Ui);
-                r.Field.Top = (r.Height - r.Field.Height) / 2;
-                if (!r.Controls.Contains(r.Field)) r.Controls.Add(r.Field);
+                var field = r.Field;
+                if (field == null) return;
+                field.Left = r.Width - field.Width - (int)(16 * Ui);
+                field.Top = r.StackField ? r.Height - field.Height - (int)Math.Ceiling(8 * Ui) : (r.Height - field.Height) / 2;
+                if (!r.Controls.Contains(field)) r.Controls.Add(field);
             }
 
             // Row icons by source title
@@ -1771,18 +2011,18 @@ namespace Deskmate
                 new[] { "Menempel di tepi atas", "\uE840" }, new[] { "Menempel di tepi layar", "\uE840" }, new[] { "Sisakan ruang di tepi atas", "\uE73F" },
                 new[] { "Dock", "\uE90E" }, new[] { "Sisakan ruang untuk dock", "\uE73F" }, new[] { "Perbesar ikon", "\uE71E" }, new[] { "Ganti taskbar Windows", "\uE90E" },
                 new[] { "Letak", "\uE759" }, new[] { "Geser", "\uE759" }, new[] { "Jarak dari pojok", "\uE759" }, new[] { "Tinggi", "\uE759" }, new[] { "Urutan kartu", "\uE8CB" }, new[] { "Garis cahaya", "\uE781" }, new[] { "Posisi", "\uE759" }, new[] { "Lebar panel", "\uE740" }, new[] { "Layar", "\uE7F4" },
-                new[] { "Gaya tab", "\uECA5" }, new[] { "Dibuka di", "\uE8A7" }, new[] { "Pindah tab", "\uE8A9" },
+                new[] { "Dibuka di", "\uE8A7" }, new[] { "Pindah tab", "\uE8A9" },
                 new[] { "Lirik di island", "\uE8D6" }, new[] { "Cari lirik online", "\uE721" }, new[] { "Visualizer", "\uE9E9" },
                 new[] { "Notifikasi pesan", "\uE8BD" }, new[] { "Tampilkan isi pesan", "\uE8BD" }, new[] { "Caps Lock", "\uE765" }, new[] { "Ingatkan cabut charger", "\uE83E" }, new[] { "Cuaca dan hujan", "\uE753" }, new[] { "Mode rapat", "\uE720" },
-                new[] { "Num Lock, Scroll Lock", "\uE765" }, new[] { "Bahasa input", "\uE765" }, new[] { "Combo Ketikan", "\uE7FC" }, new[] { "Efek suara combo", "\uE767" }, new[] { "Kelas yang berlangsung", "\uE7BE" },
+                new[] { "Num Lock, Scroll Lock", "\uE765" }, new[] { "Bahasa input", "\uE765" }, new[] { "Combo ketikan", "\uE7FC" }, new[] { "Efek suara combo", "\uE767" }, new[] { "Kelas yang berlangsung", "\uE7BE" },
                 new[] { "Progres unduhan", "\uE896" }, new[] { "Riwayat clipboard", "\uE77F" }, new[] { "Flashdisk", "\uE88E" },
                 new[] { "Preview screenshot", "\uE91B" }, new[] { "Rak berkas", "\uE7B8" }, new[] { "Istirahat fokus", "\uE916" }, new[] { "Tahan notifikasi saat fokus", "\uE7E7" },
-                new[] { "Claude Code", "\uE756" }, new[] { "Kuota agent", "\uEC4A" }, new[] { "Menahan izin", "\uE72E" },
+                new[] { "Claude Code", "\uE756" }, new[] { "Kuota agen", "\uEC4A" }, new[] { "Menahan izin", "\uE72E" },
                 new[] { "Kulia", "\uE7BE" }, new[] { "Tugas dan jadwal", "\uE787" }, new[] { "Kolom tanggal", "\uE787" }, new[] { "Kolom selesai", "\uE73E" },
                 new[] { "Belum ada database", "\uE8F1" }, new[] { "Pengingat sholat", "\uE708" }, new[] { "Sholat", "\uE708" }, new[] { "Suara adzan", "\uE767" }, new[] { "Suara sebelum waktu", "\uE767" }, new[] { "Suara minum", "\uE767" }, new[] { "Suara istirahat mata", "\uE767" }, new[] { "Suara peregangan", "\uE767" }, new[] { "Tambah ibadah", "\uE710" }, new[] { "Nama", "\uE8AC" }, new[] { "Jam", "\uE823" }, new[] { "Hari", "\uE787" }, new[] { "Kota", "\uE707" }, new[] { "Ingatkan sebelum", "\uEA8F" },
                 new[] { "Minum air", "\uEB42" }, new[] { "Selang minum", "\uE916" }, new[] { "Target harian", "\uE73E" },
                 new[] { "Istirahat mata 20-20-20", "\uE890" }, new[] { "Peregangan", "\uE805" }, new[] { "Selang peregangan", "\uE916" },
-                new[] { "Tampil di rekaman layar", "\uE7F4" }, new[] { "Umumkan ke pembaca layar", "\uE7F5" }, new[] { "Kurangi gerak", "\uE7AD" }, new[] { "Gerak", "\uE7AD" },
+                new[] { "Tampil di rekaman layar", "\uE7F4" }, new[] { "Umumkan ke pembaca layar", "\uE7F5" }, new[] { "Kurangi gerak", "\uE7AD" }, new[] { "Gerak", "\uE7AD" }, new[] { "Intensitas gerak", "\uE7AD" },
                 new[] { "Ringkasan", "\uE80F" }, new[] { "Musik", "\uE8D6" }, new[] { "Agen", "\uE756" }, new[] { "Kuliah", "\uE7BE" },
                 new[] { "Pesan", "\uE8BD" }, new[] { "Rak", "\uE7B8" }, new[] { "Kontrol", "\uE9E9" }, new[] { "Pengingat", "\uEA8F" },
                 new[] { "HP", "\uE8EA" }, new[] { "Ubah", "\uE8AB" }, new[] { "Ubah format", "\uE8AB" },
@@ -1800,8 +2040,8 @@ namespace Deskmate
                 new[] { "Kustomisasi gamifikasi", "\uE7FC" }, new[] { "Overdrive / Fever Mode", "\uE945" }, new[] { "Finisher tombol Enter", "\uE751" },
                 new[] { "Profil suara", "\uE8D6" }, new[] { "Tes suara", "\uE767" }, new[] { "Mode penalti", "\uE72E" },
                 new[] { "Level, XP & Achievement", "\uE734" }, new[] { "Target ketikan harian", "\uE73E" }, new[] { "Target 100x combo harian", "\uE945" },
-                new[] { "Progres & Rekor", "\uE9D2" }, new[] { "Lencana", "\uE734" }, new[] { "Typing Sprint 30 Detik", "\uE916" }, new[] { "Reset statistik ketikan", "\uE7A7" },
-                new[] { "3 Prioritas Hari Ini", "\uE73A" }, new[] { "Statistik Fokus", "\uE916" },
+                new[] { "Progres & rekor", "\uE9D2" }, new[] { "Lencana", "\uE734" }, new[] { "Typing Sprint 30 detik", "\uE916" }, new[] { "Setel ulang statistik ketikan", "\uE7A7" },
+                new[] { "3 prioritas hari ini", "\uE73A" }, new[] { "Statistik fokus", "\uE916" },
             };
 
             static char GlyphFor(string title)
@@ -1809,7 +2049,8 @@ namespace Deskmate
                 foreach (var g in RowGlyphs)
                     if (Lang.T(g[0]) == title || g[0] == title) return g[1][0];
                 if (title.StartsWith("Deskmate")) return KitRow.MarkGlyph;
-                return '\uE713';
+                // No meaningful icon: no tile, rather than a generic gear
+                return '\0';
             }
 
             KitRow Row(string title, string detail, Control field)
@@ -1992,8 +2233,9 @@ namespace Deskmate
             KitSegmented Seg(string[] items, int selected, Action<int> changed)
             {
                 float w = 0;
-                foreach (var it in items) w = Math.Max(w, TextRenderer.MeasureText(it, Ink.Semi(12.5f * Ui)).Width);
-                var c = new KitSegmented { Items = items, Size = new Size((int)((w + 30 * Ui) * items.Length), (int)(ControlH * Ui)) };
+                Font font = Ink.Semi(12.5f * Ui);
+                foreach (var it in items) w = Math.Max(w, TextRenderer.MeasureText(it, font).Width);
+                var c = new KitSegmented { Items = items, Size = new Size((int)((w + 30 * Ui) * items.Length), (int)Math.Ceiling(FitLine(ControlH * Ui, font, 8 * Ui))) };
                 c.Selected = selected;
                 c.Changed += i => { if (!building) { changed(i); RefreshHeroStatus(); } };
                 return c;
@@ -2001,7 +2243,9 @@ namespace Deskmate
 
             KitSlider Slider(int min, int max, int step, int value, Func<int, string> fmt, Action<int> changed)
             {
-                var c = new KitSlider { Minimum = min, Maximum = max, Step = step, Value = Math.Max(min, Math.Min(max, value)), Format = fmt, ShowValue = true, Size = new Size((int)(270 * Ui), (int)(ControlH * Ui)) };
+                var c = new KitSlider { Minimum = min, Maximum = max, Step = step, Value = Math.Max(min, Math.Min(max, value)), Format = fmt, ShowValue = true };
+                // The track keeps its length; the value column grows to its widest text
+                c.Size = new Size((int)(270 * Ui + (c.ValueWidth(Ui) - 84 * Ui)), (int)Math.Ceiling(FitLine(ControlH * Ui, Ink.Text(12 * Ui), 8 * Ui)));
                 c.Changed += v => { if (!building) changed(v); };
                 c.Committed += delegate { if (!building) settings.FlushSave(); };
                 return c;
@@ -2013,7 +2257,8 @@ namespace Deskmate
                 c.Selected = selected;
                 float w = 0;
                 foreach (var it in items) w = Math.Max(w, TextRenderer.MeasureText(it + "  ▾", c.Font).Width);
-                c.Size = new Size((int)Math.Min(260 * Ui, w + 30 * Ui), (int)(ControlH * Ui));
+                c.Size = new Size((int)(Ink.TextScale <= 1f ? Math.Min(260 * Ui, w + 30 * Ui) : w + 30 * Ui),
+                    c.PreferredControlHeight((int)(ControlH * Ui), Ui));
                 c.Changed += i => { if (!building) { changed(i); RefreshHeroStatus(); } };
                 return c;
             }
@@ -2060,7 +2305,7 @@ namespace Deskmate
             KitRow ColorRow(string key, string title, string detail)
             {
                 var sw = new KitSwatch { Font = Ink.Text(12.5f * Ui), Value = island.CustomColor(key), Presets = SwatchPresets(key) };
-                sw.Size = new Size(TextRenderer.MeasureText("      #DDDDDD", sw.Font).Width + (int)(32 * Ui), (int)(ControlH * Ui));
+                sw.Size = new Size(TextRenderer.MeasureText("      #DDDDDD", sw.Font).Width + (int)(32 * Ui), sw.PreferredControlHeight((int)(ControlH * Ui), Ui));
                 sw.Picked += c => { island.SetCustomColor(key, c); BeginInvoke(new Action(Relayout)); };
                 var row = Row(title, detail, sw);
                 row.Glyph = '\uE790';
@@ -2079,7 +2324,7 @@ namespace Deskmate
             {
                 var field = new KitHotkey { Font = Ink.Text(12.5f * Ui) };
                 var row = Row(Lang.T(d.Name), HotkeyDetail(d), field);
-                field.Size = new Size(TextRenderer.MeasureText("Ctrl+Alt+Shift+PageDown", field.Font).Width + (int)(32 * Ui), (int)(ControlH * Ui));
+                field.Size = new Size(TextRenderer.MeasureText("Ctrl+Alt+Shift+PageDown", field.Font).Width + (int)(32 * Ui), field.PreferredControlHeight((int)(ControlH * Ui), Ui));
                 field.Combo = island.HotkeyText(d.Id);
                 field.Begin = delegate { island.HoldHotkeys(true); };
                 field.End = delegate { island.HoldHotkeys(false); };
@@ -2107,7 +2352,7 @@ namespace Deskmate
             KitButton Button(string text, bool primary, Action click)
             {
                 var b = new KitButton { Text = text, Primary = primary, Font = Ink.Text(12.5f * Ui) };
-                b.Size = new Size(TextRenderer.MeasureText(text, b.Font).Width + (int)(32 * Ui), (int)(ControlH * Ui));
+                b.Size = new Size(TextRenderer.MeasureText(text, b.Font).Width + (int)(32 * Ui), b.PreferredControlHeight((int)(ControlH * Ui), Ui));
                 b.Click += delegate { click(); };
                 return b;
             }

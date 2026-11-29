@@ -202,6 +202,7 @@ namespace Deskmate
             if (!wasDone && priorities[index].Done)
             {
                 RecordTaskDoneXp(35);
+                PriorityTick(index);
                 if (PrioritiesAllDone)
                 {
                     if (!Anim.Reduced) celebrateUtc = DateTime.UtcNow;
@@ -326,9 +327,13 @@ namespace Deskmate
 
         sealed class PriorityPromptDialog : KitWindow
         {
-            readonly KitText input = new KitText();
+            readonly Label lbl = new Label { AutoSize = false, UseMnemonic = false };
+            readonly KitText input = new KitText { BorderStyle = BorderStyle.None };
+            readonly Panel inputWell = new Panel();
             readonly KitButton addBtn = new KitButton { Primary = true };
             readonly KitButton cancelBtn = new KitButton();
+            readonly List<KitButton> chips = new List<KitButton>();
+            bool layingOut;
             public string EnteredTitle { get { return input.Text; } }
 
             public PriorityPromptDialog(List<string> suggestions)
@@ -340,90 +345,143 @@ namespace Deskmate
                 StartPosition = FormStartPosition.CenterScreen;
                 ShowInTaskbar = false;
                 TopMost = true;
+                AutoScroll = true;
 
-                int w = 380;
-                int y = 18;
-
-                var lbl = new Label
-                {
-                    Text = Lang.T("Fokus utama hari ini:"),
-                    Location = new Point(20, y),
-                    Size = new Size(w - 40, 20),
-                    Font = Ink.Text(13f),
-                    ForeColor = KitInk.Text,
-                    BackColor = KitInk.Window
-                };
+                lbl.Text = Lang.T("Fokus utama hari ini:");
                 Controls.Add(lbl);
-                y += 24;
-
-                input.Location = new Point(20, y);
-                input.Size = new Size(w - 40, 26);
-                input.Font = Ink.Text(13f);
-                input.BackColor = KitInk.Group;
-                input.ForeColor = KitInk.Text;
-                Controls.Add(input);
-                y += 34;
-
-                if (suggestions != null && suggestions.Count > 0)
+                input.AccessibleName = lbl.Text;
+                inputWell.Controls.Add(input);
+                inputWell.Paint += delegate(object sender, PaintEventArgs e)
                 {
-                    int cx = 20;
-                    for (int i = 0; i < suggestions.Count; i++)
+                    KitInk.Smooth(e.Graphics);
+                    KitInk.StrokeRound(e.Graphics, new RectangleF(0.5f, 0.5f, inputWell.Width - 1, inputWell.Height - 1),
+                        Ink.RadiusControl * Ui, input.Focused ? KitInk.Focus : KitInk.Line, 1f);
+                };
+                input.GotFocus += delegate { inputWell.Invalidate(); };
+                input.LostFocus += delegate { inputWell.Invalidate(); };
+                Controls.Add(inputWell);
+
+                if (suggestions != null)
+                {
+                    foreach (string s in suggestions)
                     {
-                        string s = suggestions[i];
-                        var chip = new KitButton
-                        {
-                            Text = s.Length > 24 ? s.Substring(0, 22) + "…" : s,
-                            Location = new Point(cx, y),
-                            Size = new Size((w - 48) / 2, 26),
-                            Font = Ink.Small(12f)
-                        };
+                        string title = s;
+                        var chip = new KitButton { Text = s.Length > 24 ? s.Substring(0, 22) + "…" : s, AccessibleName = s };
                         chip.Click += delegate
                         {
-                            input.Text = s;
+                            input.Text = title;
                             DialogResult = DialogResult.OK;
                             Close();
                         };
+                        chips.Add(chip);
                         Controls.Add(chip);
-                        if (i % 2 == 0)
-                        {
-                            cx += (w - 48) / 2 + 8;
-                        }
-                        else
-                        {
-                            cx = 20;
-                            y += 32;
-                        }
                     }
-                    if (suggestions.Count % 2 == 1) y += 32;
-                    y += 6;
                 }
 
                 addBtn.Text = Lang.T("Tambah");
-                addBtn.Size = new Size(88, 30);
-                addBtn.Location = new Point(w - 20 - 88 - 8 - 80, y);
-                addBtn.Font = Ink.Text(12.5f);
                 addBtn.Click += delegate
                 {
                     if (input.Text.Trim().Length == 0) return;
                     DialogResult = DialogResult.OK;
                     Close();
                 };
-                Controls.Add(addBtn);
-
                 cancelBtn.Text = Lang.T("Batal");
-                cancelBtn.Size = new Size(80, 30);
-                cancelBtn.Location = new Point(w - 20 - 80, y);
-                cancelBtn.Font = Ink.Text(12.5f);
                 cancelBtn.Click += delegate
                 {
                     DialogResult = DialogResult.Cancel;
                     Close();
                 };
+                // Dismiss left, confirm right
                 Controls.Add(cancelBtn);
-
+                Controls.Add(addBtn);
                 AcceptButton = addBtn;
                 CancelButton = cancelBtn;
-                ClientSize = new Size(w, y + 48);
+                Shown += delegate { input.Focus(); };
+            }
+
+            protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Relayout(); }
+
+            public override void Relayout()
+            {
+                if (!IsHandleCreated) return;
+                float s = Ui;
+                var max = MaxClientArea();
+                BackColor = KitInk.Window;
+                ForeColor = KitInk.Text;
+
+                lbl.Font = input.Font = Ink.Text(13f * s);
+                lbl.ForeColor = input.ForeColor = KitInk.Text;
+                lbl.BackColor = KitInk.Window;
+                input.BackColor = inputWell.BackColor = KitInk.Group;
+                foreach (var c in chips)
+                {
+                    c.Font = Ink.Text(12.5f * s);
+                    string title = c.AccessibleName;
+                    c.Text = Ink.TextScale <= 1f && title.Length > 24 ? title.Substring(0, 22) + "…" : title;
+                }
+                addBtn.Font = cancelBtn.Font = input.Font;
+                Native.ThemeScroll(this);
+                LayoutForm(Math.Min((int)Math.Round(400 * Math.Min(Ink.TextScale, 1.3f) * s), max.Width), max.Height, true);
+            }
+
+            protected override void OnResize(EventArgs e)
+            {
+                base.OnResize(e);
+                if (IsHandleCreated && !layingOut) LayoutForm(ClientSize.Width, ClientSize.Height, false);
+            }
+
+            void LayoutForm(int width, int room, bool natural)
+            {
+                if (width <= 0 || room <= 0) return;
+                layingOut = true;
+                SuspendLayout();
+                int scrollY = -AutoScrollPosition.Y;
+                AutoScrollPosition = Point.Empty;
+                int h = Arrange(width);
+                if (h > room) h = Arrange(Math.Max(1, width - SystemInformation.VerticalScrollBarWidth));
+                AutoScrollMinSize = h > room ? new Size(0, h) : Size.Empty;
+                if (natural) ClientSize = new Size(width, Math.Min(h, room));
+                ResumeLayout();
+                AutoScrollPosition = new Point(0, scrollY);
+                layingOut = false;
+                Invalidate(true);
+            }
+
+            int Arrange(int w)
+            {
+                float s = Ui;
+                int pad = (int)(20 * s), inner = Math.Max(1, w - 2 * pad);
+                int y = pad;
+                int lblH = Math.Max((int)(20 * s), KitInk.WrapH(lbl.Text, lbl.Font, inner));
+                lbl.SetBounds(pad, y, inner, lblH);
+                y += lblH + (int)(8 * s);
+
+                int inset = (int)Math.Round(10 * s);
+                int wellH = KitInk.ControlH(input.Font, Math.Max(input.PreferredHeight + 2, (int)(24 * s)), s);
+                inputWell.SetBounds(pad, y, inner, wellH);
+                input.SetBounds(inset, (wellH - input.PreferredHeight) / 2, Math.Max(1, inner - inset * 2), input.PreferredHeight);
+                y += wellH + (int)(16 * s);
+
+                // Suggestions: two columns of 36 px buttons, one column once a title doesn't fit half the width
+                int gap = (int)(8 * s), chipW = (inner - gap) / 2, cols = 2;
+                foreach (var c in chips)
+                {
+                    if (TextRenderer.MeasureText(c.Text, c.Font).Width + (int)(24 * s) > chipW) cols = 1;
+                }
+                if (cols == 1) chipW = inner;
+                int h = chips.Count > 0 ? chips[0].PreferredControlHeight((int)(36 * s), s) : 0;
+                for (int i = 0; i < chips.Count; i++)
+                    chips[i].SetBounds(pad + (i % cols) * (chipW + gap), y + (i / cols) * (h + gap), chipW, h);
+                if (chips.Count > 0) y += (chips.Count + cols - 1) / cols * (h + gap) + (int)(8 * s);
+
+                // Dismiss left, confirm right; stacked (dismiss first) when they can't share the row
+                int right = w - pad, bgap = (int)(12 * s), bh = addBtn.PreferredControlHeight((int)(36 * s), s);
+                int addW = Math.Min(inner, Math.Max((int)(96 * s), TextRenderer.MeasureText(addBtn.Text, addBtn.Font).Width + (int)(24 * s)));
+                int cancelW = Math.Min(inner, Math.Max((int)(96 * s), TextRenderer.MeasureText(cancelBtn.Text, cancelBtn.Font).Width + (int)(24 * s)));
+                bool stacked = cancelW + bgap + addW > inner;
+                cancelBtn.SetBounds(right - cancelW - (stacked ? 0 : addW + bgap), y, cancelW, bh);
+                addBtn.SetBounds(right - addW, stacked ? y + bh + bgap : y, addW, bh);
+                return addBtn.Bottom + pad;
             }
         }
     }

@@ -30,6 +30,8 @@ namespace Deskmate
         public double Seconds;
         // Tab its history lives in; -1 picks by view
         public int Page = -1;
+        // When a level-up card was set; its sheen runs once per value
+        public DateTime LevelUpUtc = DateTime.MinValue;
     }
 
     class Hit
@@ -72,8 +74,8 @@ namespace Deskmate
         bool animating;
 
         // Window and canvas
-        float scale = 1f;
-        Rectangle monitorPx;
+        float scale = 1f, monitorDpi = 1f;
+        Rectangle monitorPx, monitorWorkPx;
         IntPtr memDC, dib, oldBitmap;
         Bitmap canvas;
         Graphics g;
@@ -89,7 +91,7 @@ namespace Deskmate
         bool hitsOn;
 
         // Interaction
-        readonly List<Hit> hits = new List<Hit>();
+        List<Hit> hits = new List<Hit>();
         bool expanded, pointerInside, compactHoverExitPending;
         int page;
         PointF mouse = new PointF(-100, -100);
@@ -202,6 +204,8 @@ namespace Deskmate
             Native.SHAppBarMessage(0, ref abd);
             winProc = delegate(IntPtr hook, uint evt, IntPtr hwnd, int obj, int child, uint thread, uint time)
             {
+                // Hooks outlive an Island that was disposed without being closed
+                if (IsDisposed) return;
                 if (evt == 3)
                 {
                     // A topmost app can cover the island before the fullscreen debounce runs.
@@ -475,9 +479,11 @@ namespace Deskmate
                     if (expanded) WheelTab((short)((m.WParam.ToInt64() >> 16) & 0xFFFF));
                     m.Result = IntPtr.Zero;
                     return;
-                case 0x001A: // WM_SETTINGCHANGE: animation effects, light or dark
+                case 0x001A: // WM_SETTINGCHANGE: animation effects, light or dark, high contrast, text size
                     if (m.WParam.ToInt64() == 0x1043) { Anim.Read(settings); Kick(); }
                     else if (m.LParam != IntPtr.Zero && Marshal.PtrToStringUni(m.LParam) == "ImmersiveColorSet") OnColorSetChanged();
+                    if (SystemInformation.HighContrast != Ink.HighContrast) BeginInvoke(new Action(OnHighContrastChanged));
+                    if (Ink.ReadTextScale()) BeginInvoke(new Action(delegate { KitWindow.BroadcastThemeChange(); Kick(); }));
                     break;
                 case Native.WM_DPICHANGED:
                 case Native.WM_DISPLAYCHANGE:
@@ -574,12 +580,34 @@ namespace Deskmate
             var mi = new Native.MONITORINFO { cbSize = Marshal.SizeOf(typeof(Native.MONITORINFO)) };
             Native.GetMonitorInfo(mon, ref mi);
             monitorPx = Rectangle.FromLTRB(mi.rcMonitor.Left, mi.rcMonitor.Top, mi.rcMonitor.Right, mi.rcMonitor.Bottom);
-            float s = MonitorScale(mon);
-            if (canvas == null || Math.Abs(s - scale) > 0.001f)
-            {
-                scale = s;
-                CreateCanvas();
-            }
+            monitorWorkPx = Rectangle.FromLTRB(mi.rcWork.Left, mi.rcWork.Top, mi.rcWork.Right, mi.rcWork.Bottom);
+            monitorDpi = MonitorScale(mon);
+            ResizeIslandCanvas();
+        }
+
+        // Fit the expanded layout and its shadow before allocating the bitmap.
+        // At the default text size keep the existing per-monitor DPI geometry.
+        bool ResizeIslandCanvas()
+        {
+            float width = 2 * BaseHalf;
+            float height = MaxH;
+            if (PrompterOn) { width = Math.Max(width, PrompterMaxW); height = Math.Max(height, PrompterMaxH); }
+            int at = PlaceNow;
+            if (at == PlaceTopLeft || at == PlaceTopRight) width += placeInset;
+            float s = FitIslandScale(monitorDpi, Ink.TextScale, monitorWorkPx,
+                width + 2 * (Pad + 20), height + Gap + Pad + 20);
+            if (canvas != null && Math.Abs(s - scale) <= 0.001f) return false;
+            scale = s;
+            CreateCanvas();
+            ResetFrost();
+            return true;
+        }
+
+        static float FitIslandScale(float dpi, float text, Rectangle room, float layoutWidth, float layoutHeight)
+        {
+            if (text <= 1f || room.IsEmpty) return dpi;
+            return Math.Min(dpi * text, Math.Min(Math.Max(1, room.Width - 4) / layoutWidth,
+                Math.Max(1, room.Height - 4) / layoutHeight));
         }
 
         static float MonitorScale(IntPtr mon)

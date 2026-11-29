@@ -28,6 +28,7 @@ namespace Deskmate
         public readonly HashSet<string> TurnFiles = new HashSet<string>();
         public int TurnCommands, TurnFailed;
         public DateTime StartedUtc, LastUtc, TurnStartedUtc;
+        public readonly Roller PlanRoll = new Roller(0.25, false);
     }
 
     // Permission prompt held until answered

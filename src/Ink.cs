@@ -30,6 +30,7 @@ namespace Deskmate
         public Tone OnGlass()
         {
             var t = (Tone)MemberwiseClone();
+            if (Ink.HighContrast) return t;
             if (IsDark) t.Text = Ink.Mix(Text, Color.White, 0.6f);
             t.Sub = Color.FromArgb(Math.Max((int)Sub.A, 240), Sub);
             return t;
@@ -89,6 +90,31 @@ namespace Deskmate
                 Line = Color.FromArgb(24, Plum),
             });
         }
+
+        // Windows High Contrast: every slot comes from the user's system palette, opaque
+        public static Tone System()
+        {
+            return new Tone
+            {
+                Bg = SystemColors.Window,
+                Text = SystemColors.WindowText,
+                Sub = SystemColors.WindowText,
+                Faint = SystemColors.WindowText,
+                Fill = SystemColors.ButtonFace,
+                FillHover = SystemColors.Highlight,
+                Line = SystemColors.WindowText,
+                Quaternary = SystemColors.GrayText,
+                FillPressed = SystemColors.Highlight,
+                Highlight = Color.Transparent,
+                Lip = Color.Transparent,
+                Accent = SystemColors.Highlight,
+                OnAccent = SystemColors.HighlightText,
+                Progress = SystemColors.Highlight,
+                Positive = SystemColors.WindowText,
+                Negative = SystemColors.WindowText,
+                Warning = SystemColors.WindowText,
+            };
+        }
     }
 
     // Vector symbols drawn as cached paths
@@ -107,7 +133,9 @@ namespace Deskmate
         static Color? accent;
         // Glass veil: wallpaper-tinted while wallpaper sync is on, else the tone's own background
         public static Color? VeilTint;
-        public static Color Veil { get { return VeilTint ?? Base.Bg; } }
+        public static Color Veil { get { return HighContrast ? Base.Bg : VeilTint ?? Base.Bg; } }
+        // Windows High Contrast is on: inks follow SystemColors, glass and tints stand down
+        public static bool HighContrast;
         // Theme pack colors; "card." keys style the light cards
         static Dictionary<string, string> pack = new Dictionary<string, string>();
 
@@ -192,12 +220,21 @@ namespace Deskmate
         {
             Color c;
             foreach (var row in Labels)
-                if (string.Equals(row[0], key, StringComparison.OrdinalIgnoreCase) && ParseRgb(row[light ? 3 : 2], out c)) return c;
+                if (string.Equals(row[0], key, StringComparison.OrdinalIgnoreCase) && ParseRgb(row[light ? 3 : 2], out c))
+                    // High Contrast: system colours only, so every tag and category tile is Highlight
+                    return HighContrast ? SystemColors.Highlight : c;
             return Color.Empty;
         }
 
-        // Whichever brand ink wins on a filled swatch: tinted night or ivory, by WCAG contrast
-        public static Color On(Color fill) { return Island.Contrast(fill, Tone.Night) >= Island.Contrast(fill, Tone.Ivory) ? Tone.Night : Tone.Ivory; }
+        // Whichever brand ink wins on a filled swatch: tinted night or ivory, by WCAG contrast.
+        // High Contrast: HighlightText on Highlight, else whichever system ink reads on the fill.
+        public static Color On(Color fill)
+        {
+            if (HighContrast)
+                return fill.ToArgb() == SystemColors.Highlight.ToArgb() ? SystemColors.HighlightText
+                    : Island.Contrast(fill, SystemColors.WindowText) >= Island.Contrast(fill, SystemColors.Window) ? SystemColors.WindowText : SystemColors.Window;
+            return Island.Contrast(fill, Tone.Night) >= Island.Contrast(fill, Tone.Ivory) ? Tone.Night : Tone.Ivory;
+        }
 
         // Markers drawn onto user images (screenshots, photos): theme-independent, vivid but not neon,
         // so a stroke survives both white documents and dark apps. Name (Lang key), hex.
@@ -265,6 +302,14 @@ namespace Deskmate
         public static void Apply(bool light)
         {
             Epoch++;
+            HighContrast = System.Windows.Forms.SystemInformation.HighContrast;
+            if (HighContrast)
+            {
+                Base = Tone.System();
+                Flip = Tone.System();
+                Light = !Base.IsDark;
+                return;
+            }
             Light = light;
             Base = light ? Tone.Paper() : Tone.Dark();
             Flip = light ? Tone.Dark() : Tone.Paper();
@@ -320,8 +365,44 @@ namespace Deskmate
         // Integer keys: no string per lookup
         static readonly Dictionary<int, Font> fonts = new Dictionary<int, Font>();
 
+        // Windows "Text size" (Settings > Accessibility), 100-225 %; multiplies reading text, never icon glyphs.
+        public static float TextScale = 1f;
+        const float MaxTextScale = 2.25f;
+        [ThreadStatic] static bool useLayoutText;
+
+        // The Island scales its whole logical layout. Do not multiply its fonts again.
+        internal struct LayoutText : IDisposable
+        {
+            readonly bool previous;
+            internal LayoutText(bool unscaled)
+            {
+                previous = useLayoutText;
+                useLayoutText = unscaled;
+            }
+            public void Dispose() { useLayoutText = previous; }
+        }
+        const string AccessibilityKey = @"Software\Microsoft\Accessibility";
+
+        // Re-reads the Windows text size; true when it changed, so callers relayout and repaint
+        public static bool ReadTextScale()
+        {
+            float k = 1f;
+            try
+            {
+                using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(AccessibilityKey))
+                    if (key != null) k = Convert.ToInt32(key.GetValue("TextScaleFactor", 100)) / 100f;
+            }
+            catch (Exception) { }
+            k = Math.Max(1f, Math.Min(MaxTextScale, k));
+            if (Math.Abs(k - TextScale) < 0.001f) return false;
+            TextScale = k;
+            Epoch++;
+            return true;
+        }
+
         public static void Init()
         {
+            ReadTextScale();
             // Ask for the few families we use; enumerating every installed font costs seconds on a cold logon
             var have = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
             families[FDisplay] = Pick(have, "Segoe UI Variable Display Semibold", "Segoe UI Variable Display Semib", "Segoe UI Semibold", "Segoe UI");
@@ -376,6 +457,7 @@ namespace Deskmate
 
         static Font Get(int family, float px)
         {
+            if (family != FIcons && !useLayoutText) px *= TextScale;
             int key = family * 100000 + (int)Math.Round(px * 10);
             Font f;
             if (!fonts.TryGetValue(key, out f))

@@ -168,7 +168,7 @@ namespace Deskmate
             return h;
         }
 
-        const float AgentHookH = 44, AgentEmptyH = 110;
+        const float AgentHookH = 44, AgentEmptyH = 166;
 
         bool AgentHookFailed { get { return hub != null && hub.Error != null; } }
         float AgentSessionOffset() { return QuotaBlockH() + (AgentHookFailed ? AgentHookH : 0); }
@@ -192,7 +192,7 @@ namespace Deskmate
             var list = SortedSessions();
             if (list.Count == 0)
             {
-                EmptyState(new RectangleF(0, y, w, AgentEmptyH), Ink.IcoTerminal, Lang.T("Belum ada sesi agen"), linked.Length > 0 ? Lang.T("Terhubung: ") + linked : Lang.T("Belum terhubung · tray > Hubungkan agen"));
+                EmptyState(new RectangleF(0, y, w, AgentEmptyH), Ink.IcoTerminal, Lang.T("Belum ada sesi agen"), linked.Length > 0 ? Lang.T("Terhubung: ") + linked : Lang.T("Belum terhubung"), Lang.T("Atur agen"), "agentLink", OpenAgentSettings, PillKind.Primary);
             }
             for (int i = 0; i < list.Count; i++)
             {
@@ -259,7 +259,7 @@ namespace Deskmate
                 string toggle = "plan" + s.Id;
                 var chip = new RectangleF(w - 26 - 56, cy + 17, 56, 18);
                 AddHit(chip, toggle, delegate { planOpen = planOpen == session.Id ? null : session.Id; Kick(); });
-                p.TextRight(PlanCount(s) + (planOpen == s.Id ? "  ▴" : "  ▾"), Ink.Semi(11f), Hover(toggle) ? p.T.Text : p.T.Sub, w - 26, cy + 26);
+                DrawRolled(s.PlanRoll, PlanCount(s) + (planOpen == s.Id ? "  ▴" : "  ▾"), 0, Ink.Semi(11f), Hover(toggle) ? p.T.Text : p.T.Sub, w - 26, cy + 26, 2000, StringAlignment.Far, DateTime.UtcNow);
                 if (planOpen == s.Id) DrawPlanList(s, 60, cy + 38, w - 60 - 26);
             }
             if (divider) g.DrawLine(p.P(p.T.Line, 1f), 60, y + rowH - 0.5f, w - 26, y + rowH - 0.5f);
@@ -333,7 +333,7 @@ namespace Deskmate
             }
             if (state == DataState.Failed)
             {
-                EmptyState(new RectangleF(0, PanelTop, w, h - PanelTop), Ink.IcoCalendar, Lang.T("Tugas gagal dimuat"), taskNote, Lang.T("Coba lagi"), "retry", delegate { RefreshAll(1); }, PillKind.Secondary);
+                EmptyState(new RectangleF(0, PanelTop, w, h - PanelTop), Ink.IcoCalendar, Lang.T("Tugas gagal dimuat"), taskNote, Lang.T("Coba lagi"), "retry", delegate { RefreshAll(1); }, PillKind.Primary);
                 return;
             }
             if (state == DataState.Loading)
@@ -348,7 +348,7 @@ namespace Deskmate
             }
             if (state == DataState.Empty)
             {
-                EmptyState(new RectangleF(0, PanelTop, w, h - PanelTop), Ink.IcoCalendar, Lang.T("Tidak ada tugas aktif"), taskNote ?? (OnlyKuliaTasks ? Lang.T("Diperbarui tiap 10 menit") : Lang.T("Diperbarui tiap 15 menit")), Lang.T("+ Tugas"), "addTaskEmpty", delegate { OpenWork(0); }, PillKind.Secondary);
+                EmptyState(new RectangleF(0, PanelTop, w, h - PanelTop), Ink.IcoCalendar, Lang.T("Tidak ada tugas aktif"), taskNote ?? (OnlyKuliaTasks ? Lang.T("Diperbarui tiap 10 menit") : Lang.T("Diperbarui tiap 15 menit")), Lang.T("+ Tugas"), "addTaskEmpty", delegate { OpenWork(0); }, PillKind.Primary);
                 return;
             }
 
@@ -363,11 +363,11 @@ namespace Deskmate
             }
             string countText = tasks.Count == 1 ? Lang.T("1 tugas") : Lang.F("{0} tugas", tasks.Count);
             float countW = p.Measure(countText, Ink.Semi(11.5f));
-            p.Text(countText, Ink.Semi(11.5f), p.T.Sub, 22, barCy, countW + 8, StringAlignment.Near);
+            DrawRolled(taskCountRoll, countText, 0, Ink.Semi(11.5f), p.T.Sub, 22, barCy, countW + 8, StringAlignment.Near, DateTime.UtcNow);
             if (dueToday > 0)
             {
                 string tdText = "· " + dueToday + " " + Lang.T("hari ini");
-                p.Text(tdText, Ink.Semi(11.5f), p.T.Accent, 22 + countW + 6, barCy, 130, StringAlignment.Near);
+                DrawRolled(dueTodayRoll, tdText, 0, Ink.Semi(11.5f), p.T.Accent, 22 + countW + 6, barCy, 130, StringAlignment.Near, DateTime.UtcNow);
             }
 
             string addLbl = Lang.T("+ Tugas");
@@ -394,7 +394,7 @@ namespace Deskmate
             var shown = FilteredTasks();
             if (shown.Count == 0)
             {
-                EmptyState(new RectangleF(0, PanelTop + TaskBarH, w, h - PanelTop - TaskBarH), Ink.IcoCalendar, Lang.T("Tidak ada tugas untuk filter ini"), "", Lang.T("Tampilkan semua"), "resetTaskFilter", delegate { taskFilter = 0; taskScroll.Snap(0); Kick(); }, PillKind.Secondary);
+                EmptyState(new RectangleF(0, PanelTop + TaskBarH, w, h - PanelTop - TaskBarH), Ink.IcoCalendar, Lang.T("Tidak ada tugas untuk filter ini"), "", Lang.T("Tampilkan semua"), "resetTaskFilter", delegate { taskFilter = 0; taskScroll.Snap(0); Kick(); }, PillKind.Primary);
                 return;
             }
 
@@ -553,7 +553,7 @@ namespace Deskmate
                 EmptyState(new RectangleF(0, PanelTop, w, h - PanelTop), Ink.IcoLock, Lang.T("Akses notifikasi ditolak"), Lang.T("Pengaturan Windows > Privasi > Notifikasi"), Lang.T("Buka pengaturan"), "notifPerm", delegate
                 {
                     try { Process.Start("ms-settings:privacy-notifications"); } catch (Exception ex) { Log.Write("settings: " + ex.Message); }
-                }, PillKind.Secondary);
+                }, PillKind.Primary);
                 return;
             }
             if (notifs.Count == 0)
@@ -561,7 +561,7 @@ namespace Deskmate
                 // A read failure is not an empty inbox; never claim "no messages" for it
                 if (notifWatcher.Failing)
                 {
-                    EmptyState(new RectangleF(0, PanelTop, w, h - PanelTop), Ink.IcoBell, Lang.T("Pesan tidak bisa dibaca"), Lang.T("Notifikasi Windows tidak menjawab. Deskmate mencoba lagi otomatis."), Lang.T("Coba lagi"), "notifRetry", delegate { notifWatcher.Refresh(); }, PillKind.Secondary);
+                    EmptyState(new RectangleF(0, PanelTop, w, h - PanelTop), Ink.IcoBell, Lang.T("Pesan tidak bisa dibaca"), Lang.T("Notifikasi Windows tidak menjawab. Deskmate mencoba lagi otomatis."), Lang.T("Coba lagi"), "notifRetry", delegate { notifWatcher.Refresh(); }, PillKind.Primary);
                     return;
                 }
                 EmptyState(new RectangleF(0, PanelTop, w, h - PanelTop), Ink.IcoBell, Lang.T("Belum ada pesan"), Lang.T("WhatsApp, Telegram, Discord, Teams, email"));

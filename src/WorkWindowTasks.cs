@@ -76,6 +76,7 @@ namespace Deskmate
             rail.Items = railItems;
             rail.Selected = activeRailKey;
             rail.Invalidate();
+            FitRail();
         }
 
         void RefillTasks(string keepId)
@@ -154,7 +155,7 @@ namespace Deskmate
             else
             {
                 title.Subtitle = openCount == 0 ? Lang.T("Tidak ada tugas aktif") : (openCount == 1 ? "1 " + Lang.T("tugas aktif") : openCount + " " + Lang.T("tugas aktif"));
-                if (activeRailKey == "today") title.Subtitle = DateTime.Today.ToString("dddd, d MMMM", CultureInfo.CurrentCulture) + "  \u00B7  " + title.Subtitle;
+                if (activeRailKey == "today") title.Subtitle = DateTime.Today.ToString("dddd, d MMMM", Fmt.Id) + "  \u00B7  " + title.Subtitle;
             }
             title.Invalidate();
 
@@ -387,7 +388,8 @@ namespace Deskmate
             pendingDone.Add(t.Id);
             taskView.MarkCompleting(t.Id, true);
             completeTimer.Stop();
-            completeTimer.Interval = (int)(420 * Anim.Pace);
+            // The ritual needs the tick, strike and dissolve before the row leaves
+            completeTimer.Interval = (int)((Anim.JuiceScale > 0f ? 760 : 420) * Anim.Pace);
             completeTimer.Start();
         }
 
@@ -525,7 +527,7 @@ namespace Deskmate
                 string currentNotes = t.Notes ?? "";
                 if (id != null && draft.NotesChanged && currentNotes != originalNotes && currentNotes != draft.Notes)
                 {
-                    if (!KitAsk.Confirm(dlg, Lang.T("Catatan berubah saat sinkronisasi. Simpan versi Anda?"), "Simpan", "Lanjut mengedit"))
+                    if (!KitAsk.Confirm(dlg, Lang.T("Catatan berubah saat sinkronisasi. Simpan versi kamu?"), "Simpan", "Lanjut mengedit", danger: false))
                         return Lang.T("Perubahan belum disimpan.");
                     // The dialog pumps UI messages, which can apply another sync result.
                     t = FindTask(id);
@@ -758,7 +760,7 @@ namespace Deskmate
         void LayoutBoard()
         {
             if (boardLanes.Count == 0) return;
-            int width = (int)(254 * Ui), gap = (int)(8 * Ui);
+            int width = (int)(254 * Ui * Math.Min(Ink.TextScale, 1.4f)), gap = (int)(8 * Ui);
             int totalWidth = boardLanes.Count * (width + gap) - gap;
             int offset = Math.Min(-board.AutoScrollPosition.X, Math.Max(0, totalWidth - board.ClientSize.Width));
             int height = board.ClientSize.Height - (totalWidth > board.ClientSize.Width ? SystemInformation.HorizontalScrollBarHeight : 0);
@@ -781,7 +783,10 @@ namespace Deskmate
             t.DoneAt = t.Done ? (DateTime?)DateTime.Now : null;
             t.UpdatedUtc = DateTime.UtcNow;
             t.Dirty = true;
-            if (Changed(t.Id) && t.Done) ToastDone(new List<TodoItem> { t });
+            if (Changed(t.Id) && t.Done)
+            {
+                ToastDone(new List<TodoItem> { t });
+            }
         }
 
         void MoveBoardCard(string id, string list, string anchorId, bool after)
@@ -1065,22 +1070,11 @@ namespace Deskmate
                 MaximizeBox = false; MinimizeBox = false;
                 StartPosition = FormStartPosition.CenterParent;
                 ShowInTaskbar = false;
-                float s = Ui;
-                ClientSize = new Size((int)(360 * s), (int)(136 * s));
-                inputWell = new Rectangle((int)(20 * s), (int)(18 * s), (int)(320 * s), (int)(36 * s));
                 input.BorderStyle = BorderStyle.None;
                 input.Text = initial ?? "";
                 input.Placeholder = placeholder ?? "";
-                input.Font = UiFont(Ink.Body.Size);
-                input.BackColor = KitInk.Group;
-                input.ForeColor = KitInk.Text;
-                input.SetBounds(inputWell.X + (int)(12 * s), 0, inputWell.Width - (int)(24 * s), input.PreferredHeight);
-                input.Top = inputWell.Y + (inputWell.Height - input.Height) / 2;
                 okBtn.Text = Lang.T("Simpan");
                 cancelBtn.Text = Lang.T("Batal");
-                okBtn.Font = cancelBtn.Font = UiFont(Ink.Callout.Size);
-                cancelBtn.SetBounds((int)(150 * s), (int)(78 * s), (int)(85 * s), (int)(34 * s));
-                okBtn.SetBounds((int)(245 * s), (int)(78 * s), (int)(95 * s), (int)(34 * s));
                 okBtn.Click += delegate
                 {
                     if (!this.allowEmpty && Value.Length == 0) return;
@@ -1097,6 +1091,42 @@ namespace Deskmate
                 // The input's accent edge follows focus, like the composer in WorkWindow
                 input.GotFocus += delegate { Invalidate(Rectangle.Inflate(inputWell, 2, 2)); };
                 input.LostFocus += delegate { Invalidate(Rectangle.Inflate(inputWell, 2, 2)); };
+            }
+
+            protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Relayout(); }
+
+            // Field, then dismiss and save on one row; at a large text size the buttons stack, dismiss first
+            public override void Relayout()
+            {
+                if (!IsHandleCreated) return;
+                float s = Ui;
+                BackColor = KitInk.Window;
+                int pad = (int)(20 * s), gap = (int)(10 * s), w = (int)(360 * s), inner = w - 2 * pad;
+                input.Font = Ink.Text(13.5f * s);
+                input.BackColor = KitInk.Group;
+                input.ForeColor = KitInk.Text;
+                inputWell = new Rectangle(pad, (int)(18 * s), inner, KitInk.ControlH(input.Font, (int)(36 * s), s));
+                input.SetBounds(inputWell.X + (int)(12 * s), 0, inputWell.Width - (int)(24 * s), input.PreferredHeight);
+                input.Top = inputWell.Y + (inputWell.Height - input.Height) / 2;
+                okBtn.Font = cancelBtn.Font = Ink.Text(12.5f * s);
+                int btnH = okBtn.PreferredControlHeight((int)(34 * s), s);
+                int cancelW = Math.Max((int)(85 * s), TextRenderer.MeasureText(cancelBtn.Text, cancelBtn.Font).Width + (int)(24 * s));
+                int okW = Math.Max((int)(95 * s), TextRenderer.MeasureText(okBtn.Text, okBtn.Font).Width + (int)(24 * s));
+                int y = inputWell.Bottom + (int)(24 * s);
+                if (cancelW + gap + okW <= inner)
+                {
+                    okBtn.SetBounds(w - pad - okW, y, okW, btnH);
+                    cancelBtn.SetBounds(okBtn.Left - gap - cancelW, y, cancelW, btnH);
+                    y += btnH;
+                }
+                else
+                {
+                    cancelBtn.SetBounds(pad, y, inner, btnH);
+                    okBtn.SetBounds(pad, y + btnH + gap, inner, btnH);
+                    y += 2 * btnH + gap;
+                }
+                ClientSize = new Size(w, y + (int)(24 * s));
+                Invalidate();
             }
 
             protected override void OnPaintBackground(PaintEventArgs e)

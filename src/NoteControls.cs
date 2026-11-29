@@ -142,7 +142,57 @@ namespace Deskmate
             if (i > 0 && string.Equals(Selected, next, StringComparison.OrdinalIgnoreCase)) next = "";
             Selected = next;
             Invalidate();
+            AccessibilityNotifyClients(AccessibleEvents.Selection, SelectedIndex());
+            AccessibilityNotifyClients(AccessibleEvents.Focus, SelectedIndex());
             if (Picked != null) Picked(Selected);
+        }
+
+        // Each dot is a named radio button for screen readers: name = the colour's label
+        protected override AccessibleObject CreateAccessibilityInstance() { return new StripAccessible(this); }
+
+        sealed class StripAccessible : ControlAccessibleObject
+        {
+            readonly NoteColorStrip strip;
+            public StripAccessible(NoteColorStrip owner) : base(owner) { strip = owner; }
+            public override int GetChildCount() { return NotePalette.Keys.Length; }
+            public override AccessibleObject GetChild(int index) { return index >= 0 && index < NotePalette.Keys.Length ? new DotAccessible(strip, this, index) : null; }
+            public override string Value { get { return NotePalette.NameOf(NotePalette.Keys[strip.SelectedIndex()], true); } }
+        }
+
+        sealed class DotAccessible : AccessibleObject
+        {
+            readonly NoteColorStrip strip;
+            readonly AccessibleObject parent;
+            readonly int index;
+
+            public DotAccessible(NoteColorStrip owner, AccessibleObject parent, int index) { strip = owner; this.parent = parent; this.index = index; }
+
+            public override AccessibleObject Parent { get { return parent; } }
+            public override string Name { get { return NotePalette.NameOf(NotePalette.Keys[index], true); } }
+            public override AccessibleRole Role { get { return AccessibleRole.RadioButton; } }
+            public override string DefaultAction { get { return Lang.T("Pilih"); } }
+
+            public override AccessibleStates State
+            {
+                get
+                {
+                    var s = AccessibleStates.Focusable | AccessibleStates.Selectable;
+                    if (strip.SelectedIndex() == index) s |= AccessibleStates.Checked | AccessibleStates.Selected | (strip.Focused ? AccessibleStates.Focused : 0);
+                    return s;
+                }
+            }
+
+            public override Rectangle Bounds
+            {
+                get
+                {
+                    var c = strip.Center(index);
+                    int r = (int)Math.Ceiling(10f * strip.Ui);
+                    return strip.RectangleToScreen(new Rectangle((int)c.X - r, (int)c.Y - r, r * 2, r * 2));
+                }
+            }
+
+            public override void DoDefaultAction() { if (strip.SelectedIndex() != index) strip.Pick(index); }
         }
 
         protected override bool IsInputKey(Keys key) { return key == Keys.Left || key == Keys.Right || base.IsInputKey(key); }
@@ -331,7 +381,7 @@ namespace Deskmate
                 for (int i = 0; i < items.Count; i++)
                 {
                     var n = items[i];
-                    int h = (int)((n.Preview.Length > 0 ? 72 : 56) * s);
+                    int h = (int)((n.Preview.Length > 0 ? 72 * s + PreviewGrow(s) : 56 * s) + TitleGrow(s) + MetaGrow(s));
                     rows.Add(new Rw { Note = n, Y = (int)y, H = h });
                     y += h;
                 }
@@ -639,26 +689,33 @@ namespace Deskmate
             float contentW = Math.Max(20, pill.Right - 10 * s - left);
             float titleW = Math.Max(20, titleRight - left);
 
-            KitInk.Draw(g, n.Title, Ink.Semi(13.5f * s), KitInk.Text, new RectangleF(left, top + 7 * s, titleW, 22 * s), ContentAlignment.MiddleLeft);
+            float gt = TitleGrow(s);
+            KitInk.Draw(g, n.Title, Ink.Semi(13.5f * s), KitInk.Text, new RectangleF(left, top + 7 * s, titleW, 22 * s + gt), ContentAlignment.MiddleLeft);
 
             if (n.Preview.Length > 0)
             {
-                KitInk.Draw(g, n.Preview, Ink.Text(12f * s), KitInk.Sub, new RectangleF(left, top + 28 * s, contentW, 18 * s), ContentAlignment.MiddleLeft);
-                DrawMetaLine(g, n, left, top + 47 * s, contentW, s);
+                float gp = PreviewGrow(s);
+                KitInk.Draw(g, n.Preview, Ink.Text(12f * s), KitInk.Sub, new RectangleF(left, top + 28 * s + gt, contentW, 18 * s + gp), ContentAlignment.MiddleLeft);
+                DrawMetaLine(g, n, left, top + 47 * s + gt + gp, contentW, s);
             }
             else
             {
-                DrawMetaLine(g, n, left, top + 30 * s, contentW, s);
+                DrawMetaLine(g, n, left, top + 30 * s + gt, contentW, s);
             }
         }
 
+        // Growth past the 100 % line boxes (title 22, preview 18, meta 17) at a larger Windows text size
+        static float TitleGrow(float s) { return KitInk.LineH(Ink.Semi(13.5f * s), 22 * s, s) - 22 * s; }
+        static float PreviewGrow(float s) { return KitInk.LineH(Ink.Text(12f * s), 18 * s, s) - 18 * s; }
+        static float MetaGrow(float s) { return KitInk.LineH(Ink.Small(11f * s), 17 * s, s) - 17 * s; }
+
         static void DrawMetaLine(Graphics g, NoteInfo n, float x, float y, float w, float s)
         {
-            string meta = n.Time.ToString("d MMM", CultureInfo.CurrentCulture);
+            string meta = n.Time.ToString("d MMM", Fmt.Id);
             if (n.CheckTotal > 0) meta += "  \u00B7  \u2713 " + n.CheckDone + "/" + n.CheckTotal;
             string tags = NotePalette.FormatTags(n.Labels);
             if (tags.Length > 0) meta += "  \u00B7  " + tags;
-            KitInk.Draw(g, meta, Ink.Small(11f * s), KitInk.Faint, new RectangleF(x, y, w, 17 * s), ContentAlignment.MiddleLeft);
+            KitInk.Draw(g, meta, Ink.Small(11f * s), KitInk.Faint, new RectangleF(x, y, w, 17 * s + MetaGrow(s)), ContentAlignment.MiddleLeft);
         }
 
         protected override void OnMouseMove(MouseEventArgs e)

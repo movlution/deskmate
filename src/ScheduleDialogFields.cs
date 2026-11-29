@@ -75,12 +75,9 @@ namespace Deskmate
                     g.Clear(KitInk.Window);
                     var r = new RectangleF(0.75f, 0.75f, Width - 1.5f, Height - 1.5f);
                     float rad = Math.Min(10f * uiScale, r.Height / 2f);
-                    using (var path = Ink.Round(r, rad))
-                    {
-                        using (var b = new SolidBrush(KitInk.Group)) g.FillPath(b, path);
-                        Color border = invalid ? Ink.Base.Negative : focused ? KitInk.Accent : KitInk.Line;
-                        using (var pen = new Pen(border, focused ? 1.6f : 1f)) g.DrawPath(pen, path);
-                    }
+                    KitInk.FillRound(g, r, rad, KitInk.Group);
+                    Color border = invalid ? Ink.Base.Negative : focused ? KitInk.Accent : KitInk.Line;
+                    KitInk.StrokeRound(g, r, rad, border, focused ? 1.6f : 1f);
                 }
             }
 
@@ -164,19 +161,15 @@ namespace Deskmate
                     }
 
                     float rad = Radius > 0 ? Math.Min(Radius * s, r.Height / 2f) : r.Height / 2f;
-                    using (var path = Ink.Round(r, rad))
-                    {
-                        using (var b = new SolidBrush(bg)) g.FillPath(b, path);
-                        if (border != Color.Empty)
-                            using (var pen = new Pen(border, 1f)) g.DrawPath(pen, path);
-                    }
+                    KitInk.FillRound(g, r, rad, bg);
+                    if (border != Color.Empty)
+                        KitInk.StrokeRound(g, r, rad, border, 1f);
                     KitInk.Draw(g, Text, Font, fg, r, ContentAlignment.MiddleCenter);
                     if (ringOn)
                     {
                         var ring = new RectangleF(1f, 1f, Width - 2f, Height - 2f);
                         float rrad = Radius > 0 ? Math.Min(Radius * s + 2f, ring.Height / 2f) : ring.Height / 2f;
-                        using (var path = Ink.Round(ring, rrad))
-                        using (var pen = new Pen(KitInk.Accent, 1.6f)) g.DrawPath(pen, path);
+                        KitInk.StrokeRound(g, ring, rrad, KitInk.Accent, 1.6f);
                     }
                 }
             }

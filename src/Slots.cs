@@ -14,7 +14,7 @@ namespace Deskmate
             switch (settings.Get(key, ""))
             {
                 case "clock": return Fmt.Hm(DateTime.Now);
-                case "date": return DateTime.Now.ToString("ddd d", Lang.English ? CultureInfo.InvariantCulture : new CultureInfo("id-ID"));
+                case "date": return DateTime.Now.ToString("ddd d", Fmt.Id);
                 case "battery": return hasBattery ? battery + "%" : "";
                 case "weather": return weather != null ? weather.Temp + "°" : "";
             }

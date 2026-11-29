@@ -624,7 +624,7 @@ namespace Deskmate
             {
                 float xpBarX = 16f, xpBarW = Math.Max(8f, w - 32f), xpBarY = h - 4.2f;
                 p.FillRound(new RectangleF(xpBarX, xpBarY, xpBarW, 2.4f), 1.2f, Ink.A(p.T.Text, 0.12f));
-                float xpFill = Math.Max(4f, xpBarW * Ease.Clamp01(ComboLevelProgress));
+                float xpFill = Math.Max(4f, xpBarW * Ease.Clamp01(XpBarShown()));
                 p.FillRound(new RectangleF(xpBarX, xpBarY, xpFill, 2.4f), 1.2f, Ink.FxGold);
             }
             else if (frac > 0.005f)
@@ -653,11 +653,13 @@ namespace Deskmate
                 p.TextCenter(sprintLeft.ToString("0.0") + "s", Ink.Semi(15f), scInk, pill.X + pill.Width / 2f, cy - 0.5f);
                 p.Text(Lang.T("SPRINT 30s"), Ink.Semi(9.5f), scInk, 94f, 14f, 120f, StringAlignment.Near);
                 p.Text(liveWpm + " WPM · " + sprintChars + " " + Lang.T("huruf"), Ink.Small(11f), p.T.Sub, 94f, h - 15f, 165f, StringAlignment.Near);
-                var stopRect = new RectangleF(w - 58f, cy - 12f, 46f, 24f);
-                p.FillRound(stopRect, 12f, Ink.A(p.T.Negative, 0.18f));
-                p.StrokeRound(stopRect, 12f, Ink.A(p.T.Negative, 0.55f), 1f);
-                p.TextCenter(Lang.T("Stop"), Ink.Semi(9.5f), p.T.Text, stopRect.X + stopRect.Width / 2f, stopRect.Y + stopRect.Height / 2f);
-                AddHit(stopRect, "comboSprintStop", StopTypingSprint);
+                var stopRect = new RectangleF(w - 62f, cy - 13f, 50f, 26f);
+                p.FillRound(stopRect, 8f, Ink.A(p.T.Negative, 0.18f));
+                p.StrokeRound(stopRect, 8f, Ink.A(p.T.Negative, 0.55f), 1f);
+                p.TextCenter(Lang.T("Stop"), Ink.Semi(10.5f), p.T.Text, stopRect.X + stopRect.Width / 2f, stopRect.Y + stopRect.Height / 2f);
+                var stopHit = stopRect;
+                stopHit.Inflate(6f, 6f);
+                AddHit(stopHit, "comboSprintStop", StopTypingSprint);
                 float frac = Ease.Clamp01(sprintLeft / 30f);
                 p.FillRound(new RectangleF(16f, h - 4.2f, Math.Max(8f, w - 32f), 2.4f), 1.2f, Ink.A(p.T.Text, 0.12f));
                 p.FillRound(new RectangleF(16f, h - 4.2f, Math.Max(4f, (w - 32f) * frac), 2.4f), 1.2f, sc);

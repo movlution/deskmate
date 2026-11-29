@@ -9,15 +9,16 @@ Describe "Tier 3: Dock full-width taskbar layout" {
     $flags = [System.Reflection.BindingFlags]'Public,NonPublic,Instance,Static'
     $islandType = Get-DeskmateType "Island"
     $dockType = Get-DeskmateType "DockWindow"
-    $settingsType = Get-DeskmateType "Settings"
     $dockAppType = Get-DeskmateType "DockApp"
     $weatherType = Get-DeskmateType "WeatherNow"
     $taskbarType = Get-DeskmateType "Taskbar"
 
     function New-LayoutFixture([string]$style, [bool]$replace, [int]$monitorWidth, [int]$appCount, [bool]$withWeather) {
+        # Compose measures every widget, even a hidden one. Keep normal Island model
+        # initialization without creating its HWND or registering shell hooks.
+        $isle = [Activator]::CreateInstance($islandType, $true)
         Reset-DeskmateTheme -Light $false
-        $isle = [System.Runtime.Serialization.FormatterServices]::GetUninitializedObject($islandType)
-        $settings = [Activator]::CreateInstance($settingsType, $true)
+        $settings = $islandType.GetField("settings", $flags).GetValue($isle)
         $settings.Set("dockbar.style", $style)
         $settings.Set("dockbar.replace", $replace)
         $settings.Set("dockbar.size", "m")
@@ -33,15 +34,11 @@ Describe "Tier 3: Dock full-width taskbar layout" {
         $settings.Set("weather", $withWeather)
         $settings.Set("pray.city", "Jakarta")
 
-        $islandType.GetField("settings", $flags).SetValue($isle, $settings)
         $islandType.GetField("hasBattery", $flags).SetValue($isle, $true)
         $islandType.GetField("battery", $flags).SetValue($isle, 88)
         $islandType.GetField("onAc", $flags).SetValue($isle, $true)
         $islandType.GetField("vol", $flags).SetValue($isle, [single]0.6)
         $islandType.GetField("muted", $flags).SetValue($isle, $false)
-        $islandType.GetField("dockHeld", $flags).SetValue($isle, (New-Object 'System.Collections.Generic.List[string]'))
-        $dwField = $islandType.GetField("dockWins", $flags)
-        $dwField.SetValue($isle, [Activator]::CreateInstance($dwField.FieldType, $true))
         if ($withWeather -and $null -ne $weatherType) {
             $w = [Activator]::CreateInstance($weatherType, $true)
             $wfTemp = $weatherType.GetField("Temp", $flags)
@@ -51,16 +48,6 @@ Describe "Tier 3: Dock full-width taskbar layout" {
             $islandType.GetField("weather", $flags).SetValue($isle, $w)
         }
 
-        $netField = $islandType.GetField("net", $flags)
-        if ($netField) {
-            $net = [System.Runtime.Serialization.FormatterServices]::GetUninitializedObject($netField.FieldType)
-            $curField = $netField.FieldType.GetField("Current", $flags)
-            if ($curField) {
-                $cur = [Activator]::CreateInstance($curField.FieldType, $true)
-                $curField.SetValue($net, $cur)
-            }
-            $netField.SetValue($isle, $net)
-        }
 
         $dock = [Activator]::CreateInstance($dockType, $flags, $null, @($isle), $null)
         $dockType.GetField("scale", $flags).SetValue($dock, [single]1)
@@ -128,6 +115,7 @@ Describe "Tier 3: Dock full-width taskbar layout" {
         }
         finally {
             $fx.Dock.Dispose()
+            $fx.Island.Dispose()
             $taskbarType.GetField("Paused", $flags).SetValue($null, $oldPaused)
         }
     }
@@ -147,6 +135,8 @@ Describe "Tier 3: Dock full-width taskbar layout" {
         finally {
             $fxA.Dock.Dispose()
             $fxB.Dock.Dispose()
+            $fxA.Island.Dispose()
+            $fxB.Island.Dispose()
             $taskbarType.GetField("Paused", $flags).SetValue($null, $oldPaused)
         }
     }
@@ -169,6 +159,7 @@ Describe "Tier 3: Dock full-width taskbar layout" {
         }
         finally {
             $fx.Dock.Dispose()
+            $fx.Island.Dispose()
             $taskbarType.GetField("Paused", $flags).SetValue($null, $oldPaused)
         }
     }
@@ -193,6 +184,7 @@ Describe "Tier 3: Dock full-width taskbar layout" {
         }
         finally {
             $fx.Dock.Dispose()
+            $fx.Island.Dispose()
             $taskbarType.GetField("Paused", $flags).SetValue($null, $oldPaused)
         }
     }

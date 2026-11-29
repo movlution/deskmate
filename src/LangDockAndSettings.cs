@@ -33,7 +33,7 @@ namespace Deskmate
             en.Add("Buka obrolan", "Open chat");
             en.Add("Pengaturan AI", "AI settings");
             en.Add("Ditahan di Dock", "Held in the Dock");
-            en.Add("Buka Rak", "Open Shelf");
+            en.Add("Buka rak", "Open Shelf");
             en.Add("Lepas untuk menahan di Dock", "Drop to hold in the Dock");
             en.Add("Rak Dock", "Dock shelf");
             en.Add("{0} · seret ke aplikasi", "{0} · drag into an app");
@@ -63,7 +63,7 @@ namespace Deskmate
             en.Add("Deskmate bisa jadi penerima utama banner chat, panggilan, dan screenshot. Pesan dari HP dan laptop tampil sekali, dan isinya disamarkan saat berbagi layar.", "Deskmate can take over banners for chats, calls, and screenshots. Messages from phone and laptop show once, and their text is hidden while you share your screen.");
             en.Add("Screenshot dan Downloads", "Screenshots and Downloads");
             en.Add("Screenshot bisa disamarkan, dipotong, diputar, dan dibalik. Berkas lepas di Downloads bisa dirapikan per jenis dan diurungkan selama satu jam.", "Screenshots can be blurred, cropped, rotated, and flipped. Loose files in Downloads can be sorted by type, with an hour to undo.");
-            en.Add("Perintah berisiko selalu ditanya ulang, island merangkum hasil kerja agent, klik notifikasinya membuka sesinya di tab Agen, dan kuota semua agent kini satu sakelar.", "Risky commands always ask again, the island sums up what an agent did, a click on its notification opens the session in the Agents tab, and every agent's quota is now one switch.");
+            en.Add("Perintah berisiko selalu ditanya ulang, island merangkum hasil kerja agen, klik notifikasinya membuka sesinya di tab Agen, dan kuota semua agen kini satu sakelar.", "Risky commands always ask again, the island sums up what an agent did, a click on its notification opens the session in the Agents tab, and every agent's quota is now one switch.");
             en.Add("Pengaturan baru", "New Settings");
             en.Add("Dikelompokkan per kategori: pilih satu untuk melihat daftar halamannya. Aksesibilitas, Pintasan, dan Tentang langsung ada di samping.", "Grouped by category: pick one to see its pages. Accessibility, Shortcuts, and About sit right in the sidebar.");
             en.Add("Gulir roda mouse selalu bisa", "Scrolling the wheel always works");
@@ -92,7 +92,7 @@ namespace Deskmate
             en.Add("Notifikasi, kode OTP, dan berkas dari HP", "Notifications, OTP codes, and files from your phone");
             en.Add("Tugas dan jadwal dari Kulia, Notion, Todoist, dan iCal", "Tasks and schedules from Kulia, Notion, Todoist, and iCal");
             en.Add("Tema, material kaca, dan warna aksen", "Theme, glass material, and accent color");
-            en.Add("Tema, material kaca, warna aksen, paket tema, dan warna kustom", "Theme, glass material, accent color, theme packs, and custom colors");
+            en.Add("Tema, material, dan warna aksen", "Theme, material, and accent color");
             en.Add("Kustomisasi", "Customization");
             en.Add("Warna kustom", "Custom colors");
             en.Add("Pilih warna latar, teks, dan aksen manual", "Choose background, text, and accent colors manually");
@@ -102,12 +102,12 @@ namespace Deskmate
             en.Add("Isi island saat tidak ada aktivitas", "What the island shows when nothing is going on");
             en.Add("Kartu yang tampil di Ringkasan dan urutannya", "Which Overview cards show, and their order");
             en.Add("Tab di panel island dan urutannya", "The island panel's tabs and their order");
-            en.Add("Bar aplikasi dan widget, atau pengganti taskbar", "A bar of apps and widgets, or a taskbar replacement");
+            en.Add("Bar aplikasi atau pengganti taskbar", "App bar or taskbar replacement");
             en.Add("Lirik dan visualizer", "Lyrics and visualizer");
             en.Add("Notifikasi pesan dan siapa yang menampilkannya", "Message notifications, and who shows them");
             en.Add("HUD keyboard, perangkat, dan aktivitas sistem", "Keyboard HUDs, devices, and system activity");
             en.Add("Rak, ubah format, clipboard, dan screenshot", "Shelf, conversions, clipboard, and screenshots");
-            en.Add("Claude Code, Codex, dan agent lain", "Claude Code, Codex, and other agents");
+            en.Add("Claude Code, Codex, dan agen lain", "Claude Code, Codex, and other agents");
             en.Add("Bicara, lalu teksnya ditempel", "Speak, and the text is pasted");
             en.Add("Sholat, cuaca, minum, mata, dan peregangan", "Prayer, weather, water, eyes, and stretching");
             en.Add("Pembaca layar, gerak, dan Senyap", "Screen readers, motion, and Quiet");

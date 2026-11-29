@@ -51,6 +51,13 @@ namespace Deskmate
 
         bool ToneMoving() { return (DateTime.UtcNow - toneUtc).TotalSeconds < ToneSeconds; }
 
+        // The cover's colour stands in for the accent on music surfaces; Balanced and Lively only, else the given colour
+        Color MusicAccent(DateTime now, Color plain)
+        {
+            if (Anim.JuiceScale <= 0f || Ink.HighContrast || !mediaInfo.Present || Ink.ToneOf(mediaInfo.Cover).A == 0) return plain;
+            return CoverInk(now);
+        }
+
         // " · artist", built once per track
         string MediaTail()
         {
@@ -131,15 +138,33 @@ namespace Deskmate
 
         bool MusicMoving(DateTime now)
         {
-            return !vinylOut.Settled || (now - musicModeUtc).TotalSeconds < 0.45;
+            return !vinylOut.Settled || (now - musicModeUtc).TotalSeconds < 0.45 || (!backdropInSurface && backdropVis != backdropTarget);
+        }
+
+        // How much of the cover wash shows, 0 to 1: it eases in and out instead of cutting
+        float backdropVis, backdropTarget;
+        DateTime backdropVisUtc = DateTime.MinValue;
+        const float BackdropFadeSeconds = 0.18f;
+
+        float BackdropEase(bool want, DateTime now)
+        {
+            backdropTarget = want ? 1f : 0f;
+            float dt = backdropVisUtc == DateTime.MinValue ? 0f : (float)Math.Min(0.05, (now - backdropVisUtc).TotalSeconds);
+            backdropVisUtc = now;
+            if (Anim.Reduced) { backdropVis = backdropTarget; return backdropVis; }
+            float step = dt / BackdropFadeSeconds;
+            backdropVis = backdropVis < backdropTarget ? Math.Min(backdropTarget, backdropVis + step) : Math.Max(backdropTarget, backdropVis - step);
+            return backdropVis;
         }
 
         // Blurred cover behind the whole panel
         void DrawBackdrop(float alpha)
         {
-            if (alpha <= 0.01f || current != View.Panel || backdropInSurface) return;
-            var baked = BackdropFor();
-            if (baked == null) return;
+            if (current != View.Panel || backdropInSurface) return;
+            bool want = alpha > 0.01f;
+            var baked = want ? BackdropFor() : blurCache;
+            float vis = BackdropEase(want && baked != null, DateTime.UtcNow);
+            if (baked == null || vis <= 0.01f) return;
             int pw = baked.Width, ph = baked.Height;
             var pts = new[] { new PointF(0, 0) };
             g.TransformPoints(CoordinateSpace.Device, CoordinateSpace.World, pts);
@@ -148,7 +173,7 @@ namespace Deskmate
             g.InterpolationMode = InterpolationMode.NearestNeighbor;
             g.PixelOffsetMode = PixelOffsetMode.Half;
             var dst = new Rectangle((int)Math.Round(pts[0].X), (int)Math.Round(pts[0].Y), pw, ph);
-            float a = p.Alpha * alpha;
+            float a = p.Alpha * vis;
             if (a >= 0.99f) g.DrawImage(baked, dst, 0, 0, pw, ph, GraphicsUnit.Pixel);
             else
                 using (var attr = new ImageAttributes())
@@ -192,7 +217,8 @@ namespace Deskmate
                     {
                         backdropBaking = false;
                         if (baked == null) { if (forFrost != null) forFrost.Dispose(); return; }
-                        if (current != View.Panel || !ReferenceEquals(mediaInfo.Cover, src)) { baked.Dispose(); if (forFrost != null) forFrost.Dispose(); return; }
+                        // Dropped: forget the request, or reopening the panel on this cover would never bake again
+                        if (current != View.Panel || !ReferenceEquals(mediaInfo.Cover, src)) { backdropWant = null; baked.Dispose(); if (forFrost != null) forFrost.Dispose(); return; }
                         if (blurCache != null) blurCache.Dispose();
                         blurCache = baked;
                         blurSource = src;
@@ -202,7 +228,8 @@ namespace Deskmate
                     });
                 });
             }
-            return null;
+            // The previous bake stays up until the next lands, so a new cover never blanks the panel
+            return blurCache;
         }
 
         static Bitmap BakeBackdrop(Bitmap src, int pw, int ph, Color tone, Color wash)
@@ -233,6 +260,8 @@ namespace Deskmate
             blurCache = null;
             blurKey = null;
             backdropWant = null;
+            backdropVis = backdropTarget = 0f;
+            backdropVisUtc = DateTime.MinValue;
             PublishBackdrop(null);
         }
 
@@ -357,9 +386,10 @@ namespace Deskmate
             var r = new RectangleF(cx - 16, cy - 14, 32, 28);
             AddHit(r, id, act);
             bool hover = Hover(id);
-            if (on) p.FillRound(r, 14, Ink.A(p.T.Accent, 0.22f));
+            Color accent = MusicAccent(frameNow, p.T.Accent);
+            if (on) p.FillRound(r, 14, Ink.A(accent, 0.22f));
             else if (hover) p.FillRound(r, 14, p.T.Fill);
-            p.Icon(glyph, 14f, on ? p.T.Accent : hover ? p.T.Text : p.T.Sub, cx, cy);
+            p.Icon(glyph, 14f, on ? accent : hover ? p.T.Text : p.T.Sub, cx, cy);
         }
 
         void PaintProgressRow(float x0, float x1, float y, bool active, DateTime now)
@@ -369,7 +399,7 @@ namespace Deskmate
             DrawProgress(x0, x1, y - (th - 4) / 2, th, now);
             double pos = scrubbing ? scrubFrac * mediaInfo.DurationMs : mediaInfo.Position(now);
             if (mediaInfo.DurationMs > 0 && (knob == null || active))
-                p.Circle(x0 + (x1 - x0) * Ease.Clamp01((float)(pos / mediaInfo.DurationMs)), y + 2, active ? 7f : 4.5f, p.T.Accent);
+                p.Circle(x0 + (x1 - x0) * Ease.Clamp01((float)(pos / mediaInfo.DurationMs)), y + 2, active ? 7f : 4.5f, MusicAccent(now, p.T.Accent));
             p.Text(Fmt.Clock(pos), Ink.Small(11f), scrubbing ? p.T.Text : p.T.Sub, x0, y + 18);
             if (mediaInfo.DurationMs > 0) p.TextRight("-" + Fmt.Clock(mediaInfo.DurationMs - pos), Ink.Small(11f), scrubbing ? p.T.Text : p.T.Sub, x1, y + 18);
         }
@@ -468,14 +498,15 @@ namespace Deskmate
             const int count = 18;
             float gap = 5, bw = (width - gap * (count - 1)) / count;
             bool playing = mediaInfo.Playing;
+            Color accent = MusicAccent(frameNow, p.T.Accent);
             for (int i = 0; i < count; i++)
             {
                 int band = Math.Min(Spectrum.Bands - 1, (int)((i + 0.5f) / count * Spectrum.Bands));
                 float v = playing ? bands[band] : 0;
                 float bh = 3 + v * (maxH - 3);
                 float bx = x + i * (bw + gap);
-                p.FillRound(new RectangleF(bx, baseY - bh, bw, bh), bw / 2, Ink.A(p.T.Accent, 0.45f + 0.55f * v));
-                p.FillRound(new RectangleF(bx, baseY + 3, bw, bh * 0.35f), bw / 2, Ink.A(p.T.Accent, 0.12f));
+                p.FillRound(new RectangleF(bx, baseY - bh, bw, bh), bw / 2, Ink.A(accent, 0.45f + 0.55f * v));
+                p.FillRound(new RectangleF(bx, baseY + 3, bw, bh * 0.35f), bw / 2, Ink.A(accent, 0.12f));
             }
         }
 
@@ -625,7 +656,7 @@ namespace Deskmate
                 Post(() =>
                 {
                     bool fresh = ReferenceEquals(mediaInfo.Cover, src) && s == scale;
-                    if (fresh && !ReferenceEquals(src, coverSource)) { foreach (var b in coverCache.Values) b.Dispose(); coverCache.Clear(); coverSource = src; }
+                    if (fresh && !ReferenceEquals(src, coverSource)) SwapCoverCache(src);
                     if (fresh && !ReferenceEquals(src, labelSource)) { foreach (var b in labels.Values) b.Dispose(); labels.Clear(); labelSource = src; }
                     for (int i = 0; i < covers.Length; i++)
                     {

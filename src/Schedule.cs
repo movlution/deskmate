@@ -93,7 +93,7 @@ namespace Deskmate
             }
             if (state == DataState.Failed)
             {
-                EmptyState(new RectangleF(0, PanelTop, w, h - PanelTop), Ink.IcoCalendar, Lang.T("Jadwal gagal dimuat"), eventNote, Lang.T("Coba lagi"), "retrySchedule", delegate { RefreshAll(2); }, PillKind.Secondary);
+                EmptyState(new RectangleF(0, PanelTop, w, h - PanelTop), Ink.IcoCalendar, Lang.T("Jadwal gagal dimuat"), eventNote, Lang.T("Coba lagi"), "retrySchedule", delegate { RefreshAll(2); }, PillKind.Primary);
                 return;
             }
             if (state == DataState.Loading)
@@ -133,7 +133,7 @@ namespace Deskmate
                     var join = new RectangleF(hero.Right - 92, hc + 9, 76, 22);
                     float jsq = Squish("joinNext", join, 0.93f);
                     p.FillRound(join, 11, Hover("joinNext") ? p.T.Text : p.T.Accent);
-                    p.TextCenter(next.Source == "kulia" ? Lang.T("Buka kelas") : Lang.T("Buka tautan"), Ink.Semi(10.5f), Hover("joinNext") ? p.T.Bg : p.T.OnAccent, join.X + join.Width / 2, join.Y + 11);
+                    p.TextCenter(next.Source == "kulia" ? Lang.T("Buka kelas") : Lang.T("Buka tautan"), Ink.Semi(11f), Hover("joinNext") ? p.T.Bg : p.T.OnAccent, join.X + join.Width / 2, join.Y + 11);
                     Unsquish(join, jsq);
                     string url = next.Url;
                     AddHit(join, "joinNext", delegate { OpenUrl(url); });
@@ -226,13 +226,13 @@ namespace Deskmate
                     string tag = c.Cancelled ? Lang.T("batal") : c.Exam ? Lang.T("ujian") : live ? Lang.T("sekarang") : "";
                     string room = SlotNote(c);
                     float roomW = room.Length > 0 ? Math.Min(150, p.Measure(room, Ink.Small(11f))) : 0;
-                    float tagW = tag.Length > 0 ? p.Measure(tag, Ink.Semi(10.5f)) + 16 : 0;
+                    float tagW = tag.Length > 0 ? p.Measure(tag, Ink.Semi(11f)) + 16 : 0;
                     float right = w - 26;
                     if (tag.Length > 0)
                     {
                         var pill = new RectangleF(right - tagW, rc - 10, tagW, 20);
                         if (c.Cancelled) p.StrokeRound(pill, 10, p.T.Faint, 1f); else p.FillRound(pill, 10, p.T.Accent);
-                        p.TextCenter(tag, Ink.Semi(10.5f), c.Cancelled ? p.T.Faint : p.T.OnAccent, pill.X + tagW / 2, rc);
+                        p.TextCenter(tag, Ink.Semi(11f), c.Cancelled ? p.T.Faint : p.T.OnAccent, pill.X + tagW / 2, rc);
                         right -= tagW + 8;
                     }
                     if (roomW > 0) p.Text(room, Ink.Small(11f), p.T.Faint, right, rc, roomW, StringAlignment.Far);

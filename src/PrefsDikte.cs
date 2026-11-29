@@ -153,10 +153,14 @@ namespace Deskmate
     // Terms, replacements, snippets in one place
     class WordsWindow : KitWindow
     {
+        readonly Panel scroller = new Panel { AutoScroll = true };
+        readonly Panel content = new Panel();
         readonly KitSegmented tabs = new KitSegmented();
+        readonly KitPopup tabMenu = new KitPopup();
         readonly TextBox[] boxes = { new KitText(), new KitText(), new KitText() };
         readonly Label hint = new Label();
         readonly KitButton save = new KitButton(), close = new KitButton();
+        bool layingOut;
         static readonly string[] Hints =
         {
             "Satu istilah per baris. Ejaannya dipakai persis, misalnya useEffect atau Supabase.",
@@ -188,32 +192,47 @@ namespace Deskmate
                 b.WordWrap = false;
                 b.Visible = i == 0;
                 b.AccessibleName = Lang.T(new[] { "Kamus", "Pengganti", "Snippet" }[i]);
-                b.GotFocus += delegate { Invalidate(); };
-                b.LostFocus += delegate { Invalidate(); };
-                Controls.Add(b);
+                b.GotFocus += delegate { content.Invalidate(); };
+                b.LostFocus += delegate { content.Invalidate(); };
+                content.Controls.Add(b);
             }
-            tabs.Items = new[] { Lang.T("Kamus"), Lang.T("Pengganti"), Lang.T("Snippet") };
-            tabs.Selected = 0;
-            tabs.AccessibleName = Lang.T("Jenis");
-            tabs.Changed += i => { for (int k = 0; k < boxes.Length; k++) boxes[k].Visible = k == i; hint.Text = Lang.T(Hints[i]); boxes[i].Focus(); };
+            tabs.Items = tabMenu.Items = new[] { Lang.T("Kamus"), Lang.T("Pengganti"), Lang.T("Snippet") };
+            tabs.Selected = tabMenu.Selected = 0;
+            tabs.AccessibleName = tabMenu.AccessibleName = Lang.T("Jenis");
+            tabs.Changed += SelectTab;
+            tabMenu.Changed += SelectTab;
             hint.Text = Lang.T(Hints[0]);
             hint.AutoSize = false;
+            hint.UseMnemonic = false;
             save.Text = Lang.T("Simpan");
             save.Primary = true;
             save.Click += delegate { Save(); DialogResult = DialogResult.OK; Close(); };
             close.Text = Lang.T("Tutup");
             close.Click += delegate { Close(); };
-            Controls.Add(tabs);
-            Controls.Add(hint);
+            content.Controls.Add(tabs);
+            content.Controls.Add(tabMenu);
+            content.Controls.Add(hint);
+            content.Paint += PaintWell;
+            scroller.Controls.Add(content);
+            Controls.Add(scroller);
             Controls.Add(save);
             Controls.Add(close);
             AcceptButton = null;
         }
 
+        void SelectTab(int index)
+        {
+            tabs.Selected = tabMenu.Selected = index;
+            for (int i = 0; i < boxes.Length; i++) boxes[i].Visible = i == index;
+            hint.Text = Lang.T(Hints[index]);
+            boxes[index].Focus();
+        }
+
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
-            ClientSize = new Size((int)(520 * Ui), (int)(420 * Ui));
+            var max = MaxClientArea();
+            ClientSize = new Size(Math.Min((int)(520 * Ui), max.Width), Math.Min((int)(420 * Ui), max.Height));
             MinimumSize = Size;
             Relayout();
         }
@@ -224,47 +243,98 @@ namespace Deskmate
             return base.ProcessCmdKey(ref msg, keys);
         }
 
-        protected override void OnResize(EventArgs e) { base.OnResize(e); if (IsHandleCreated) Place(); }
+        protected override void OnResize(EventArgs e) { base.OnResize(e); if (IsHandleCreated && !layingOut) Place(false); }
 
         public override void Relayout()
         {
-            BackColor = KitInk.Window;
+            BackColor = scroller.BackColor = content.BackColor = KitInk.Window;
+            Native.ThemeScroll(scroller);
             Native.DarkFrame(Handle, !Ink.Light);
             foreach (var b in boxes) { b.Font = Ink.Text(13f * Ui); b.BackColor = KitInk.Group; b.ForeColor = KitInk.Text; Native.ThemeScroll(b); }
             hint.Font = Ink.Text(12f * Ui);
             hint.ForeColor = KitInk.Sub;
             hint.BackColor = KitInk.Window;
-            tabs.Font = Ink.Text(12.5f * Ui);
+            tabs.Font = tabMenu.Font = Ink.Text(12.5f * Ui);
             foreach (var b in new[] { save, close }) b.Font = Ink.Text(12.5f * Ui);
-            Place();
-            Invalidate(true);
+            Place(true);
         }
 
         RectangleF well;
 
         // Margins as in Deskmate's other dialogs
-        void Place()
+        void Place(bool grow)
         {
             float s = Ui;
             Func<float, int> u = v => (int)Math.Round(v * s);
-            int m = u(24), w = ClientSize.Width - m * 2;
-            tabs.SetBounds(m, u(20), u(330), u(36));
-            hint.SetBounds(m + u(2), tabs.Bottom + u(10), w, u(36));
-            int btnH = u(36), bottom = ClientSize.Height - u(16) - btnH;
-            well = new RectangleF(m, hint.Bottom + u(6), w, bottom - hint.Bottom - u(22));
-            foreach (var b in boxes) b.SetBounds((int)well.X + u(14), (int)well.Y + u(12), (int)well.Width - u(20), (int)well.Height - u(20));
-            save.Size = new Size(TextRenderer.MeasureText(save.Text, save.Font).Width + u(32), btnH);
-            close.Size = new Size(TextRenderer.MeasureText(close.Text, close.Font).Width + u(32), btnH);
-            save.Location = new Point(ClientSize.Width - u(16) - save.Width, bottom);
-            close.Location = new Point(save.Left - u(8) - close.Width, bottom);
-            Invalidate();
+            int m = u(24), edge = u(16), gap = u(8);
+            int w = Math.Max(1, ClientSize.Width - 2 * m);
+            Font seg = Ink.Semi(12.5f * s);
+            int segW = 0;
+            foreach (var t in tabs.Items) segW = Math.Max(segW, TextRenderer.MeasureText(t, seg).Width + u(24));
+            int tabW = Math.Max(u(330), segW * tabs.Items.Length);
+            int btnH = save.PreferredControlHeight(u(36), s);
+            int saveW = Math.Min(w, TextRenderer.MeasureText(save.Text, save.Font).Width + u(32));
+            int closeW = Math.Min(w, TextRenderer.MeasureText(close.Text, close.Font).Width + u(32));
+            bool stacked = saveW + closeW + gap > w;
+            int actionsH = stacked ? 2 * btnH + gap : btnH;
+            int reserved = edge + actionsH + edge;
+            int bottom = Math.Max(1, ClientSize.Height - reserved);
+            layingOut = true;
+            scroller.SuspendLayout();
+            int scrollY = -scroller.AutoScrollPosition.Y;
+            scroller.AutoScrollPosition = Point.Empty;
+            int wellY = PlaceIntro(w, tabW);
+            if (grow && Ink.TextScale > 1f)
+            {
+                var max = MaxClientArea();
+                int height = Math.Min(max.Height, Math.Max(ClientSize.Height, wellY + u(244) + reserved));
+                ClientSize = new Size(ClientSize.Width, height);
+                bottom = Math.Max(1, height - reserved);
+            }
+            int minWell = Math.Max(u(92), boxes[0].Font.Height * 2 + u(20));
+            if (wellY + minWell > bottom)
+            {
+                w = Math.Max(1, w - SystemInformation.VerticalScrollBarWidth);
+                wellY = PlaceIntro(w, tabW);
+            }
+            int bodyH = Math.Max(bottom, wellY + minWell);
+            scroller.SetBounds(0, 0, ClientSize.Width, bottom);
+            content.SetBounds(0, 0, w + 2 * m, bodyH);
+            well = new RectangleF(m, wellY, w, bodyH - wellY);
+            foreach (var b in boxes) b.SetBounds(m + u(14), wellY + u(12), Math.Max(1, w - u(20)), (int)well.Height - u(20));
+            int y = ClientSize.Height - edge - btnH;
+            int right = ClientSize.Width - edge;
+            save.SetBounds(right - saveW, y, saveW, btnH);
+            close.SetBounds(stacked ? right - closeW : save.Left - gap - closeW,
+                stacked ? y - btnH - gap : y, closeW, btnH);
+            scroller.ResumeLayout();
+            scroller.AutoScrollPosition = new Point(0, scrollY);
+            layingOut = false;
+            Invalidate(true);
+        }
+
+        int PlaceIntro(int w, int tabW)
+        {
+            float s = Ui;
+            Func<float, int> u = v => (int)Math.Round(v * s);
+            int m = u(24), hintW = w - u(2);
+            bool popup = tabW > w;
+            tabs.Visible = !popup;
+            tabMenu.Visible = popup;
+            int tabH = KitInk.ControlH(tabs.Font, u(36), s);
+            if (popup) tabMenu.SetBounds(m, u(20), w, tabH);
+            else tabs.SetBounds(m, u(20), tabW, tabH);
+            // Reserve the longest hint so changing tabs never jumps the editor.
+            int hintH = u(36);
+            foreach (var t in Hints) hintH = Math.Max(hintH, KitInk.WrapH(Lang.T(t), hint.Font, hintW));
+            hint.SetBounds(m + u(2), u(20) + tabH + u(10), hintW, hintH);
+            return hint.Bottom + u(6);
         }
 
         // Text well; keyboard focus inside it draws the accent edge
-        protected override void OnPaintBackground(PaintEventArgs e)
+        void PaintWell(object sender, PaintEventArgs e)
         {
             var g = e.Graphics;
-            g.Clear(KitInk.Window);
             if (well.Width <= 0) return;
             KitInk.Smooth(g);
             bool focused = Array.Exists(boxes, b => b.Focused);

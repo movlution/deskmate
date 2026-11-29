@@ -145,6 +145,8 @@ namespace Deskmate
             Graphics g;
             double lastT;
             int staticStage = -1;
+            // Flat caps and round joins, unlike KitInk.PenOf; made on the first crack, freed with the canvas
+            Pen crackPen;
 
             public PetPrankOverlay(PetPrank kind, Rectangle screen, int seed)
             {
@@ -299,27 +301,22 @@ namespace Deskmate
                     g.FillRectangle(lg, glowRect);
 
                 float flick = (float)t * 7f;
-                using (var brush = new SolidBrush(Color.White))
+                for (int i = flames.Count - 1; i >= 0; i--)
                 {
-                    for (int i = flames.Count - 1; i >= 0; i--)
+                    var f = flames[i];
+                    f.Life += dt;
+                    if (f.Life >= f.Max || f.Y < -f.Size) { flames.RemoveAt(i); continue; }
+                    f.X += (f.Vx + (float)Math.Sin(flick + f.Phase) * 26 * k) * dt;
+                    f.Y += f.Vy * dt;
+                    flames[i] = f;
+                    float u = f.Life / f.Max;
+                    if (f.Ember)
                     {
-                        var f = flames[i];
-                        f.Life += dt;
-                        if (f.Life >= f.Max || f.Y < -f.Size) { flames.RemoveAt(i); continue; }
-                        f.X += (f.Vx + (float)Math.Sin(flick + f.Phase) * 26 * k) * dt;
-                        f.Y += f.Vy * dt;
-                        flames[i] = f;
-                        float u = f.Life / f.Max;
-                        if (f.Ember)
-                        {
-                            brush.Color = Color.FromArgb((int)(240 * (1 - u)), 255, 220, 120);
-                            g.FillEllipse(brush, f.X, f.Y, f.Size, f.Size);
-                            continue;
-                        }
-                        float s = f.Size * (1 - 0.65f * u);
-                        brush.Color = FlameColor(u);
-                        g.FillEllipse(brush, f.X - s / 2, f.Y - s, s, s * 2f);
+                        g.FillEllipse(KitInk.BrushOf(Color.FromArgb((int)(240 * (1 - u)), 255, 220, 120)), f.X, f.Y, f.Size, f.Size);
+                        continue;
                     }
+                    float s = f.Size * (1 - 0.65f * u);
+                    g.FillEllipse(KitInk.BrushOf(FlameColor(u)), f.X - s / 2, f.Y - s, s, s * 2f);
                 }
             }
 
@@ -400,23 +397,23 @@ namespace Deskmate
                 if (stage == staticStage) return false;
                 staticStage = stage;
                 g.Clear(Color.Transparent);
-                using (var shade = new Pen(Color.FromArgb(110, 0, 0, 0), 3.2f * k) { LineJoin = LineJoin.Round })
-                using (var line = new Pen(Color.FromArgb(225, 255, 255, 255), 1.3f * k) { LineJoin = LineJoin.Round })
-                using (var shard = new SolidBrush(Color.FromArgb(40, 255, 255, 255)))
-                using (var hole = new SolidBrush(Color.FromArgb(90, 20, 24, 30)))
+                if (crackPen == null) crackPen = new Pen(Color.White, 1f) { LineJoin = LineJoin.Round };
+                for (int n = 0; n < stage; n++)
                 {
-                    for (int n = 0; n < stage; n++)
-                    {
-                        var imp = impacts[n];
-                        float c = 16 * k;
-                        g.FillEllipse(hole, imp.At.X - c / 2, imp.At.Y - c / 2, c, c);
-                        foreach (var ray in imp.Rays)
-                            if (ray.Length >= 3) g.FillPolygon(shard, new[] { ray[0], ray[1], ray[2] });
-                        foreach (var ray in imp.Rays) g.DrawLines(shade, ray);
-                        foreach (var ring in imp.Rings) g.DrawLines(shade, ring);
-                        foreach (var ray in imp.Rays) g.DrawLines(line, ray);
-                        foreach (var ring in imp.Rings) g.DrawLines(line, ring);
-                    }
+                    var imp = impacts[n];
+                    float c = 16 * k;
+                    g.FillEllipse(KitInk.BrushOf(Color.FromArgb(90, 20, 24, 30)), imp.At.X - c / 2, imp.At.Y - c / 2, c, c);
+                    var shard = KitInk.BrushOf(Color.FromArgb(40, 255, 255, 255));
+                    foreach (var ray in imp.Rays)
+                        if (ray.Length >= 3) g.FillPolygon(shard, new[] { ray[0], ray[1], ray[2] });
+                    crackPen.Color = Color.FromArgb(110, 0, 0, 0);
+                    crackPen.Width = 3.2f * k;
+                    foreach (var ray in imp.Rays) g.DrawLines(crackPen, ray);
+                    foreach (var ring in imp.Rings) g.DrawLines(crackPen, ring);
+                    crackPen.Color = Color.FromArgb(225, 255, 255, 255);
+                    crackPen.Width = 1.3f * k;
+                    foreach (var ray in imp.Rays) g.DrawLines(crackPen, ray);
+                    foreach (var ring in imp.Rings) g.DrawLines(crackPen, ring);
                 }
                 return true;
             }
@@ -474,35 +471,31 @@ namespace Deskmate
             void DrawPaint(double t)
             {
                 g.Clear(Color.Transparent);
-                using (var brush = new SolidBrush(Color.White))
-                using (var shine = new SolidBrush(Color.FromArgb(70, 255, 255, 255)))
+                foreach (var s in splats)
                 {
-                    foreach (var s in splats)
+                    double age = t - s.When;
+                    if (age < 0) continue;
+                    // Pops slightly past full size, then settles
+                    float pop = age < 0.12 ? (float)(age / 0.12) * 1.12f : age < 0.22 ? 1.12f - (float)((age - 0.12) / 0.1) * 0.12f : 1f;
+                    // A zero scale is a singular matrix GDI+ refuses
+                    if (pop < 0.05f) continue;
+                    var state = g.Save();
+                    g.TranslateTransform(s.At.X, s.At.Y);
+                    g.ScaleTransform(pop, pop);
+                    var brush = KitInk.BrushOf(s.Color);
+                    float grow = (float)Math.Min(1, Math.Max(0, (age - 0.2) / 3.0));
+                    grow = 1 - (1 - grow) * (1 - grow);
+                    for (int i = 0; i < s.DripX.Length; i++)
                     {
-                        double age = t - s.When;
-                        if (age < 0) continue;
-                        // Pops slightly past full size, then settles
-                        float pop = age < 0.12 ? (float)(age / 0.12) * 1.12f : age < 0.22 ? 1.12f - (float)((age - 0.12) / 0.1) * 0.12f : 1f;
-                        // A zero scale is a singular matrix GDI+ refuses
-                        if (pop < 0.05f) continue;
-                        var state = g.Save();
-                        g.TranslateTransform(s.At.X, s.At.Y);
-                        g.ScaleTransform(pop, pop);
-                        brush.Color = s.Color;
-                        float grow = (float)Math.Min(1, Math.Max(0, (age - 0.2) / 3.0));
-                        grow = 1 - (1 - grow) * (1 - grow);
-                        for (int i = 0; i < s.DripX.Length; i++)
-                        {
-                            float len = s.DripLen[i] * grow, w = s.DripW[i];
-                            if (len <= 1) continue;
-                            g.FillRectangle(brush, s.DripX[i] - w / 2, 0, w, len);
-                            g.FillEllipse(brush, s.DripX[i] - w * 0.65f, len - w * 0.65f, w * 1.3f, w * 1.3f);
-                        }
-                        g.FillClosedCurve(brush, s.Blob, FillMode.Winding, 0.35f);
-                        foreach (var d in s.Drops) g.FillEllipse(brush, d);
-                        g.FillEllipse(shine, -s.Size * 0.45f, -s.Size * 0.5f, s.Size * 0.4f, s.Size * 0.28f);
-                        g.Restore(state);
+                        float len = s.DripLen[i] * grow, w = s.DripW[i];
+                        if (len <= 1) continue;
+                        g.FillRectangle(brush, s.DripX[i] - w / 2, 0, w, len);
+                        g.FillEllipse(brush, s.DripX[i] - w * 0.65f, len - w * 0.65f, w * 1.3f, w * 1.3f);
                     }
+                    g.FillClosedCurve(brush, s.Blob, FillMode.Winding, 0.35f);
+                    foreach (var d in s.Drops) g.FillEllipse(brush, d);
+                    g.FillEllipse(KitInk.BrushOf(Color.FromArgb(70, 255, 255, 255)), -s.Size * 0.45f, -s.Size * 0.5f, s.Size * 0.4f, s.Size * 0.28f);
+                    g.Restore(state);
                 }
             }
 
@@ -539,18 +532,16 @@ namespace Deskmate
                 FillEdge(new Rectangle(0, 0, edge, h), a, LinearGradientMode.Horizontal, false);
                 FillEdge(new Rectangle(w - edge, 0, edge, h), a, LinearGradientMode.Horizontal, true);
 
-                using (var brush = new SolidBrush(Color.FromArgb(225, 255, 255, 255)))
+                var brush = KitInk.BrushOf(Color.FromArgb(225, 255, 255, 255));
+                for (int i = 0; i < flakes.Length; i++)
                 {
-                    for (int i = 0; i < flakes.Length; i++)
-                    {
-                        var f = flakes[i];
-                        f.Y += f.Vy * dt;
-                        if (f.Y > h + 10) { f.Y = -10; f.X = R(0, w); }
-                        flakes[i] = f;
-                        if (f.Y < -f.Size) continue;
-                        float x = f.X + (float)Math.Sin(t * 1.6 + f.Phase) * f.Sway;
-                        g.FillEllipse(brush, x, f.Y, f.Size, f.Size);
-                    }
+                    var f = flakes[i];
+                    f.Y += f.Vy * dt;
+                    if (f.Y > h + 10) { f.Y = -10; f.X = R(0, w); }
+                    flakes[i] = f;
+                    if (f.Y < -f.Size) continue;
+                    float x = f.X + (float)Math.Sin(t * 1.6 + f.Phase) * f.Sway;
+                    g.FillEllipse(brush, x, f.Y, f.Size, f.Size);
                 }
             }
 
@@ -573,6 +564,7 @@ namespace Deskmate
             void Free()
             {
                 if (g != null) { g.Dispose(); g = null; }
+                if (crackPen != null) { crackPen.Dispose(); crackPen = null; }
                 if (canvas != null) { canvas.Dispose(); canvas = null; }
                 if (memDC != IntPtr.Zero)
                 {

@@ -335,6 +335,7 @@ namespace Deskmate
                     s.State = AgentState.Done;
                     if (ev.Agent == "codex" || ev.Agent == "copilot") LogQuota(ev.Agent);
                     s.Failed = ev.Name == "StopFailure";
+                    if (!s.Failed) CountAgentDone();
                     s.LastMessage = Fmt.OneLine(Json.Str(ev.Data, "last_assistant_message"), 600);
                     SoundCue(s.Failed ? CueFail : CueDone);
                     var t = ShowToast(View.Done, 6, 2, false);

@@ -40,9 +40,13 @@ namespace Deskmate
         public event Action<int> DragAtScreenX;
         public event Func<string, TodoItem> Resolve;
 
-        int Header { get { return (int)(72 * Ui); } }
-        int Pitch { get { return (int)(44 * Ui); } }
-        int Footer { get { return completedCount > 0 ? (int)(33 * Ui) : 0; } }
+        // 100 % boxes (band 44, link 24, card 21 + 16 text lines) grow with their measured fonts at a larger text size
+        int LinkH { get { return (int)KitInk.LineH(Ink.Text(13 * Ui), 24 * Ui, Ui); } }
+        float TitleGrow { get { return KitInk.LineH(Ink.Text(13.5f * Ui), 21 * Ui, Ui) - 21 * Ui; } }
+        float DetailGrow { get { return KitInk.LineH(Ink.Small(11.5f * Ui), 16 * Ui, Ui) - 16 * Ui; } }
+        int Header { get { return Band + (int)(Ink.Sp4 * Ui) + LinkH; } }
+        int Pitch { get { return (int)(44 * Ui + TitleGrow + DetailGrow); } }
+        int Footer { get { return completedCount > 0 ? LinkH + (int)(9 * Ui) : 0; } }
         int BodyBottom { get { return Height - Footer - (int)(6 * Ui); } }
         int MaxScroll { get { return Math.Max(0, Header + cards.Count * Pitch - BodyBottom); } }
         public int PreferredLaneHeight { get { return Header + Math.Max(cards.Count * Pitch, (int)(cards.Count == 0 && completedCount == 0 ? 108 * Ui : 6 * Ui)) + Footer + (int)(8 * Ui); } }
@@ -91,7 +95,7 @@ namespace Deskmate
         }
 
         // Calm tinted band behind the lane title
-        int Band { get { return (int)(44 * Ui); } }
+        int Band { get { return (int)(KitInk.LineH(Ink.Semi(14.5f * Ui), 36 * Ui, Ui) + 8 * Ui); } }
 
         Color Surface { get { return dragOver ? Ink.Mix(KitInk.Group, KitInk.Accent, 0.12f) : KitInk.Group; } }
 
@@ -116,7 +120,7 @@ namespace Deskmate
         {
             float s = Ui;
             int pad = (int)(14 * s);
-            add.SetBounds(pad, Band + (int)(Ink.Sp4 * s), Math.Max(1, Width - 2 * pad), (int)(24 * s));
+            add.SetBounds(pad, Band + (int)(Ink.Sp4 * s), Math.Max(1, Width - 2 * pad), LinkH);
             options.SetBounds(Width - (int)(38 * s), (int)(8 * s), (int)(28 * s), (int)(28 * s));
             completed.SetBounds(pad, BodyBottom + (int)(3 * s), Math.Max(1, Width - 2 * pad), Math.Max(1, Footer));
             add.Font = completed.Font = Ink.Text(13 * s);
@@ -169,10 +173,10 @@ namespace Deskmate
                 Fill(g, header, TaskInk.RowRadius(8 * s, s), Ink.Mix(Surface, KitInk.Accent, pressedList || draggingList ? 0.24f : 0.26f * settle * settle));
             if (CanMoveList)
                 KitInk.Draw(g, "\uE76F", Ink.Icons(12 * s), KitInk.Faint,
-                    new RectangleF(12 * s, 4 * s, 15 * s, 36 * s), ContentAlignment.MiddleCenter);
+                    new RectangleF(12 * s, 4 * s, 15 * s, Band - 8 * s), ContentAlignment.MiddleCenter);
             int titleX = CanMoveList ? 32 : 14;
             KitInk.Draw(g, AccessibleName, Ink.Semi(14.5f * s), draggingList ? KitInk.Sub : KitInk.Text,
-                new RectangleF(titleX * s, 4 * s, Width - (42 + titleX) * s, 36 * s), ContentAlignment.MiddleLeft);
+                new RectangleF(titleX * s, 4 * s, Width - (42 + titleX) * s, Band - 8 * s), ContentAlignment.MiddleLeft);
 
             var state = g.Save();
             g.SetClip(RectangleF.FromLTRB(0, Header, Width, Math.Max(Header, BodyBottom)));
@@ -201,7 +205,7 @@ namespace Deskmate
                     }
                 }
                 else if (i == hover || (Focused && i == selected)) Fill(g, r, cardR, Ink.Mix(Surface, KitInk.Text, 0.07f));
-                var check = new RectangleF(r.Left + 5 * s, r.Top + 10 * s, 14 * s, 14 * s);
+                var check = new RectangleF(r.Left + 5 * s, r.Top + 10 * s + TitleGrow / 2, 14 * s, 14 * s);
                 if (t.Done)
                 {
                     g.FillEllipse(KitInk.BrushOf(KitInk.Accent), check);
@@ -213,12 +217,12 @@ namespace Deskmate
                 // Same due wording as the list view; overdue in the calm coral
                 bool late = TaskInk.Overdue(t);
                 string detail = t.Due.HasValue ? TaskInk.DueText(t.Due.Value) : TaskInk.FirstLine(t.Notes);
-                float titleHeight = detail.Length == 0 ? r.Height : 21 * s;
+                float titleHeight = detail.Length == 0 ? r.Height : 21 * s + TitleGrow;
                 KitInk.Draw(g, t.Title, Ink.Text(13.5f * s), t.Done || lifted ? KitInk.Sub : KitInk.Text,
                     new RectangleF(left, r.Top, width, titleHeight), ContentAlignment.MiddleLeft);
                 if (detail.Length > 0)
                     KitInk.Draw(g, detail, Ink.Small(11.5f * s), late ? Ink.Base.Negative : KitInk.Sub,
-                        new RectangleF(left, r.Top + 19 * s, width, 16 * s), ContentAlignment.MiddleLeft);
+                        new RectangleF(left, r.Top + 19 * s + TitleGrow, width, 16 * s + DetailGrow), ContentAlignment.MiddleLeft);
                 if (t.Star) KitInk.Draw(g, "\uE735", Ink.Icons(12 * s), KitInk.Accent,
                     new RectangleF(r.Right - 18 * s, r.Top, 16 * s, r.Height), ContentAlignment.MiddleCenter);
                 if (i == selected) Ring(g, RectangleF.Inflate(r, -2 * s, -2 * s), Math.Max(2 * s, cardR - 2 * s));

@@ -46,7 +46,7 @@ namespace Deskmate
             AddPetText(en, "\"{0}\" mulai {1} lagi. Siap-siap, ya!", "\"{0}\" starts in {1}. Get ready!");
             AddPetText(en, "Sebentar lagi ada \"{0}\" ({1}). Jangan sampai telat!", "\"{0}\" is coming up ({1}). Don't be late!");
             AddPetText(en, "Sapukan kursor cepat ke samping di sepanjang dock untuk mengajak pet berlari sebentar", "Sweep the cursor quickly along the dock to make the pet chase briefly");
-            AddPetText(en, "Kaget, senang, bergoyang saat musik, dan tidur saat Anda pergi", "Startled, happy, bobs to music, and naps while you're away");
+            AddPetText(en, "Kaget, senang, bergoyang saat musik, dan tidur saat kamu pergi", "Startled, happy, bobs to music, and naps while you're away");
             AddPetText(en, "Pet buatan sendiri", "Your own pets");
             AddPetText(en, "Folder pet", "Pet folder");
             AddPetText(en, "Per pet: sheet.png dan pet.json dari Aseprite; tag walk wajib, pose lain opsional", "Per pet: sheet.png and pet.json from Aseprite; walk tag required, other poses optional");
@@ -69,11 +69,11 @@ namespace Deskmate
             // Multiplayer pet link & chat
             AddPetText(en, "Teman pet (Online)", "Pet friends (Online)");
             AddPetText(en, "Nama tampilan", "Display name");
-            AddPetText(en, "Muncul di atas gelembung chat pet Anda", "Shown above your pet's chat bubble");
+            AddPetText(en, "Muncul di atas gelembung chat pet kamu", "Shown above your pet's chat bubble");
             AddPetText(en, "Terima custom pet dari teman", "Receive custom pets from friends");
             AddPetText(en, "Unduh sprite custom pet teman secara otomatis dan simpan di cache", "Automatically download friends' custom pet sprites and cache them locally");
             AddPetText(en, "Jadi host (Internet)", "Host room (Internet)");
-            AddPetText(en, "PC Anda menjadi server sementara lewat Cloudflare Quick Tunnel (maks 4 pet)", "Your PC acts as a temporary server via Cloudflare Quick Tunnel (up to 4 pets)");
+            AddPetText(en, "PC kamu menjadi server sementara lewat Cloudflare Quick Tunnel (maks 4 pet)", "Your PC acts as a temporary server via Cloudflare Quick Tunnel (up to 4 pets)");
             AddPetText(en, "Mulai host", "Start host");
             AddPetText(en, "Pasang & Host", "Install & Host");
             AddPetText(en, "Berhenti", "Stop");

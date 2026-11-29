@@ -12,10 +12,11 @@ namespace Deskmate
             en.Add("Integrasi", "Integrations");
             en.Add("Belum ada yang tersambung", "Nothing connected");
             en.Add("Kulia, Notion, Todoist, atau kalender iCal", "Kulia, Notion, Todoist, or an iCal calendar");
-            en.Add("Buka Integrasi", "Open Integrations");
-            en.Add("Belum ada sumber tugas", "No task source yet");
+            en.Add("Buka integrasi", "Open integrations");
+            en.Add("Belum ada sumber tugas eksternal", "No external task sources");
+            en.Add("Buka tugas lokal", "Open local tasks");
+            en.Add("Tugas lokal bisa langsung dipakai. Integrasi opsional.", "Use local tasks right away. Integrations are optional.");
             en.Add("Belum ada sumber jadwal", "No schedule source yet");
-            en.Add("Kulia, Notion, Todoist, atau kalender tugas", "Kulia, Notion, Todoist, or a task calendar");
             en.Add("Kulia, atau kalender Google, Outlook, iCloud", "Kulia, or a Google, Outlook or iCloud calendar");
             en.Add("Memuat tugas…", "Loading tasks…");
             en.Add("Diperbarui tiap 15 menit", "Refreshed every 15 minutes");

@@ -432,7 +432,9 @@ namespace Deskmate
                 this.hwnd = hwnd;
                 this.msg = msg;
                 this.minimumFrameMs = minimumFrameMs;
-                new Thread(Loop) { IsBackground = true, Name = "dock frames" }.Start();
+                var loop = new Thread(Loop) { IsBackground = true, Name = "dock frames" };
+                // Thread.Start waits for the thread to be scheduled, which stalls a card that is opening under load
+                ThreadPool.QueueUserWorkItem(delegate { loop.Start(); });
             }
 
             // True when frames were idle until now

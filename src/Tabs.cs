@@ -13,8 +13,12 @@ namespace Deskmate
         // Ids for settings; names for labels
         static readonly string[] PageIds = { "home", "music", "agents", "class", "messages", "shelf", "control", "remind", "phone", "convert", "suara" };
         static readonly string[] PageNames = { "Ringkasan", "Musik", "Agen", "Kerja", "Pesan", "Rak", "Kontrol", "Pengingat", "HP", "Ubah", "Bicara" };
-        // HP joins once a phone is linked
-        const string DefaultTabs = "home,music,agents,class,messages,shelf,control,remind,convert,suara";
+        static readonly string[] PageTabHits = Array.ConvertAll(PageIds, id => "tab" + Array.IndexOf(PageIds, id));
+        readonly Action[] pageTabActions = new Action[PageIds.Length];
+        // Six tabs keep the strip short; the rest are one switch away in Settings. HP joins once a phone is linked
+        const string DefaultTabs = "home,music,class,messages,shelf,control";
+        // The 2.x default: an install that never saved its own list keeps what it showed
+        const string TenTabs = "home,music,agents,class,messages,shelf,control,remind,convert,suara";
         const float PanelTop = 54, SegTop = 36;
         float panelW = 560;
         float PanelW { get { return panelW; } }
@@ -44,25 +48,32 @@ namespace Deskmate
             LoadPlace();
         }
 
-        // 1.x: 3 tasks, 5 schedule, 6 clipboard
+        // 1.x: 3 tasks, 5 schedule, 6 clipboard. 3: the six-tab default, and the pager no longer collapses to dots
         void MigrateTabs()
         {
-            if (settings.Has("panel.tabs") || settings.GetInt("settings.v", 1) >= 2) return;
-            string[] old = { "home", "music", "agents", "class", "messages", "class", "shelf" };
-            if (settings.Has("tabs"))
+            int version = settings.GetInt("settings.v", 1);
+            if (version >= 3) return;
+            if (version < 2 && !settings.Has("panel.tabs"))
             {
-                var ids = new List<string>();
-                foreach (var part in settings.Get("tabs", "").Split(','))
+                string[] old = { "home", "music", "agents", "class", "messages", "class", "shelf" };
+                if (settings.Has("tabs"))
                 {
-                    int v;
-                    if (int.TryParse(part.Trim(), out v) && v >= 0 && v < old.Length && !ids.Contains(old[v])) ids.Add(old[v]);
+                    var ids = new List<string>();
+                    foreach (var part in settings.Get("tabs", "").Split(','))
+                    {
+                        int v;
+                        if (int.TryParse(part.Trim(), out v) && v >= 0 && v < old.Length && !ids.Contains(old[v])) ids.Add(old[v]);
+                    }
+                    foreach (var add in new[] { "shelf", "control", "remind" }) if (!ids.Contains(add)) ids.Add(add);
+                    settings.Set("panel.tabs", string.Join(",", ids.ToArray()));
                 }
-                foreach (var add in new[] { "shelf", "control", "remind" }) if (!ids.Contains(add)) ids.Add(add);
-                settings.Set("panel.tabs", string.Join(",", ids.ToArray()));
+                int first = settings.GetInt("panel.page", -1);
+                if (first >= 0 && first < old.Length) settings.Set("panel.first", old[first]);
             }
-            int first = settings.GetInt("panel.page", -1);
-            if (first >= 0 && first < old.Length) settings.Set("panel.first", old[first]);
-            settings.Set("settings.v", 2);
+            else if (!settings.Has("panel.tabs")) settings.Set("panel.tabs", TenTabs);
+            settings.Remove("tabs.intro");
+            settings.Remove("tabs.style");
+            settings.Set("settings.v", 3);
             settings.Save();
         }
 
@@ -151,6 +162,7 @@ namespace Deskmate
                 prevPage = page;
                 page = pg;
                 pageSwitchUtc = DateTime.UtcNow;
+                TabGlideStart(prevPage, pg, snap);
             }
             else if (pg != PageControl)
             {
@@ -191,7 +203,6 @@ namespace Deskmate
 
         void StepPanel(float dt)
         {
-            dotOpen.Step(dt); dotHotX.Step(dt); dotHotA.Step(dt);
             classSegX.Step(dt); shelfSegX.Step(dt);
             agentScroll.Step(dt); taskScroll.Step(dt); notifScroll.Step(dt); controlScroll.Step(dt); plainScroll.Step(dt); scheduleScroll.Step(dt); clipScroll.Step(dt); clipLift.Step(dt); shelfScroll.Step(dt); convScroll.Step(dt); homeScroll.Step(dt);
             // Rubber band: let go after a beat
@@ -211,10 +222,10 @@ namespace Deskmate
                 ((now - pageSwitchUtc).TotalSeconds < PageTransitionSeconds ||
                  (now - panelOpenedUtc).TotalSeconds < rowEnd ||
                  (now - segSwitchUtc).TotalSeconds < Math.Max(rowEnd, SegmentTransitionSeconds));
-            return DotsMoving() || !classSegX.Settled || !shelfSegX.Settled ||
+            return !classSegX.Settled || !shelfSegX.Settled ||
                    !agentScroll.Settled || !taskScroll.Settled || !notifScroll.Settled || !controlScroll.Settled || !plainScroll.Settled || !scheduleScroll.Settled || !clipScroll.Settled || !shelfScroll.Settled || !homeScroll.Settled ||
                    (current == View.Panel && page == PageShelf && shelfSeg == 1 && !clipLift.Settled) ||
-                   contentMoving || MusicMoving(now) ||
+                   contentMoving || MusicMoving(now) || (current == View.Panel && TabGlideMoving(now)) ||
                    (page == PageAgents && (now - agentFocusUtc).TotalSeconds < 1.6);
         }
 
@@ -319,13 +330,15 @@ namespace Deskmate
             var st = g.Save();
             g.IntersectClip(area);
             float alpha = p.Alpha;
+            // Lively travels further; Calm and Balanced keep the base slide
+            float slide = 14 * Math.Max(1f, Anim.JuiceScale);
             // Outgoing page, skipped once faded
             float outAlpha = alpha * (1 - Ease.Clamp01(k * 2.2f));
             if (k < 1 && prevPage != page && outAlpha >= 0.04f)
             {
                 p.Alpha = outAlpha;
                 var s1 = g.Save();
-                g.TranslateTransform(-dir * k * 14, 0);
+                g.TranslateTransform(-dir * k * slide, 0);
                 bool hold = hitsOn;
                 hitsOn = false;
                 DrawPage(prevPage, w, h, now);
@@ -334,12 +347,13 @@ namespace Deskmate
             }
             p.Alpha = alpha * Ease.Clamp01(k * 1.3f);
             var s2 = g.Save();
-            g.TranslateTransform(dir * (1 - k) * 14, 0);
+            g.TranslateTransform(dir * (1 - k) * slide, 0);
             if (k < 0.85f) hitsOn = false;
             DrawPage(page, w, h, now);
             g.Restore(s2);
             p.Alpha = alpha;
             g.Restore(st);
+            DrawTabTip(w);
             Prof.Add("page", t0);
         }
 
@@ -428,11 +442,19 @@ namespace Deskmate
             var sx = pg == PageClass ? classSegX : shelfSegX;
             float boxW = n <= 2 ? 224 : Math.Min(w - 32, n * 106f);
             var box = new RectangleF(w / 2 - boxW / 2, PanelTop, boxW, 28);
-            p.FillRound(box, 14, p.T.Fill);
-            p.StrokeRound(box, 14, p.T.Line, 1f);
+            // Kit look: squircle track, raised lifted thumb (as KitSegmented)
+            float tr = Math.Min(box.Height * 0.35f, Ink.RadiusControl);
+            bool hc = Ink.HighContrast;
+            p.FillRound(box, tr, hc ? SystemColors.Window : p.T.Fill);
+            if (hc) p.StrokeRound(box, tr, SystemColors.WindowText, 1f);
             float segW = (box.Width - 4) / n;
-            var thumb = new RectangleF(box.X + 2 + segW * Math.Max(-0.05f, Math.Min(n - 1 + 0.05f, sx.Value)), box.Y + 2, segW, box.Height - 4);
-            p.FillRound(thumb, 12, Ink.Mix(p.T.FillHover, p.T.Text, 0.12f));
+            var thumb = new RectangleF(box.X + 2 + segW * (hc ? seg : Math.Max(-0.05f, Math.Min(n - 1 + 0.05f, sx.Value))), box.Y + 2, segW, box.Height - 4);
+            if (hc)
+            {
+                p.FillRound(thumb, Math.Max(2f, tr - 2), p.T.Accent);
+                p.StrokeRound(thumb, Math.Max(2f, tr - 2), SystemColors.WindowText, 1f);
+            }
+            else SegThumb(thumb, Math.Max(2f, tr - 2));
             for (int i = 0; i < n; i++)
             {
                 var r = new RectangleF(box.X + 2 + segW * i, box.Y + 2, segW, box.Height - 4);
@@ -441,96 +463,145 @@ namespace Deskmate
                 AddHit(r, id, delegate { SetSegment(pg, to, false); });
                 float sq = Squish(id, r, 0.95f);
                 bool dot = pg == PageClass && ((i == 1 && TimerOn) || (i == 2 && ClassNow() != null));
+                Color ink = hc && i == seg ? p.T.OnAccent : i == seg || Hover(id) ? p.T.Text : p.T.Sub;
                 float cy = r.Y + r.Height / 2;
                 if (dot)
                 {
                     float tw = p.Measure(labels[i], Ink.Semi(12f));
                     float cx = r.X + r.Width / 2;
-                    p.Circle(cx - tw / 2 - 5, cy, 2.8f, p.T.Accent);
-                    p.TextCenter(labels[i], Ink.Semi(12f), i == seg || Hover(id) ? p.T.Text : p.T.Sub, cx + 4, cy);
+                    p.Circle(cx - tw / 2 - 5, cy, 2.8f, hc ? ink : p.T.Accent);
+                    p.TextCenter(labels[i], Ink.Semi(12f), ink, cx + 4, cy);
                 }
                 else
                 {
-                    p.TextCenter(labels[i], Ink.Semi(12f), i == seg || Hover(id) ? p.T.Text : p.T.Sub, r.X + r.Width / 2, cy);
+                    p.TextCenter(labels[i], Ink.Semi(12f), ink, r.X + r.Width / 2, cy);
                 }
                 Unsquish(r, sq);
             }
         }
 
-        // Tabs keep equal cells. The title sits below the strip.
+        // Tabs keep equal cells and always show their icons. The lit tab (or the chip) names the page;
+        // hovering or focusing a tab shows its name in a small tip under the strip.
 
         const float TabIcon = 32, TabH = 28, TabGap = 4, TabY = 10, TabGlyph = 0.86f;
+        // Hit rows reach the 36 px target above and below the 28 px pills
+        const float TabHitPad = 4;
+        // Tab under the pointer or keyboard focus, and its centre; drawn after the page so it floats
+        int tabTip = -1;
+        float tabTipX;
         // Wheel past last tab: bar leans back
         readonly Spring tabNudge = new Spring(0, 420, 18, 0.05f);
-        bool tabDotsDrawn;
-        // One progress for the whole strip: hover or focus anywhere opens every dot
-        readonly Spring dotOpen = new Spring(0, 460, 30, 0.002f);
-        // Highlight pill slides to the item the pointer would pick
-        readonly Spring dotHotX = new Spring(0, 620, 38, 0.05f), dotHotA = new Spring(0, 620, 38, 0.004f);
-        DateTime stripUtc = DateTime.MinValue;
-        bool stripOpen, stripEngaged;
-        // Dots band: full tab row tall; open cells keep this much room for the title on the left
-        const float DotBandH = 48, DotPadX = 6, DotPadY = 4;
-
-        bool DotsMoving()
-        {
-            return !dotOpen.Settled || !dotHotX.Settled || !dotHotA.Settled || (stripOpen && !stripEngaged && (DateTime.UtcNow - stripUtc).TotalSeconds < 0.32);
-        }
-
-        // Many tabs: dots plus page title
-        bool DotTabs
-        {
-            get
-            {
-                string style = settings.Get("tabs.style", "auto");
-                return style == "dots" || (style == "auto" && tabs.Length > 7);
-            }
-        }
         float tabLayoutW;
+        // A page outside the enabled tabs: a temporary labeled chip after the strip
+        const float ChipGap = 10, ChipIconW = 30, ChipPadR = 12;
 
         string TabLabel(int pg) { return Lang.T(PageNames[pg]); }
 
-        RectangleF TabStrip(float w, float preferredPitch)
+        // Room for the chip (gap included), or 0 when the page is one of the tabs
+        float ChipReserve(float w)
         {
-            float room = w - 110;
-            float pitch = Math.Min(preferredPitch, room / Math.Max(1, tabs.Length));
+            if (Array.IndexOf(tabs, page) >= 0 || page < 0 || page >= PageNames.Length) return 0;
+            float natural = ChipIconW + p.Measure(TabLabel(page), Ink.Semi(12f)) + ChipPadR + ChipGap;
+            // Narrows to the room left of full-size tabs, never below the icon
+            return Math.Min(natural, Math.Max(TabIcon + ChipGap, w - 110 - (TabIcon + TabGap) * tabs.Length));
+        }
+
+        // Centred on the panel; a chip only pushes the strip left when it would not fit beside it
+        RectangleF TabStrip(float w, float chip)
+        {
+            float room = w - 110 - chip;
+            float pitch = Math.Min(TabIcon + TabGap, room / Math.Max(1, tabs.Length));
             float total = pitch * tabs.Length;
-            return new RectangleF(Math.Min((w - total) / 2, w - 92 - total), 0, total, DotBandH);
+            return new RectangleF(Math.Min((w - total) / 2, w - 92 - total - chip), 0, total, TabY + TabH);
+        }
+
+        // Accent pill edges in cell units: where the last glide started, and the tab it is heading to
+        float tabFromL, tabFromR, tabGlideSecs;
+        int tabGlideAt = -1;
+        DateTime tabGlideUtc;
+        const float TabGlideSeconds = 0.18f;
+
+        // A tab choice mid-glide starts from the displayed edges; no glide under Calm, Reduced or High Contrast
+        void TabGlideStart(int from, int to, bool snap)
+        {
+            int a = Array.IndexOf(tabs, from), b = Array.IndexOf(tabs, to);
+            if (snap || Anim.JuiceScale <= 0f || Ink.HighContrast || a < 0 || b < 0 || !expanded || current != View.Panel)
+            {
+                tabGlideAt = b;
+                tabGlideSecs = 0;
+                return;
+            }
+            var now = DateTime.UtcNow;
+            float l, r;
+            TabEdges(now, a, out l, out r);
+            tabFromL = l;
+            tabFromR = r;
+            tabGlideAt = b;
+            tabGlideUtc = now;
+            tabGlideSecs = TabGlideSeconds * Anim.Pace;
+        }
+
+        bool TabGlideMoving(DateTime now) { return tabGlideSecs > 0 && (now - tabGlideUtc).TotalSeconds < tabGlideSecs; }
+
+        // The leading edge runs ahead of the trailing one, so the pill stretches in transit and is exact at rest
+        void TabEdges(DateTime now, int at, out float l, out float r)
+        {
+            float t = tabGlideSecs > 0 ? (float)((now - tabGlideUtc).TotalSeconds / tabGlideSecs) : 1f;
+            if (at != tabGlideAt || t >= 1f) { l = at; r = at + 1; return; }
+            float lead = Ease.OutQuart(t), lag = lead + (Ease.OutCubic(t) - lead) * Math.Min(2f, Anim.JuiceScale);
+            bool right = at >= tabFromL;
+            l = tabFromL + (at - tabFromL) * (right ? lag : lead);
+            r = tabFromR + (at + 1 - tabFromR) * (right ? lead : lag);
         }
 
         void DrawTabs(float w, DateTime now)
         {
             tabLayoutW = w;
-            bool dots = DotTabs;
-            if (tabDotsDrawn != dots)
-            {
-                tabDotsDrawn = dots;
-                stripOpen = stripEngaged = false;
-                stripUtc = DateTime.MinValue;
-                dotOpen.Snap(0);
-                dotHotA.Snap(0);
-            }
             int n = tabs.Length;
-            var strip = TabStrip(w, dots ? 32 : TabIcon + TabGap);
+            float chip = ChipReserve(w);
+            var strip = TabStrip(w, chip);
             DrawHeaderClock(strip);
-            if (dots) { DrawDots(w, strip, now); return; }
             float pitch = strip.Width / Math.Max(1, n);
-            int preview = page;
-            DrawTabTrack(strip, TabY + TabH / 2, TabH + 2, 1f);
+            tabTip = -1;
+            DrawTabTrack(strip);
+            int at = Array.IndexOf(tabs, page);
+            float gl, gr;
+            TabEdges(now, at, out gl, out gr);
+            bool gliding = gl != at || gr != at + 1;
             for (int i = 0; i < n; i++)
             {
                 int to = tabs[i];
-                string id = "tab" + to;
-                var hit = new RectangleF(strip.X + i * pitch, TabY, pitch, TabH);
-                AddHit(hit, id, delegate { SetPage(to, false); });
-                bool hot = Hover(id), active = to == page;
-                if (hot || (keyboardMode && focusId == id)) preview = to;
-                var pill = RectangleF.Inflate(hit, -2, 0);
+                string id = PageTabHits[to];
+                var cell = new RectangleF(strip.X + i * pitch, TabY, pitch, TabH);
+                var hit = RectangleF.Inflate(cell, 0, TabHitPad);
+                AddHit(hit, id, PageTabAction(to));
+                bool hot = Hover(id);
+                var pill = RectangleF.Inflate(cell, -2, 0);
                 pill.X += tabNudge.Value;
-                float cx = pill.X + pill.Width / 2;
-                if (active || hot)
-                    p.FillRound(pill, TabH / 2, active ? p.T.Accent : Pressed(id) ? p.T.FillPressed : p.T.FillHover);
-                DrawTabIconFast(to, cx, TabY + TabH / 2, active ? p.T.OnAccent : hot ? p.T.Text : TabInk(), true);
+                if (hot || (keyboardMode && focusId == id)) { tabTip = to; tabTipX = pill.X + pill.Width / 2; }
+                if (hot && i != at) p.FillRound(pill, TabH / 2, Pressed(id) ? p.T.FillPressed : p.T.FillHover);
+            }
+            if (at >= 0)
+                p.FillRound(new RectangleF(strip.X + gl * pitch + 2 + tabNudge.Value, TabY, (gr - gl) * pitch - 4, TabH), TabH / 2, p.T.Accent);
+            for (int i = 0; i < n; i++)
+            {
+                int to = tabs[i];
+                bool hot = Hover(PageTabHits[to]), active = i == at;
+                float cx = strip.X + i * pitch + pitch / 2 + tabNudge.Value;
+                float cover = !gliding ? (active ? 1f : 0f) : Ease.Clamp01(Math.Min(gr, i + 1) - Math.Max(gl, i));
+                Color rest = hot ? (Ink.HighContrast ? p.T.OnAccent : p.T.Text) : TabInk();
+                if (cover >= 0.999f || (cover >= 0.5f && to == PageAgents)) DrawTabIconFast(to, cx, TabY + TabH / 2, p.T.OnAccent, true);
+                else if (cover <= 0.001f || to == PageAgents) DrawTabIconFast(to, cx, TabY + TabH / 2, rest, true);
+                else
+                {
+                    // Both inks are the cached glyphs; only the opacity changes
+                    float keep = p.Alpha;
+                    p.Alpha = keep * (1 - cover);
+                    DrawTabIconFast(to, cx, TabY + TabH / 2, rest, true);
+                    p.Alpha = keep * cover;
+                    DrawTabIconFast(to, cx, TabY + TabH / 2, p.T.OnAccent, true);
+                    p.Alpha = keep;
+                }
 
                 bool mark = (to == PageMessages && unread > 0) ||
                     (to == PageAgents && approvals.Count + BusyCount() > 0 && !active);
@@ -540,130 +611,71 @@ namespace Deskmate
                     p.Circle(cx + 8, TabY + 6, 3f, p.T.Text);
                 }
             }
-            DrawTabName(strip, preview);
+            if (chip > 0) DrawPageChip(new RectangleF(strip.Right + ChipGap, TabY, chip - ChipGap, TabH));
             DrawTabAction(w);
         }
 
-        void DrawTabName(RectangleF strip, int preview)
+        Action PageTabAction(int to)
         {
-            float center = strip.X + strip.Width / 2;
-            // Current page reads as a title; a hovered preview stays quieter
-            p.Text(TabLabel(preview), Ink.Semi(12f), preview == page ? p.T.Text : Ink.Mix(p.T.Sub, p.T.Text, 0.5f), center, 42, 2 * (center - 12), StringAlignment.Center);
+            return pageTabActions[to] ?? (pageTabActions[to] = delegate { SetPage(to, false); });
         }
 
-        // Time and date fill the empty corner left of the strip; the quiet Overview hero already shows them
+        // The current page when it is not an enabled tab: lit like an active tab, with its name.
+        // It is a tab region like the others ("tab" + page), so it reads as a PageTab to screen readers.
+        void DrawPageChip(RectangleF r)
+        {
+            AddHit(RectangleF.Inflate(r, 0, TabHitPad), PageTabHits[page], PageTabAction(page));
+            p.FillRound(r, TabH / 2, p.T.Accent);
+            bool label = r.Width >= ChipIconW + 24;
+            float icx = label ? r.X + ChipIconW / 2 + 1 : r.X + r.Width / 2;
+            DrawTabIconFast(page, icx, r.Y + TabH / 2, p.T.OnAccent, true);
+            if (label) p.Text(TabLabel(page), Ink.Semi(12f), p.T.OnAccent, r.X + ChipIconW, r.Y + TabH / 2, r.Width - ChipIconW - ChipPadR, StringAlignment.Near);
+        }
+
+        // Name of the hovered or focused tab, floating over the top of the page
+        void DrawTabTip(float w)
+        {
+            if (tabTip < 0) return;
+            string name = TabLabel(tabTip);
+            var font = Ink.Semi(12f);
+            float tw = p.Measure(name, font) + 20, th = 24;
+            float x = Math.Max(12, Math.Min(w - 12 - tw, tabTipX - tw / 2));
+            var r = new RectangleF(x, TabY + TabH + 4, tw, th);
+            p.FillRound(r, th / 2, Color.FromArgb(255, p.T.Bg));
+            p.FillRound(r, th / 2, p.T.FillHover);
+            if (Ink.HighContrast) p.StrokeRound(r, th / 2, p.T.Text, 1f);
+            p.TextCenter(name, font, p.T.Text, r.X + tw / 2, r.Y + th / 2);
+        }
+
+        // Time and date fill the empty corner left of the strip; the quiet Overview hero already shows them.
+        // A narrow corner keeps the time and lets the date go.
         void DrawHeaderClock(RectangleF strip)
         {
             const float x = 24;
             float room = strip.X - 4 - 12 - x;
-            if (room < 56 || (page == PageHome && HomeQuiet)) return;
+            if (page == PageHome && HomeQuiet) return;
             var local = DateTime.Now;
-            p.Text(Fmt.Clock(local), Ink.Display(17f), p.T.Text, x, TabY + TabH / 2 - 2, room, StringAlignment.Near);
-            p.Text(local.ToString("ddd, d MMM", Fmt.Id), Ink.Small(11f), p.T.Sub, x, 40, room, StringAlignment.Near);
+            string time = Fmt.Clock(local), date = local.ToString("ddd, d MMM", Fmt.Id);
+            var big = Ink.Display(17f);
+            if (p.Measure(time, big) > room) return;
+            bool withDate = p.Measure(date, Ink.Small(11f)) <= room;
+            p.Text(time, big, p.T.Text, x, withDate ? TabY + TabH / 2 - 2 : TabY + TabH / 2, room, StringAlignment.Near);
+            if (withDate) p.Text(date, Ink.Small(11f), p.T.Sub, x, 40, room, StringAlignment.Near);
         }
 
         // Idle tab glyphs: a step above Sub so the strip reads on any glass
         Color TabInk() { return Ink.Mix(p.T.Sub, p.T.Text, 0.35f); }
 
         // One quiet capsule groups the tabs into a single control
-        void DrawTabTrack(RectangleF strip, float cy, float h, float k)
+        void DrawTabTrack(RectangleF strip)
         {
-            if (k <= 0.01f) return;
-            var r = new RectangleF(strip.X - 4 + tabNudge.Value, cy - h / 2, strip.Width + 8, h);
-            float keep = p.Alpha;
-            p.Alpha = keep * k;
-            p.FillRound(r, h / 2, p.T.Fill);
-            p.Alpha = keep;
+            float h = TabH + 2, cy = TabY + TabH / 2;
+            p.FillRound(new RectangleF(strip.X - 4 + tabNudge.Value, cy - h / 2, strip.Width + 8, h), h / 2, p.T.Fill);
         }
 
-        // Dots: hover or focus anywhere opens the whole strip into icons; hover names page
-        void DrawDots(float w, RectangleF strip, DateTime now)
-        {
-            int n = tabs.Length, hover = -1, at = Array.IndexOf(tabs, page);
-            const float cy = 18f;
-            float pitch = strip.Width / Math.Max(1, n);
-            bool focusIn = keyboardMode && focusId != null && focusId.Length > 3 && focusId.StartsWith("tab", StringComparison.Ordinal) && char.IsDigit(focusId[3]);
-            var local = new PointF(mouse.X - originX, mouse.Y - originY - hitDy);
-            var zone = stripOpen ? RectangleF.Inflate(strip, DotPadX, DotPadY) : strip;
-            bool engaged = (pointerInside && zone.Contains(local)) || focusIn;
-            if (stripEngaged && !engaged) stripUtc = now;
-            stripEngaged = engaged;
-            bool open = engaged || (now - stripUtc).TotalSeconds < 0.28;
-            stripOpen = open;
-            dotOpen.Target = open ? 1 : 0;
-            if (Anim.Reduced) dotOpen.Snap(dotOpen.Target);
-            float e = Ease.Clamp01(dotOpen.Value);
-            DrawTabTrack(strip, cy, Ease.Lerp(16, 30, e), Ease.Lerp(0.6f, 1f, e));
-            for (int i = 0; i < n; i++)
-            {
-                string id = "tab" + tabs[i];
-                int to = tabs[i];
-                AddHit(new RectangleF(strip.X + i * pitch, 0, pitch, DotBandH), id, delegate { SetPage(to, false); });
-                if (Hover(id) || (keyboardMode && focusId == id)) hover = i;
-            }
-            float hotTo = strip.X + (Math.Max(0, hover) + 0.5f) * pitch;
-            dotHotA.Target = open && hover >= 0 && hover != at ? 1 : 0;
-            if (dotHotA.Target > 0 && dotHotA.Value < 0.02f) dotHotX.Snap(hotTo); else dotHotX.Target = hotTo;
-            if (Anim.Reduced) { dotHotA.Snap(dotHotA.Target); dotHotX.Snap(hotTo); }
-            float ha = Ease.Clamp01(dotHotA.Value) * e;
-            if (ha > 0.01f)
-            {
-                float keepA = p.Alpha;
-                p.Alpha = keepA * ha;
-                string hid = "tab" + tabs[Math.Max(0, hover)];
-                p.FillRound(new RectangleF(dotHotX.Value - (pitch - 4) / 2, cy - 12, pitch - 4, 24), 12, Pressed(hid) ? p.T.FillPressed : p.T.FillHover);
-                p.Alpha = keepA;
-            }
-            for (int i = 0; i < n; i++)
-            {
-                int to = tabs[i];
-                bool lit = i == hover;
-                bool news = (to == PageMessages && unread > 0) || (to == PageAgents && approvals.Count + BusyCount() > 0);
-                bool mark = (to == PageMessages && unread > 0) || (to == PageAgents && approvals.Count + BusyCount() > 0 && page != PageAgents);
-                float cx = strip.X + (i + 0.5f) * pitch + tabNudge.Value;
-                // Small stagger across the strip; all settled once e reaches 1
-                float t = Ease.Clamp01(e * 1.35f - 0.35f * i / Math.Max(1, n - 1));
-                float ia = Ease.Clamp01((t - 0.35f) / 0.65f), keep = p.Alpha;
-                Color iconColor;
-                if (i == at)
-                {
-                    float pw = Ease.Lerp(Math.Min(20, pitch - 4), pitch - 4, t), ph = Ease.Lerp(8, 24, t);
-                    p.FillRound(new RectangleF(cx - pw / 2, cy - ph / 2, pw, ph), ph / 2, p.T.Accent);
-                    iconColor = p.T.OnAccent;
-                }
-                else
-                {
-                    // The dot melts away as its icon arrives
-                    float rad = Ease.Lerp(lit ? 4.5f : news ? 4.2f : 3.8f, 7f, t);
-                    p.Alpha = keep * (1 - t);
-                    if (t < 0.99f) p.Circle(cx, cy, rad, lit || news ? p.T.Text : p.T.Sub);
-                    p.Alpha = keep;
-                    iconColor = lit ? p.T.Text : TabInk();
-                }
-                if (ia > 0.01f)
-                {
-                    float grow = (0.55f + 0.45f * t) * (lit && i != at ? 1.1f : 1f);
-                    p.Alpha = keep * ia;
-                    var st = g.Save();
-                    g.TranslateTransform(cx, cy);
-                    g.ScaleTransform(grow, grow);
-                    DrawTabIcon(to, 0, 0, iconColor);
-                    g.Restore(st);
-                    // Unread or busy marker stays on the icon
-                    if (mark)
-                    {
-                        p.Circle(cx + 8, cy - 8, 4.2f, p.T.Bg);
-                        p.Circle(cx + 8, cy - 8, 3f, p.T.Text);
-                    }
-                    p.Alpha = keep;
-                }
-            }
-            DrawTabName(strip, hover >= 0 ? tabs[hover] : page);
-            DrawTabAction(w);
-        }
-
-        // Cached tab icons; vector while animating
+        // Static glyphs use the same raster at every reveal opacity.
         readonly Dictionary<long, Bitmap> tabIcons = new Dictionary<long, Bitmap>();
+        readonly PointF[] tabIconPoint = new PointF[1];
         float tabIconScale;
         int tabIconEpoch = -1;
         const float TabIconBox = 24f;
@@ -677,7 +689,6 @@ namespace Deskmate
                 else DrawTabIcon(i, cx, cy, c);
                 return;
             }
-            if (p.Alpha < 0.99f) { DrawTabIcon(i, cx, cy, c); return; }
             if (tabIconScale != scale || tabIconEpoch != Ink.Epoch || tabIcons.Count > 48)
             {
                 foreach (var b in tabIcons.Values) b.Dispose();
@@ -707,15 +718,16 @@ namespace Deskmate
                 finally { g = keepG; p.G = keepG; p.Alpha = keepAlpha; bg.Dispose(); }
                 tabIcons[key] = bmp;
             }
-            // Whole device pixels, 1:1
-            var pt = new[] { new PointF(cx, cy) };
-            g.TransformPoints(CoordinateSpace.Device, CoordinateSpace.World, pt);
-            int x = (int)Math.Round(pt[0].X - TabIconBox / 2 * scale), y = (int)Math.Round(pt[0].Y - TabIconBox / 2 * scale);
+            // Snap in screen coordinates so an odd canvas-origin delta cannot flip a half-pixel tie.
+            tabIconPoint[0] = new PointF(cx - TabIconBox / 2, cy - TabIconBox / 2);
+            g.TransformPoints(CoordinateSpace.Device, CoordinateSpace.World, tabIconPoint);
+            int x = (int)Math.Round(frameLeft + (double)tabIconPoint[0].X) - frameLeft;
+            int y = (int)Math.Round(frameTop + (double)tabIconPoint[0].Y) - frameTop;
             var st = g.Save();
             g.ResetTransform();
             g.InterpolationMode = InterpolationMode.NearestNeighbor;
             g.PixelOffsetMode = PixelOffsetMode.Half;
-            g.DrawImage(bmp, new Rectangle(x, y, bmp.Width, bmp.Height), 0, 0, bmp.Width, bmp.Height, GraphicsUnit.Pixel);
+            p.ImagePixels(bmp, new Rectangle(x, y, bmp.Width, bmp.Height));
             g.Restore(st);
         }
 
@@ -827,7 +839,7 @@ namespace Deskmate
             var r = new RectangleF(w - 52, TabY, 34, TabH);
             AddHit(r, "prefsOpen", openPrefsAct ?? (openPrefsAct = delegate { int pg = page; BeginInvoke(new Action(delegate { OpenPrefsForPage(pg); })); }));
             if (Hover("prefsOpen")) p.FillRound(r, TabH / 2, Pressed("prefsOpen") ? p.T.FillPressed : p.T.FillHover);
-            p.Icon('', 13f, Hover("prefsOpen") ? p.T.Text : p.T.Sub, r.X + 17, r.Y + TabH / 2);
+            p.Icon('', 13f, Hover("prefsOpen") ? Ink.HighContrast ? p.T.OnAccent : p.T.Text : p.T.Sub, r.X + 17, r.Y + TabH / 2);
         }
 
         Action openPrefsAct;

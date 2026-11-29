@@ -65,29 +65,12 @@ namespace Deskmate
                             }
                         }));
                         add(inRow);
-                        // Second click within 4 s confirms
-                        KitButton resetBtn = null;
-                        KitRow resetRow = null;
-                        string resetNote = Lang.T("Integrasi, agen, dan HP tetap tersambung");
-                        var armed = new System.Windows.Forms.Timer { Interval = 4000 };
-                        armed.Tick += delegate { armed.Stop(); resetBtn.Text = Lang.T("Setel ulang"); resetRow.Detail = resetNote; resetBtn.Invalidate(); resetRow.Invalidate(); };
-                        resetBtn = Button(Lang.T("Setel ulang"), false, delegate
+                        var resetRow = Row(Lang.T("Setel ulang pengaturan"), Lang.T("Integrasi, agen, dan HP tetap tersambung"), Button(Lang.T("Setel ulang"), false, delegate
                         {
-                            if (!armed.Enabled)
-                            {
-                                armed.Start();
-                                resetBtn.Text = Lang.T("Klik lagi");
-                                resetRow.Detail = Lang.T("Klik sekali lagi dalam 4 detik untuk menyetel ulang");
-                                resetBtn.Invalidate();
-                                resetRow.Invalidate();
-                                return;
-                            }
-                            armed.Stop();
+                            if (!KitAsk.Confirm(this, Lang.T("Setel ulang semua pengaturan? Deskmate dibuka ulang sesudahnya. Integrasi, agen, dan HP tetap tersambung."), Lang.T("Setel ulang"))) return;
                             island.ResetSettings();
                             island.RestartDeskmate();
-                        });
-                        resetBtn.Disposed += delegate { armed.Dispose(); };
-                        resetRow = Row(Lang.T("Setel ulang pengaturan"), resetNote, resetBtn);
+                        }));
                         resetRow.Glyph = '\uE7A7';
                         add(resetRow);
                         break;
@@ -98,7 +81,7 @@ namespace Deskmate
                         var themeCards = new ThemeCardPicker
                         {
                             SelectedIndex = themeIdx,
-                            Size = new Size((int)(252 * Ui), (int)(84 * Ui))
+                            Size = ThemeCardPicker.SettingsSize(Ui)
                         };
                         themeCards.Picked += i =>
                         {
@@ -162,7 +145,7 @@ namespace Deskmate
                         {
                             SelectedIndex = matIdx,
                             Notes = new[] { matNote(0), matNote(1), matNote(2), matNote(3), matNote(4) },
-                            Size = new Size((int)(300 * Ui), (int)(64 * Ui))
+                            Size = MaterialPicker.SettingsSize(Ui)
                         };
                         matPicker.Picked += i =>
                         {
@@ -271,7 +254,7 @@ namespace Deskmate
                             delay.Enabled = i == 0;
                         })));
                         add(Row(Lang.T("Jeda buka"), Lang.T("Sebelum panel terbuka"), delay));
-                        cap(Lang.T("Pengecualian Aplikasi"));
+                        cap(Lang.T("Pengecualian aplikasi"));
                         var rules = island.ExceptRules();
                         foreach (var rule in rules)
                         {
@@ -308,7 +291,7 @@ namespace Deskmate
                             m.Show(pick, new Point(0, pick.Height));
                         });
                         add(Row(Lang.T("Tambah aplikasi"), Lang.T("Atur perilaku Island saat aplikasi di depan"), pick));
-                        cap(Lang.T("Saat Diam"));
+                        cap(Lang.T("Saat diam"));
                         KitSwitch follow = null;
                         KitRow followRow = null;
                         add(Row(Lang.T("Mata"), null, Switch("island.eyes", true, on =>
@@ -339,9 +322,6 @@ namespace Deskmate
                         }
                         break;
                     case "tabs":
-                        string style = settings.Get("tabs.style", "auto");
-                        add(Row(Lang.T("Gaya tab"), Lang.T("Otomatis: titik bila tab banyak"),
-                            Seg(new[] { Lang.T("Otomatis"), Lang.T("Ikon"), Lang.T("Titik") }, style == "icons" ? 1 : style == "dots" ? 2 : 0, i => island.SetChoice("tabs.style", i == 1 ? "icons" : i == 2 ? "dots" : "auto"))));
                         bool tabHoverOn = settings.Get("tabs.trigger", "click") == "hover";
                         add(Row(Lang.T("Pindah tab"), Lang.T("Gulir roda mouse selalu bisa"),
                             Seg(new[] { Lang.T("Klik"), Lang.T("Arahkan kursor") }, tabHoverOn ? 1 : 0, i => island.SetChoice("tabs.trigger", i == 1 ? "hover" : "click"))));
@@ -355,7 +335,7 @@ namespace Deskmate
                         for (int pg = 0; pg < PageNames.Length; pg++) if (!order.Contains(pg)) order.Add(pg);
                         tabFocus.Clear();
                         foreach (int pg in order) add(TabRow(pg));
-                        cap(Lang.T("Kartu Ringkasan"));
+                        cap(Lang.T("Kartu ringkasan"));
                         add(Row(Lang.T("Urutan kartu"), Lang.T("Otomatis: yang sedang berjalan naik ke atas"),
                             Seg(new[] { Lang.T("Otomatis"), Lang.T("Sesuai daftar") }, island.HomeAuto ? 0 : 1, i => { island.SetChoice("home.sort", i == 1 ? "list" : "auto"); Preview(PageHome); })));
                         cap(Lang.T("Kartu yang tampil"));
@@ -379,49 +359,14 @@ namespace Deskmate
                         cap(Lang.T("Fokus & Prioritas"));
                         add(Row(Lang.T("Tahan notifikasi saat fokus"), Lang.T("Notifikasi biasa ditunda sampai sesi fokus selesai"), Switch("focus.hold", true, null)));
                         add(Row(Lang.T("Istirahat fokus"), null, Slider(1, 30, 1, settings.GetInt("focus.break", 5), v => v + Lang.T(" menit"), v => { settings.Set("focus.break", v); settings.SaveDeferred(); })));
-                        add(Row(Lang.T("3 Prioritas Hari Ini"), Lang.F("{0}/{1} selesai hari ini", island.PriorityDoneCount, island.PriorityCount), Button(Lang.T("Tambah"), false, delegate { island.PromptAddPriority(); })));
-                        KitButton resetFocusBtn = null;
-                        KitRow resetFocusRow = null;
+                        add(Row(Lang.T("3 prioritas hari ini"), Lang.F("{0}/{1} selesai hari ini", island.PriorityDoneCount, island.PriorityCount), Button(Lang.T("Tambah"), false, delegate { island.PromptAddPriority(); })));
                         string resetFocusNote = Lang.F("Hari ini {0} mnt · Minggu ini {1} mnt · Streak {2} hari · {3} tugas", island.FocusMinToday, island.FocusWeekTotalMin, island.FocusStreakDays, island.FocusTasksDone);
-                        var focusArmed = new System.Windows.Forms.Timer { Interval = 4000 };
-                        int focusResetIdleW = 0;
-                        resetFocusBtn = Button(Lang.T("Reset"), false, delegate
+                        add(Row(Lang.T("Statistik fokus"), resetFocusNote, Button(Lang.T("Setel ulang"), false, delegate
                         {
-                            if (!focusArmed.Enabled)
-                            {
-                                focusArmed.Start();
-                                int right = resetFocusBtn.Right;
-                                resetFocusBtn.Text = Lang.T("Klik lagi");
-                                int needW = TextRenderer.MeasureText(resetFocusBtn.Text, resetFocusBtn.Font).Width + (int)(32 * Ui);
-                                if (needW != resetFocusBtn.Width)
-                                {
-                                    resetFocusBtn.Width = needW;
-                                    resetFocusBtn.Left = right - needW;
-                                }
-                                resetFocusRow.Detail = Lang.T("Klik sekali lagi dalam 4 detik untuk menghapus statistik");
-                                resetFocusBtn.Invalidate();
-                                resetFocusRow.Invalidate();
-                                return;
-                            }
-                            focusArmed.Stop();
+                            if (!KitAsk.Confirm(this, Lang.T("Hapus semua statistik fokus? Ini tidak bisa dibatalkan."), Lang.T("Setel ulang"))) return;
                             island.ResetFocusStats();
                             Relayout();
-                        });
-                        focusResetIdleW = resetFocusBtn.Width;
-                        focusArmed.Tick += delegate
-                        {
-                            focusArmed.Stop();
-                            int right = resetFocusBtn.Right;
-                            resetFocusBtn.Text = Lang.T("Reset");
-                            resetFocusBtn.Width = focusResetIdleW;
-                            resetFocusBtn.Left = right - focusResetIdleW;
-                            resetFocusRow.Detail = resetFocusNote;
-                            resetFocusBtn.Invalidate();
-                            resetFocusRow.Invalidate();
-                        };
-                        resetFocusBtn.Disposed += delegate { focusArmed.Dispose(); };
-                        resetFocusRow = Row(Lang.T("Statistik Fokus"), resetFocusNote, resetFocusBtn);
-                        add(resetFocusRow);
+                        })));
                         break;
                     case "messages":
                         cap(Lang.T("Aturan notifikasi aplikasi"));
@@ -502,7 +447,7 @@ namespace Deskmate
                         break;
                     case "combo":
                         cap(Lang.T("Umum"));
-                        add(Row(Lang.T("Combo Ketikan"), Lang.T("Hitungan combo, peringkat, dan efek seru saat mengetik cepat"), Switch("keys.combo", false, on => { island.SetFlag("keys.combo", on); island.SyncComboHook(); })));
+                        add(Row(Lang.T("Combo ketikan"), Lang.T("Hitungan combo, peringkat, dan efek seru saat mengetik cepat"), Switch("keys.combo", false, on => { island.SetFlag("keys.combo", on); island.SyncComboHook(); })));
                         add(Row(Lang.T("Overdrive / Fever Mode"), Lang.T("Efek api, multiplier 2x/4x, dan pendaran tepi saat 100x+"), Switch("keys.combo.fever", true, on => { island.SetFlag("keys.combo.fever", on); island.ReloadComboSettings(); })));
                         add(Row(Lang.T("Finisher tombol Enter"), Lang.T("Gelombang kejut & partikel saat tekan Enter di 25x+"), Switch("keys.combo.enter", true, on => { island.SetFlag("keys.combo.enter", on); island.ReloadComboSettings(); })));
                         cap(Lang.T("Suara ketikan"));
@@ -527,61 +472,42 @@ namespace Deskmate
                         string[] comboGoalLabels = { "1x", "3x", "5x", "10x" };
                         int comboAt = Math.Max(0, Array.IndexOf(comboGoals, settings.GetInt("keys.combo.quest.combos", 3)));
                         add(Row(Lang.T("Target 100x combo harian"), null, Popup(comboGoalLabels, comboAt, i => { settings.Set("keys.combo.quest.combos", comboGoals[i]); settings.Save(); island.ReloadComboSettings(); })));
+                        cap(Lang.T("Pencapaian"));
+                        var milestones = island.MilestoneRows();
+                        if (!milestones.Exists(x => x.Done)) note(Lang.T("Belum ada yang terbuka. Tandai satu tugas selesai untuk membuka yang pertama."));
+                        foreach (var m in milestones)
+                        {
+                            string mTitle = Milestones.TitleOf(m.Def), mState = Milestones.StateOf(m);
+                            Font mFont = Ink.Text(12.5f * Ui);
+                            var mLabel = new Label { Text = mState, Font = mFont, ForeColor = m.Done ? KitInk.Text : KitInk.Sub, BackColor = Color.Transparent, AutoSize = false, TextAlign = ContentAlignment.MiddleRight,
+                                Size = new Size(TextRenderer.MeasureText(mState, mFont).Width + (int)(8 * Ui), (int)Math.Ceiling(FitLine(24 * Ui, mFont, 2 * Ui))) };
+                            var mRow = Row(mTitle, Milestones.DetailOf(m), mLabel);
+                            mLabel.AccessibleName = mTitle + ", " + mState;
+                            mRow.Glyph = m.Done ? '\uE73E' : '\uE72E';
+                            add(mRow);
+                        }
                         cap(Lang.T("Statistik & Mini-Game"));
                         string progText = Lang.F("Lv.{0} · {1} ({2} XP)", island.ComboLevel, island.ComboLevelTitle, island.ComboXp);
                         Font progFont = Ink.Text(12f * Ui);
                         int progW = TextRenderer.MeasureText(progText, progFont).Width + (int)(8 * Ui);
-                        add(Row(Lang.T("Progres & Rekor"),
+                        add(Row(Lang.T("Progres & rekor"),
                             Lang.F("Rekor {0}x · {1} WPM · Sprint {2} WPM · {3} hr ini", island.ComboAllTimeBest, island.ComboAllTimePeakWpm, island.ComboSprintBestWpm, island.ComboDailyChars),
-                            new Label { Text = progText, Font = progFont, ForeColor = KitInk.Sub, BackColor = Color.Transparent, AutoSize = false, TextAlign = ContentAlignment.MiddleRight, Size = new Size(progW, (int)(24 * Ui)) }));
+                            new Label { Text = progText, Font = progFont, ForeColor = KitInk.Sub, BackColor = Color.Transparent, AutoSize = false, TextAlign = ContentAlignment.MiddleRight,
+                                Size = new Size(progW, (int)Math.Ceiling(FitLine(24 * Ui, progFont, 2 * Ui))) }));
                         string badgeText = island.ComboBadgesCount + "/" + island.ComboBadgesTotal;
                         Font badgeFont = Ink.Text(12.5f * Ui);
                         int badgeW = TextRenderer.MeasureText(badgeText, badgeFont).Width + (int)(8 * Ui);
                         add(Row(Lang.T("Lencana"), island.ComboUnlockedBadgesSummary(),
-                            new Label { Text = badgeText, Font = badgeFont, ForeColor = KitInk.Sub, BackColor = Color.Transparent, AutoSize = false, TextAlign = ContentAlignment.MiddleRight, Size = new Size(badgeW, (int)(24 * Ui)) }));
-                        add(Row(Lang.T("Typing Sprint 30 Detik"), Lang.T("Uji kecepatan WPM selama 30 detik di island"), Button(Lang.T("Mulai Sprint"), true, delegate { island.StartTypingSprint(); })));
-                        KitButton resetComboBtn = null;
-                        KitRow resetComboRow = null;
+                            new Label { Text = badgeText, Font = badgeFont, ForeColor = KitInk.Sub, BackColor = Color.Transparent, AutoSize = false, TextAlign = ContentAlignment.MiddleRight,
+                                Size = new Size(badgeW, (int)Math.Ceiling(FitLine(24 * Ui, badgeFont, 2 * Ui))) }));
+                        add(Row(Lang.T("Typing Sprint 30 detik"), Lang.T("Uji kecepatan WPM selama 30 detik di island"), Button(Lang.T("Mulai sprint"), true, delegate { island.StartTypingSprint(); })));
                         string resetComboNote = Lang.T("Hapus semua XP, level, rekor combo, WPM, dan lencana");
-                        var comboArmed = new System.Windows.Forms.Timer { Interval = 4000 };
-                        int resetIdleW = 0;
-                        resetComboBtn = Button(Lang.T("Reset"), false, delegate
+                        add(Row(Lang.T("Setel ulang statistik ketikan"), resetComboNote, Button(Lang.T("Setel ulang"), false, delegate
                         {
-                            if (!comboArmed.Enabled)
-                            {
-                                comboArmed.Start();
-                                int right = resetComboBtn.Right;
-                                resetComboBtn.Text = Lang.T("Klik lagi");
-                                int needW = TextRenderer.MeasureText(resetComboBtn.Text, resetComboBtn.Font).Width + (int)(32 * Ui);
-                                if (needW != resetComboBtn.Width)
-                                {
-                                    resetComboBtn.Width = needW;
-                                    resetComboBtn.Left = right - needW;
-                                }
-                                resetComboRow.Detail = Lang.T("Klik sekali lagi dalam 4 detik untuk menghapus statistik");
-                                resetComboBtn.Invalidate();
-                                resetComboRow.Invalidate();
-                                return;
-                            }
-                            comboArmed.Stop();
+                            if (!KitAsk.Confirm(this, Lang.T("Hapus semua XP, level, rekor combo, WPM, dan lencana? Ini tidak bisa dibatalkan."), Lang.T("Setel ulang"))) return;
                             island.ResetComboStats();
                             Relayout();
-                        });
-                        resetIdleW = resetComboBtn.Width;
-                        comboArmed.Tick += delegate
-                        {
-                            comboArmed.Stop();
-                            int right = resetComboBtn.Right;
-                            resetComboBtn.Text = Lang.T("Reset");
-                            resetComboBtn.Width = resetIdleW;
-                            resetComboBtn.Left = right - resetIdleW;
-                            resetComboRow.Detail = resetComboNote;
-                            resetComboBtn.Invalidate();
-                            resetComboRow.Invalidate();
-                        };
-                        resetComboBtn.Disposed += delegate { comboArmed.Dispose(); };
-                        resetComboRow = Row(Lang.T("Reset statistik ketikan"), resetComboNote, resetComboBtn);
-                        add(resetComboRow);
+                        })));
                         break;
                     case "files":
                         cap(Lang.T("Musik"));
@@ -610,15 +536,15 @@ namespace Deskmate
                         break;
                     case "agents":
                         if (!indexing) island.HooksInstalled();
-                        add(Row("Claude Code", island.hookProfiles == 0 ? Lang.T("tidak ditemukan") : island.hooksOn ? Lang.F("terhubung · {0} profil", island.hookProfiles) : Lang.T("belum terhubung"),
-                            AgentButton(island.hookProfiles > 0, island.hooksOn, delegate { island.ToggleHooks(); RefreshContent(); })));
+                        add(Row("Claude Code", island.hookProfiles == 0 ? Lang.T("Tidak ditemukan · pasang dulu") : island.hooksOn ? Lang.F("Terhubung · {0} profil", island.hookProfiles) : Lang.T("Belum terhubung"),
+                            AgentButton("claude", island.hookProfiles > 0, island.hooksOn, delegate { island.ToggleHooks(); RefreshContent(); })));
                         foreach (var agentId in AgentSetup.Ids)
                         {
                             string aid = agentId;
                             bool present = !indexing && AgentSetup.Present(aid), on = false;
                             try { on = present && AgentSetup.Installed(aid); } catch (Exception) { }
-                            var agentRow = Row(AgentSetup.Label(aid), !present ? Lang.T("tidak ditemukan") : on ? Lang.T("terhubung") : Lang.T("belum terhubung"),
-                                AgentButton(present, on, delegate { island.ToggleAgent(aid); RefreshContent(); }));
+                            var agentRow = Row(AgentSetup.Label(aid), !present ? Lang.T("Tidak ditemukan · pasang dulu") : on ? Lang.T("Terhubung") : Lang.T("Belum terhubung"),
+                                AgentButton(aid, present, on, delegate { island.ToggleAgent(aid); RefreshContent(); }));
                             agentRow.Glyph = '\uE756';
                             add(agentRow);
                         }
@@ -631,7 +557,7 @@ namespace Deskmate
                             island.SetQuota(quota.Checked);
                             if (quotaRow != null && !quotaRow.IsDisposed) { quotaRow.Detail = island.QuotaNote(); quotaRow.Invalidate(); }
                         };
-                        quotaRow = Row(Lang.T("Kuota agent"), island.QuotaNote(), quota);
+                        quotaRow = Row(Lang.T("Kuota agen"), island.QuotaNote(), quota);
                         add(quotaRow);
                         cap(Lang.T("Pemberitahuan"));
                         add(Row(Lang.T("Suara"), Lang.T("Saat agen minta izin atau selesai, dan saat --run selesai"), Switch("sound.agent", false, null)));
@@ -709,7 +635,10 @@ namespace Deskmate
                             island.Kick();
                             BeginInvoke(new Action(Relayout));
                         })));
-                        add(Row(Lang.T("Ingatkan sebelum"), null, Slider(0, 30, 5, settings.GetInt("pray.before", 10), v => v == 0 ? Lang.T("tidak") : v + Lang.T(" menit"), v => { settings.Set("pray.before", v); settings.SaveDeferred(); })));
+                        // Depends on Sholat; the switch relayouts, so build-time state is enough
+                        var beforeRow = Row(Lang.T("Ingatkan sebelum"), null, Slider(0, 30, 5, settings.GetInt("pray.before", 10), v => v == 0 ? Lang.T("tidak") : v + Lang.T(" menit"), v => { settings.Set("pray.before", v); settings.SaveDeferred(); }));
+                        beforeRow.Enabled = settings.GetBool("pray", false);
+                        add(beforeRow);
                         // Adzan rows only once Sholat is on
                         if (settings.GetBool("pray", false))
                         {
@@ -739,6 +668,9 @@ namespace Deskmate
                         string feel = settings.Get("motion.feel", "bawaan");
                         add(Row(Lang.T("Gerak"), Lang.T("Kecepatan dan pantulan island"),
                             Seg(new[] { Lang.T("Tenang"), Lang.T("Bawaan"), Lang.T("Lincah") }, feel == "tenang" ? 0 : feel == "lincah" ? 2 : 1, i => island.SetChoice("motion.feel", i == 0 ? "tenang" : i == 2 ? "lincah" : "bawaan"))));
+                        string juice = settings.Get("motion.juice", "seimbang");
+                        add(Row(Lang.T("Intensitas gerak"), Lang.T("Seberapa hidup tombol, island, dan dock saat dipakai"),
+                            Seg(new[] { Lang.T("Tenang"), Lang.T("Seimbang"), Lang.T("Meriah") }, juice == "tenang" ? 0 : juice == "meriah" ? 2 : 1, i => island.SetChoice("motion.juice", i == 0 ? "tenang" : i == 2 ? "meriah" : "seimbang"))));
                         cap(Lang.T("Pintasan keyboard"));
                         // How to change, said once up top
                         note(Lang.T("Klik pintasan, lalu tekan kombinasi baru. Backspace mengosongkan, Esc batal."));

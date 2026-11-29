@@ -97,7 +97,7 @@ namespace Deskmate
                 new[] { "Aku belum bisa berpikir: {0}", "I can't think yet: {0}" },
                 new[] { "Aku belum bisa berpikir: layanan AI untuk Ingatan belum siap.", "I can't think yet: the AI for Memory is not ready." },
                 new[] { "Aku belum bisa berpikir, tapi yang paling cocok: {0}", "I can't think yet, but the closest match: {0}" },
-                new[] { "Memori aktivitas lokal: cari dan tanya apa yang sudah kamu kerjakan, plus MCP", "Local activity memory: search and ask about what you have done, plus MCP" },
+                new[] { "Cari dan tanya yang sudah kamu kerjakan", "Search and ask about what you worked on" },
             };
             foreach (var p in pairs) if (!en.ContainsKey(p[0])) en[p[0]] = p[1];
         }

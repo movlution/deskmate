@@ -29,7 +29,7 @@ namespace Deskmate
         // Accent we set ourselves, so it can be given back
         string wallAccent;
 
-        bool WallSyncOn { get { return settings.GetBool("wall.sync", false) && !CustomOn; } }
+        bool WallSyncOn { get { return settings.GetBool("wall.sync", false) && !CustomOn && !Ink.HighContrast; } }
         // Calm reads the wallpaper hue for window canvases even without wall.sync
         bool WallWanted { get { return settings.GetBool("wall.sync", false) || MaterialName == "calm"; } }
         // Software glass uses the wallpaper tint, never the window behind it

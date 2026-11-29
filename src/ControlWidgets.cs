@@ -49,12 +49,12 @@ namespace Deskmate
             if (batPct >= 0)
             {
                 string batText = Ink.Percent(batPct);
-                float bw = Math.Max(32, p.Measure(batText, Ink.SmallSemi(10.5f)) + 12);
+                float bw = Math.Max(32, p.Measure(batText, Ink.SmallSemi(11f)) + 12);
                 float bx = chevX - 15 - bw;
                 var badge = new RectangleF(bx, cy - 10, bw, 20);
                 bool low = batPct <= 20;
                 p.FillRound(badge, 10, low ? Ink.A(p.T.Negative, 0.22f) : Ink.A(p.T.Text, 0.09f));
-                p.TextCenter(batText, Ink.SmallSemi(10.5f), low ? p.T.Negative : p.T.Sub, badge.X + badge.Width / 2, cy);
+                p.TextCenter(batText, Ink.SmallSemi(11f), low ? p.T.Negative : p.T.Sub, badge.X + badge.Width / 2, cy);
                 rightBound = bx - 8;
             }
             float room = Math.Max(40, rightBound - tx);
@@ -183,7 +183,8 @@ namespace Deskmate
             string sub = FocusStreakDays > 0
                 ? Lang.F("Streak {0} hari", FocusStreakDays) + " · " + Lang.F("Istirahat {0} mnt", rest)
                 : Lang.F("Istirahat {0} mnt", rest);
-            p.Text(sub, Ink.Caption, FocusStreakDays > 0 ? p.T.Accent : p.T.Sub, dotX + 56, botY, r.Width * 0.45f, StringAlignment.Near);
+            if (FocusStreakDays > 0 && Anim.JuiceScale > 0f) DrawStreakLine(dotX + 56, botY, r.Width * 0.45f, sub, rest);
+            else p.Text(sub, Ink.Caption, FocusStreakDays > 0 ? p.T.Accent : p.T.Sub, dotX + 56, botY, r.Width * 0.45f, StringAlignment.Near);
 
             // Right: 7-day focus sparkline bars
             int[] bars = FocusWeekBars();
@@ -207,7 +208,7 @@ namespace Deskmate
             string wkText = FocusWeekTotalMin > 0
                 ? Lang.T("Minggu ini") + " · " + FocusWeekTotalMin + "m"
                 : Lang.T("Minggu ini");
-            p.Text(wkText, Ink.Small(10.5f), p.T.Faint, r.Right - pad, r.Y + 14, totalW + 44, StringAlignment.Far);
+            p.Text(wkText, Ink.Small(11f), p.T.Faint, r.Right - pad, r.Y + 14, totalW + 44, StringAlignment.Far);
         }
 
         // Timer: presets idle, countdown when running
@@ -218,6 +219,7 @@ namespace Deskmate
             if (!TimerOn)
             {
                 p.Icon(Ink.IcoTimer, 15f, p.T.Accent, r.X + 25, r.Y + 26);
+                RingRitual(r.X + 25, r.Y + 26, 14f, p.T.Accent, 2.4f);
                 p.Text(Lang.T("Pomodoro"), Ink.Headline, p.T.Text, r.X + 46, r.Y + 26, 120, StringAlignment.Near);
                 string taskChip = FocusTaskTitle.Length > 0 ? FocusTaskTitle : Lang.T("Pilih tugas fokus…");
                 float chipW = Math.Min(r.Width - 130, Math.Max(128, p.Measure(taskChip, Ink.Caption) + 34));

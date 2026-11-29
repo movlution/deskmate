@@ -64,15 +64,17 @@ namespace Deskmate
 
         public static bool Has(string id)
         {
+            if (Ink.HighContrast) return false;
             Load();
             return icons != null && IndexOf(id) >= 0;
         }
 
-        // Draws the illustrated tile for a category into r (square). Returns false when there is no art.
+        // Draws the illustrated tile for a category into r (square). Returns false when there is no art,
+        // and always in High Contrast: callers then draw the flat glyph tile, which takes system colours there.
         public static bool DrawTile(Graphics g, string id, RectangleF r)
         {
             int idx = IndexOf(id);
-            if (idx < 0) return false;
+            if (idx < 0 || Ink.HighContrast) return false;
             Load();
             if (icons == null) return false;
             int px = Math.Max(8, (int)Math.Round(Math.Min(r.Width, r.Height)));
@@ -91,7 +93,7 @@ namespace Deskmate
         // Width at the right of a card that DrawScene's opaque art covers; keep text left of it.
         public static float SceneReserve(string id, float cardHeight)
         {
-            if (IndexOf(id) < 0) return 0f;
+            if (IndexOf(id) < 0 || Ink.HighContrast) return 0f;
             Load();
             if (scenes == null) return 0f;
             float h = cardHeight * 1.12f;
@@ -100,10 +102,11 @@ namespace Deskmate
 
         // Paints the category scene along the right edge of a card, clipped to its rounded shape.
         // The art fades out toward the left by itself, so text on the left stays on a plain surface.
+        // High Contrast skips the scene: the card stays a plain system surface.
         public static void DrawScene(Graphics g, string id, RectangleF card, float radius)
         {
             int idx = IndexOf(id);
-            if (idx < 0) return;
+            if (idx < 0 || Ink.HighContrast) return;
             Load();
             if (scenes == null) return;
             int h = Math.Max(16, (int)Math.Round(card.Height * 1.12f));

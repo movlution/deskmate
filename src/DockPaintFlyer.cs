@@ -55,7 +55,7 @@ namespace Deskmate
                         var bp = new Painter { G = bg, T = p.T };
                         bg.SmoothingMode = SmoothingMode.AntiAlias;
                         bp.FillRound(new RectangleF(2, 2, 44, 44), 12, p.T.FillHover);
-                        bp.TextCenter(a.Name.Length > 0 ? a.Name.Substring(0, 1).ToUpperInvariant() : "?", Ink.Semi(22f), p.T.Text, 24, 24);
+                        bp.TextCenter(a.Name.Length > 0 ? a.Name.Substring(0, 1).ToUpperInvariant() : "?", Ink.Semi(22f / Ink.TextScale), p.T.Text, 24, 24);
                     }
                 }
                 dockFlyerImgs.Add(bmp);

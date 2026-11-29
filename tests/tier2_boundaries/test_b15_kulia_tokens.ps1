@@ -59,18 +59,4 @@ Describe "Tier 2 Boundary Suite: Feature 15 - KuliaLogin Token & Input Boundarie
         Assert-NotNull $fieldMember "KuliaLogin must have field member"
         Assert-True ([System.Windows.Forms.TextBox].IsAssignableFrom($fieldMember.FieldType)) "Field must be a TextBox derivative"
     }
-
-    It "Applies KitWindow.ScaleToDpi to a Form instance without error" {
-        $dummyForm = New-Object System.Windows.Forms.Form
-        $dummyForm.ClientSize = New-Object System.Drawing.Size(400, 300)
-
-        $kwType = Get-DeskmateType "KitWindow"
-        $scaleMethod = $kwType.GetMethod("ScaleToDpi", [System.Reflection.BindingFlags]'Public,Static')
-        Assert-NotNull $scaleMethod "KitWindow.ScaleToDpi method must exist"
-
-        $scaleMethod.Invoke($null, @($dummyForm.psobject.BaseObject))
-        Assert-True ($dummyForm.ClientSize.Width -ge 400) "Scaled form width must not collapse"
-
-        $dummyForm.Dispose()
-    }
 }

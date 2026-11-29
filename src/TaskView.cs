@@ -18,6 +18,8 @@ namespace Deskmate
             public int Kind;
             public TodoItem Item;
             public TaskRow Info;
+            public string Detail;
+            public float InlineWidth, MetaExtra;
             public int Y, H;
         }
 
@@ -32,6 +34,7 @@ namespace Deskmate
         bool doneOpen, showList, plainEmpty;
         string emptyTitle = "", emptySub = "";
         float total, scroll, scrollTarget;
+        int rowWidth;
         string selId, hoverId;
         bool selHead;
         int hoverRow = -1, hoverCell;
@@ -49,6 +52,11 @@ namespace Deskmate
         readonly Dictionary<string, float> appear = new Dictionary<string, float>();
         readonly Dictionary<string, float> pop = new Dictionary<string, float>();
         readonly HashSet<string> completing = new HashSet<string>();
+        // Completion ritual (Anim.JuiceScale > 0): tick, then a strike sweep, then the row dissolves before the window commits
+        readonly Dictionary<string, DateTime> completeUtc = new Dictionary<string, DateTime>();
+        readonly RitualBurst burst = new RitualBurst();
+        string burstId;
+        const double CompleteStrikeAt = 0.22, CompleteFadeAt = 0.5, CompleteSecs = 0.74;
         const string HeadKey = "\u0001done", EmptyKey = "\u0001empty";
 
         public event Action<TodoItem> ToggleDone, ToggleStar, EditItem, DeleteItem, ToggleCollapse;
@@ -104,7 +112,6 @@ namespace Deskmate
 
         public void SetData(List<TaskRow> open, List<TodoItem> done, bool doneOpen, bool showList, string emptyTitle, string emptySub)
         {
-            float s = Ui;
             this.doneOpen = doneOpen; this.showList = showList; this.emptyTitle = emptyTitle; this.emptySub = emptySub;
             doneCount = done.Count;
             var was = new Dictionary<string, float>();
@@ -112,33 +119,19 @@ namespace Deskmate
             bool first = rows.Count == 0 && !plainEmpty && !filled;
             filled = true;
             rows.Clear();
-            float y = 6 * s;
             foreach (var tr in open)
-            {
-                int h = (int)(HeightOf(tr.Item) * s);
-                rows.Add(new Rw { Kind = KTask, Item = tr.Item, Info = tr, Y = (int)y, H = h });
-                y += h;
-            }
+                rows.Add(new Rw { Kind = KTask, Item = tr.Item, Info = tr, Detail = tr.Item.Done ? "" : TaskInk.FirstLine(tr.Item.Notes) });
             plainEmpty = open.Count == 0 && done.Count == 0;
             if (open.Count == 0 && done.Count > 0)
-            {
-                rows.Add(new Rw { Kind = KEmpty, Y = (int)y, H = (int)(120 * s) });
-                y += 120 * s;
-            }
+                rows.Add(new Rw { Kind = KEmpty });
             if (done.Count > 0)
             {
-                y += 8 * s;
-                rows.Add(new Rw { Kind = KDoneHead, Y = (int)y, H = (int)(40 * s) });
-                y += 40 * s;
+                rows.Add(new Rw { Kind = KDoneHead });
                 if (doneOpen)
                     foreach (var t in done)
-                    {
-                        int h = (int)(HeightOf(t) * s);
-                        rows.Add(new Rw { Kind = KTask, Item = t, Y = (int)y, H = h });
-                        y += h;
-                    }
+                        rows.Add(new Rw { Kind = KTask, Item = t, Detail = "" });
             }
-            total = y + 12 * s;
+            LayoutRows(true);
             Settle(was, first);
             if (selId != null && !selHead && Find(selId) < 0) selId = null;
             if (selHead && doneCount == 0) selHead = false;
@@ -147,7 +140,68 @@ namespace Deskmate
             AccessibilityNotifyClients(AccessibleEvents.Reorder, 0);
         }
 
-        static float HeightOf(TodoItem t) { return !t.Done && TaskInk.FirstLine(t.Notes).Length > 0 ? 62 : 50; }
+        // A row's growth past its 100 % title (26) and detail (22) line boxes at a larger Windows text size
+        static float TitleGrow(float s) { return KitInk.LineH(Ink.Text(14.5f * s), 26 * s, s) - 26 * s; }
+        static float SubGrow(float s) { return KitInk.LineH(Ink.Text(12.5f * s), 22 * s, s) - 22 * s; }
+
+        void LayoutRows(bool measure)
+        {
+            float s = Ui, y = 6 * s;
+            rowWidth = Width;
+            float titleGrow = TitleGrow(s), subGrow = SubGrow(s);
+            bool reflow = Ink.TextScale > 1f;
+            var titleFont = reflow && measure ? Ink.Text(14.5f * s) : null;
+            var metaFont = reflow ? Ink.Small(11.5f * s) : null;
+            float metaExtra = reflow ? KitInk.LineH(metaFont, 22 * s, s) + Ink.Sp4 * s : 0;
+            foreach (var r in rows)
+            {
+                float h;
+                if (r.Kind == KTask)
+                {
+                    if (titleFont != null) r.InlineWidth = MeasureInlineWidth(r, titleFont, metaFont, s);
+                    r.MetaExtra = reflow && Width < r.InlineWidth ? metaExtra : 0;
+                    h = (int)((r.Detail.Length == 0 ? 50 * s : 62 * s + subGrow) + titleGrow + r.MetaExtra);
+                }
+                else if (r.Kind == KDoneHead)
+                {
+                    y += 8 * s;
+                    h = KitInk.ControlH(Ink.Semi(13f * s), (int)(40 * s), s);
+                }
+                else h = 120 * s + TaskInk.EmptyGrow(Ink.Semi(13.5f * s), "", 0, s);
+                r.Y = (int)y;
+                r.H = (int)h;
+                y += h;
+            }
+            total = y + 12 * s;
+        }
+
+        static int TextWidth(string text, Font font, TextFormatFlags padding)
+        {
+            return TextRenderer.MeasureText(text, font, new Size(int.MaxValue, 1000), TextFormatFlags.SingleLine | padding).Width;
+        }
+
+        static string ListLabel(TodoItem t)
+        {
+            string name = TaskLists.NameOf(t);
+            return TaskLists.IsDefault(name) ? Lang.T(TaskLists.Default) : name;
+        }
+
+        static float DueWidth(string text, Font font, float s) { return TextWidth(text, font, TextFormatFlags.NoPadding) + 18 * s; }
+        static float ListWidth(string text, Font font, float s)
+        {
+            return Math.Min(120 * s * Ink.TextScale, TextWidth(text, font, TextFormatFlags.NoPadding) + 6 * s);
+        }
+
+        float MeasureInlineWidth(Rw r, Font titleFont, Font metaFont, float s)
+        {
+            var t = r.Item;
+            if (!t.Due.HasValue && !showList) return 0;
+            var g = Geometry(r, 0);
+            float width = TextWidth(t.Title, titleFont, TextFormatFlags.NoPrefix);
+            if (t.Due.HasValue) width += DueWidth(TaskInk.DueText(t.Due.Value), metaFont, s) + Ink.Sp8 * s;
+            if (showList) width += ListWidth(ListLabel(t), metaFont, s) + 10 * s;
+            return Width - g.Right + g.TitleLeft + width;
+        }
 
         int Find(string id)
         {
@@ -214,8 +268,24 @@ namespace Deskmate
         public void MarkCompleting(string id, bool on)
         {
             if (id == null) return;
-            if (on) { completing.Add(id); if (Animating && !check.ContainsKey(id)) check[id] = 0f; Kick(); }
-            else completing.Remove(id);
+            if (on)
+            {
+                completing.Add(id);
+                if (Animating && !check.ContainsKey(id)) check[id] = 0f;
+                if (Animating && Anim.JuiceScale > 0f)
+                {
+                    completeUtc[id] = DateTime.UtcNow;
+                    burstId = id;
+                    burst.Start(0.16, 0.5);
+                }
+                Kick();
+            }
+            else
+            {
+                completing.Remove(id);
+                completeUtc.Remove(id);
+                if (burstId == id) burst.Stop();
+            }
             Invalidate();
         }
 
@@ -295,6 +365,8 @@ namespace Deskmate
                 float v = pop[k] + popStep;
                 if (v >= 1f) pop.Remove(k); else { pop[k] = v; busy = true; }
             }
+            foreach (var kv in completeUtc) if ((now - kv.Value).TotalSeconds < CompleteSecs * Anim.Pace) busy = true;
+            if (burst.Running(now)) busy = true;
             Invalidate();
             if (!busy) anim.Stop();
         }
@@ -338,7 +410,16 @@ namespace Deskmate
 
         protected override void OnMouseWheel(MouseEventArgs e) { Wheel(e.Delta); }
 
-        protected override void OnResize(EventArgs e) { base.OnResize(e); ClampScroll(); }
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            if (total > 0 && Width != rowWidth && Ink.TextScale > 1f)
+            {
+                LayoutRows(false);
+                offs.Clear();
+            }
+            ClampScroll();
+        }
 
         RectangleF Bar()
         {
@@ -369,7 +450,7 @@ namespace Deskmate
             float s = Ui;
             var g = new Geo();
             float indent = r.Info != null ? r.Info.Depth * 32 * s : 0;
-            float first = top + (r.Kind == KTask && !r.Item.Done && TaskInk.FirstLine(r.Item.Notes).Length > 0 ? 22 * s : r.H / 2f);
+            float first = top + (r.Detail.Length > 0 ? 22 * s + TitleGrow(s) / 2 : (r.H - r.MetaExtra) / 2f);
             float d = 22 * s;
             g.Chevron = new RectangleF(8 * s + indent, first - 11 * s, 20 * s, 22 * s);
             g.Circle = new RectangleF(32 * s + indent, first - d / 2, d, d);
@@ -477,7 +558,8 @@ namespace Deskmate
             float s = Ui;
             float box = (big ? 44 : 32) * s;
             float cx = area.X + area.Width / 2f;
-            float cy = area.Y + (area.Height - (big ? 54 : 30) * s) / 2f;
+            var ft = Ink.Semi((big ? 15f : 13.5f) * s);
+            float cy = area.Y + (area.Height - (big ? 54 : 30) * s - (big ? TaskInk.EmptyGrow(ft, emptySub, area.Width - Ink.Sp32 * s, s) : 0)) / 2f;
             var tile = TaskInk.EmptyTile(g, cx, cy, box, TaskInk.Card, null, s);
             float d = box * 0.46f;
             var ring = new RectangleF(cx - d / 2, cy - d / 2, d, d);
@@ -485,9 +567,8 @@ namespace Deskmate
             g.DrawEllipse(KitInk.PenOf(KitInk.Accent, stroke), ring);
             TaskInk.CheckMark(g, ring, KitInk.Accent, 1f, stroke);
             float ty = tile.Bottom + Ink.Sp12 * s;
-            KitInk.Draw(g, emptyTitle, Ink.Semi((big ? 15f : 13.5f) * s), KitInk.Text, new RectangleF(area.X + Ink.Sp16 * s, ty, area.Width - Ink.Sp32 * s, 24 * s), ContentAlignment.MiddleCenter);
-            if (big && emptySub.Length > 0)
-                KitInk.Draw(g, emptySub, Ink.Text(12.5f * s), KitInk.Sub, new RectangleF(area.X + Ink.Sp16 * s, ty + 24 * s, area.Width - Ink.Sp32 * s, 22 * s), ContentAlignment.MiddleCenter);
+            float tx = area.X + Ink.Sp16 * s, tw = area.Width - Ink.Sp32 * s;
+            TaskInk.EmptyText(g, emptyTitle, ft, big ? emptySub : "", tx, tw, ty, s);
         }
 
         void DrawDoneHead(Graphics g, Rw r, float top, int index)
@@ -497,6 +578,7 @@ namespace Deskmate
             var pill = RowRect(top, r.H);
             Color bg = sel ? TaskInk.RowSelected : hov ? TaskInk.RowHover : TaskInk.Card;
             if (bg != TaskInk.Card) TaskInk.Pill(g, pill, TaskInk.RowRadius(RowInset, s), bg);
+            if (sel && Ink.HighContrast) KitInk.ControlEdge(g, pill, TaskInk.RowRadius(RowInset, s), KitInk.Focus);
             KitInk.Draw(g, doneOpen ? "\uE70D" : "\uE76C", Ink.Icons(12f * s), KitInk.Sub, new RectangleF(10 * s, top, 24 * s, r.H), ContentAlignment.MiddleCenter);
             KitInk.Draw(g, Lang.T("Selesai") + " (" + doneCount.ToString(CultureInfo.InvariantCulture) + ")", Ink.Semi(13f * s), KitInk.Sub, new RectangleF(40 * s, top, Width - 60 * s, r.H), ContentAlignment.MiddleLeft);
         }
@@ -510,6 +592,7 @@ namespace Deskmate
             var pill = RowRect(top, r.H);
             Color bg = pressId == t.Id ? TaskInk.RowPressed : sel ? TaskInk.RowSelected : TaskInk.Fade(TaskInk.Card, TaskInk.RowHover, amt);
             if (bg != TaskInk.Card) TaskInk.Pill(g, pill, TaskInk.RowRadius(RowInset, s), bg);
+            if ((sel || pressId == t.Id) && Ink.HighContrast) KitInk.ControlEdge(g, pill, TaskInk.RowRadius(RowInset, s), KitInk.Focus);
             var geo = Geometry(r, top);
             float first = geo.Circle.Y + geo.Circle.Height / 2f;
             bool cellHere = hoverRow == index;
@@ -525,6 +608,9 @@ namespace Deskmate
             float raw = CheckAmt(t);
             bool closing = completing.Contains(t.Id);
             if (closing && !check.ContainsKey(t.Id)) raw = 1f;
+            double since = -1;
+            DateTime began;
+            if (closing && Anim.JuiceScale > 0f && completeUtc.TryGetValue(t.Id, out began)) since = (DateTime.UtcNow - began).TotalSeconds / Anim.Pace;
             float p = Ease.OutCubic(raw);
             bool onCircle = cellHere && hoverCell == CCheck;
             var circle = geo.Circle;
@@ -545,6 +631,17 @@ namespace Deskmate
                 TaskInk.CheckMark(g, circle, KitInk.OnAccent, Math.Max(0f, (p - 0.35f) / 0.65f), 2f * s);
             }
             else if (onCircle) TaskInk.CheckMark(g, circle, KitInk.Faint, 1f, 1.8f * s);
+            var burstNow = DateTime.UtcNow;
+            if (burstId == t.Id && burst.Running(burstNow))
+            {
+                for (int i = 0; i < burst.Count; i++)
+                {
+                    BurstDot d;
+                    if (!burst.Dot(burstNow, i, out d)) continue;
+                    float dist = circle.Width / 2f + 16f * s * burst.Amp * d.Reach, dr = d.Radius * s;
+                    g.FillEllipse(KitInk.BrushOf(Ink.A(burst.Tint(i), d.Alpha)), circle.X + circle.Width / 2f + (float)Math.Cos(d.Angle) * dist - dr, circle.Y + circle.Height / 2f + (float)Math.Sin(d.Angle) * dist - dr, dr * 2, dr * 2);
+                }
+            }
 
             // Right edge: star, edit, delete. Hover squircles nest inside the row (control radius minus the inset)
             float slotRadius = Ink.RadiusControl * s - 3 * s;
@@ -582,14 +679,21 @@ namespace Deskmate
             }
 
             // Due chip, then the list label when several lists share the view
-            float right = geo.Right;
+            bool stacked = r.MetaExtra > 0;
+            float titleGrow = TitleGrow(s), th = 26 * s + titleGrow;
+            float detailTop = first + 8 * s + titleGrow / 2;
+            float detailH = r.Detail.Length == 0 ? 0 : 22 * s + SubGrow(s);
+            float right = stacked ? Width - 24 * s : geo.Right;
             var fChip = Ink.Small(11.5f * s);
-            if (t.Due.HasValue)
+            float chipH = KitInk.LineH(fChip, 22 * s, s);
+            float metaY = stacked ? (detailH > 0 ? detailTop + detailH : first + th / 2) + Ink.Sp4 * s : first - chipH / 2;
+            if (t.Due.HasValue && (!stacked || right > geo.TitleLeft))
             {
                 bool late = TaskInk.Overdue(t);
                 string ds = TaskInk.DueText(t.Due.Value);
-                float w = TextRenderer.MeasureText(ds, fChip, new Size(int.MaxValue, 1000), TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width + 18 * s;
-                var chip = new RectangleF(right - w, first - 11 * s, w, 22 * s);
+                float w = DueWidth(ds, fChip, s);
+                if (stacked) w = Math.Min(w, right - geo.TitleLeft);
+                var chip = new RectangleF(right - w, metaY, w, chipH);
                 // Calm chips: overdue in soft coral, today in the accent, later neutral, done faded
                 Color fill, ink;
                 if (t.Done) { fill = Ink.Mix(bg, KitInk.Text, 0.05f); ink = KitInk.Faint; }
@@ -602,25 +706,32 @@ namespace Deskmate
             }
             if (showList)
             {
-                string ln = TaskLists.NameOf(t);
-                if (TaskLists.IsDefault(ln)) ln = Lang.T(TaskLists.Default);
-                float w = Math.Min(120 * s, TextRenderer.MeasureText(ln, fChip, new Size(int.MaxValue, 1000), TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width + 6 * s);
-                if (right - w > geo.TitleLeft + 80 * s)
+                string ln = ListLabel(t);
+                float w = ListWidth(ln, fChip, s);
+                if (stacked) w = Math.Min(w, right - geo.TitleLeft);
+                if (stacked ? w > 0 : right - w > geo.TitleLeft + 80 * s)
                 {
-                    KitInk.Draw(g, ln, fChip, t.Done ? KitInk.Faint : KitInk.Sub, new RectangleF(right - w, first - 11 * s, w, 22 * s), ContentAlignment.MiddleRight);
+                    KitInk.Draw(g, ln, fChip, t.Done ? KitInk.Faint : KitInk.Sub, new RectangleF(right - w, metaY, w, chipH), ContentAlignment.MiddleRight);
                     right -= w + 10 * s;
                 }
             }
 
             // Title and the first line of the details
             var fTitle = Ink.Text(14.5f * s);
-            float tw = Math.Max(20, right - geo.TitleLeft);
-            bool struck = t.Done || (closing && p > 0.5f);
+            float tw = Math.Max(20, (stacked ? geo.Right : right) - geo.TitleLeft);
+            bool struck = t.Done || (closing && p > 0.5f && since < 0);
             Color titleInk = t.Done ? KitInk.Faint : closing ? TaskInk.Fade(KitInk.Text, KitInk.Faint, p) : KitInk.Text;
-            KitInk.Draw(g, t.Title, struck ? Strike(fTitle) : fTitle, titleInk, new RectangleF(geo.TitleLeft, first - 13 * s, tw, 26 * s), ContentAlignment.MiddleLeft);
-            string sub = t.Done ? "" : TaskInk.FirstLine(t.Notes);
-            if (sub.Length > 0)
-                KitInk.Draw(g, sub, Ink.Text(12.5f * s), KitInk.Sub, new RectangleF(geo.TitleLeft, first + 8 * s, Math.Max(20, Width - geo.TitleLeft - 24 * s), 22 * s), ContentAlignment.MiddleLeft);
+            KitInk.Draw(g, t.Title, struck ? Strike(fTitle) : fTitle, titleInk, new RectangleF(geo.TitleLeft, first - th / 2, tw, th), ContentAlignment.MiddleLeft);
+            if (since > CompleteStrikeAt && !t.Done)
+            {
+                float textW = TextRenderer.MeasureText(t.Title, fTitle, new Size(int.MaxValue, 1000), TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width;
+                float reach = Math.Min(tw, textW) * Ease.OutCubic((float)((since - CompleteStrikeAt) / 0.22));
+                g.DrawLine(KitInk.PenOf(titleInk, 1.5f * s), geo.TitleLeft, first, geo.TitleLeft + reach, first);
+            }
+            if (detailH > 0)
+                KitInk.Draw(g, r.Detail, Ink.Text(12.5f * s), KitInk.Sub, new RectangleF(geo.TitleLeft, detailTop, Math.Max(20, Width - geo.TitleLeft - 24 * s), detailH), ContentAlignment.MiddleLeft);
+            if (since > CompleteFadeAt)
+                TaskInk.Pill(g, pill, TaskInk.RowRadius(RowInset, s), Ink.A(Color.FromArgb(255, bg), Ease.InOutCubic((float)((since - CompleteFadeAt) / 0.22))));
         }
 
         // Window owns the collapsed set; the view asks it

@@ -43,6 +43,18 @@ namespace Deskmate
             return id == "codex" ? "Codex" : id == "gemini" ? "Gemini CLI" : id == "copilot" ? "Copilot CLI" : "Antigravity";
         }
 
+        // Where to install an agent that isn't on this laptop yet
+        public static string InstallUrl(string id)
+        {
+            switch (id)
+            {
+                case "claude": return "https://docs.anthropic.com/en/docs/claude-code/setup";
+                case "codex": return "https://github.com/openai/codex#quickstart";
+                case "copilot": return "https://docs.github.com/en/copilot/how-tos/set-up/install-copilot-cli";
+                default: return "https://antigravity.google/download";
+            }
+        }
+
         static string Home { get { return Settings.Home; } }
 
         public static string ConfigFile(string id)

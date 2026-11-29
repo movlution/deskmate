@@ -85,6 +85,7 @@ namespace Deskmate
             const float Pad = 20, CellW = 100, CellH = 90, RowH = 56, Head = 34, BodyTop = 72, Foot = 64;
             const int Cols = 6;
             float ViewH { get { return H - BodyTop - Foot; } }
+            protected override float MinimumLayoutHeight { get { return BodyTop + Head + CellH + Foot; } }
 
             [DllImport("secur32.dll", CharSet = CharSet.Unicode)] static extern bool GetUserNameEx(int format, StringBuilder name, ref int size);
             [DllImport("shell32.dll", EntryPoint = "#261", CharSet = CharSet.Unicode)] static extern int SHGetUserPicturePath(string user, uint flags, StringBuilder path, int len);
@@ -614,8 +615,11 @@ namespace Deskmate
                 contentH = Arrange();
                 scrollTo = ClampScroll(scrollTo);
                 scroll = ClampScroll(scroll);
+                Reveal(0);
                 DrawSearch();
+                Reveal(1);
                 DrawContent();
+                Reveal(2);
                 DrawFoot();
             }
 
@@ -678,7 +682,9 @@ namespace Deskmate
                 }
                 else
                 {
-                    Header(Lang.T("Disematkan"), Head, Lang.T("Semua aplikasi"), "toall");
+                    // The jump only helps when the "Semua aplikasi" header starts out of view
+                    bool allInView = allTop + Head + 24 <= ViewH;
+                    Header(Lang.T("Disematkan"), Head, allInView ? null : Lang.T("Semua aplikasi"), allInView ? null : "toall");
                     if (pins.Count == 0) Note(importing ? Lang.T("Memuat…") : Lang.T("Klik kanan aplikasi, lalu Sematkan ke Start"), Head + 22);
                     Header(Lang.T("Terbaru"), recentTop + Head, null, null);
                     if (recent.Count == 0) Note(Lang.T("Belum ada berkas terbaru"), recentTop + Head + RowH / 2);

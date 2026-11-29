@@ -67,29 +67,59 @@ namespace Deskmate
                 AccessibleRole = AccessibleRole.StaticText;
             }
 
+            float Ui { get { var w = FindForm() as KitWindow; return w != null ? w.Ui : 1f; } }
+
+            // Cap and line boxes: 20 at 100 %, measured at a larger Windows text size
+            static float CapH(float s) { return KitInk.LineH(Ink.Text(11f * s), 20 * s, s); }
+
+            public bool FitsInline(int width, float s)
+            {
+                float total = 0;
+                foreach (var p in Pairs)
+                {
+                    if (total > 0) total += 10 * s;
+                    total += Math.Max(CapH(s), TextRenderer.MeasureText(p[0], Ink.Text(11f * s)).Width + 4 * s)
+                        + 2 * s + TextRenderer.MeasureText(p[1], Ink.Text(12f * s)).Width;
+                }
+                return total <= width;
+            }
+
+            public int HeightFor(int width, float s) { return (int)Math.Ceiling(LayoutHints(null, width, s)); }
+
             protected override void OnPaint(PaintEventArgs e)
             {
                 var g = e.Graphics;
                 KitInk.Smooth(g);
                 g.Clear(KitInk.Under(this));
-                var w = FindForm() as KitWindow;
-                float s = w != null ? w.Ui : 1f, x = 0, h = 20 * s, y = (Height - h) / 2;
+                LayoutHints(g, Width, Ui);
+            }
+
+            float LayoutHints(Graphics g, int width, float s)
+            {
                 var cf = Ink.Text(11f * s);
                 var lf = Ink.Text(12f * s);
-                var cap = Ink.Mix(KitInk.Group, KitInk.Text, Ink.Light ? 0.1f : 0.13f);
+                float capH = CapH(s), line = Math.Max(capH, KitInk.LineH(lf, 20 * s, s));
+                float x = 0, y = 0, row = line;
                 foreach (var p in Pairs)
                 {
-                    float cw = Math.Max(h, TextRenderer.MeasureText(p[0], cf).Width + 4 * s);
+                    float cw = Math.Max(capH, TextRenderer.MeasureText(p[0], cf).Width + 4 * s);
                     float lw = TextRenderer.MeasureText(p[1], lf).Width;
-                    // Only whole pairs; drop what won't fit
-                    if (x + cw + 4 * s + lw > Width) break;
-                    var r = new RectangleF(x, y, cw, h);
-                    using (var path = Ink.Round(r, 6 * s))
-                    using (var b = new SolidBrush(cap)) g.FillPath(b, path);
-                    KitInk.Draw(g, p[0], cf, KitInk.Sub, r, ContentAlignment.MiddleCenter);
-                    KitInk.Draw(g, p[1], lf, KitInk.Faint, new RectangleF(r.Right + 2 * s, 0, lw, Height), ContentAlignment.MiddleLeft);
-                    x = r.Right + 2 * s + lw + 10 * s;
+                    if (x > 0 && x + cw + 2 * s + lw > width) { x = 0; y += row + 4 * s; row = line; }
+                    float labelW = Math.Max(1, Math.Min(lw, width - x - cw - 2 * s));
+                    float h = labelW < lw ? Math.Max(line, KitInk.WrapH(p[1], lf, (int)labelW)) : line;
+                    row = Math.Max(row, h);
+                    if (g != null)
+                    {
+                        var r = new RectangleF(x, y + (h - capH) / 2, cw, capH);
+                        KitInk.FillRound(g, r, 6 * s, Ink.Mix(KitInk.Group, KitInk.Text, Ink.Light ? 0.1f : 0.13f));
+                        KitInk.Draw(g, p[0], cf, KitInk.Sub, r, ContentAlignment.MiddleCenter);
+                        var label = new RectangleF(r.Right + 2 * s, y, labelW, h);
+                        if (labelW < lw) KitInk.DrawWrap(g, p[1], lf, KitInk.Faint, label, ContentAlignment.MiddleLeft);
+                        else KitInk.Draw(g, p[1], lf, KitInk.Faint, label, ContentAlignment.MiddleLeft);
+                    }
+                    x += cw + 2 * s + labelW + 10 * s;
                 }
+                return y + row;
             }
         }
 
@@ -100,11 +130,32 @@ namespace Deskmate
             public bool Removable;
             public string Empty = "";
             public event Action<int> Picked, Removed;
-            const int Rows = 4;
             const float RowH = 38;
-            public const float DesignH = Rows * RowH + 8;
             int sel = -1, hover = -1, top;
             bool overX;
+
+            // Row box: 38 at 100 %, measured at a larger Windows text size
+            static float RowFor(float s) { return Math.Max(RowH * s, KitInk.ControlH(Ink.Text(13.5f * s), 0, s)); }
+            float RowPx { get { return RowFor(Ui); } }
+
+            // Whole rows that fit; the window caps the height on a small screen
+            int Rows { get { return Math.Max(1, (int)((Height - 8 * Ui + 0.5f) / RowPx)); } }
+
+            public static int HeightFor(float s, int rows) { return (int)Math.Round(rows * RowFor(s) + 8 * s); }
+
+            public int EmptyHeightFor(int width, float s)
+            {
+                var font = Ink.Text(13f * s);
+                return Math.Max(KitInk.WrapH(Lang.T("Belum ada pesan untuk proyek ini"), font, (int)(width - 24 * s)),
+                    KitInk.WrapH(Lang.T("Belum ada templat"), font, (int)(width - 24 * s))) + (int)Math.Ceiling(16 * s);
+            }
+
+            protected override void OnResize(EventArgs e)
+            {
+                base.OnResize(e);
+                top = Math.Max(0, Math.Min(top, Items.Count - Rows));
+                if (Focused && sel >= 0) Pick(sel);
+            }
 
             public void Reset()
             {
@@ -115,7 +166,7 @@ namespace Deskmate
                 AccessibilityNotifyClients(AccessibleEvents.Reorder, -1);
             }
 
-            RectangleF Row(int slot) { float s = Ui; return new RectangleF(0, 4 * s + slot * RowH * s, Width, RowH * s); }
+            RectangleF Row(int slot) { float s = Ui, h = RowPx; return new RectangleF(0, 4 * s + slot * h, Width, h); }
 
             RectangleF XBox(RectangleF r) { float s = Ui, d = 24 * s; return new RectangleF(r.Right - 12 * s - d, r.Y + (r.Height - d) / 2, d, d); }
 
@@ -223,43 +274,42 @@ namespace Deskmate
                 var f = Ink.Text(13.5f * s);
                 if (Items.Count == 0)
                 {
-                    KitInk.Draw(g, Empty, Ink.Text(13f * s), KitInk.Faint, box, ContentAlignment.MiddleCenter);
+                    var text = box;
+                    if (Ink.TextScale > 1f) text.Inflate(-12 * s, 0);
+                    KitInk.DrawWrap(g, Empty, Ink.Text(13f * s), KitInk.Faint, text, ContentAlignment.MiddleCenter);
                     Ring(g, box, 12 * s);
                     return;
                 }
                 var tf = Ink.Text(12f * s);
                 bool keys = Focused && !KitInk.ByMouse;
-                using (var line = new Pen(KitInk.Line, 1f))
-                    for (int k = 0; k < Rows && top + k < Items.Count; k++)
+                for (int k = 0; k < Rows && top + k < Items.Count; k++)
+                {
+                    int i = top + k;
+                    var r = Row(k);
+                    bool lit = i == hover || (i == sel && keys);
+                    bool litAbove = k > 0 && (i - 1 == hover || (i - 1 == sel && keys));
+                    if (k > 0 && !lit && !litAbove) g.DrawLine(KitInk.PenOf(KitInk.Line, 1f), 16 * s, r.Y, Width - 16 * s, r.Y);
+                    if (lit) Fill(g, new RectangleF(6 * s, r.Y + 2 * s, Width - 12 * s, r.Height - 4 * s), 9 * s, KitInk.Hover);
+                    float end = Width - 16 * s;
+                    if (Removable && lit)
                     {
-                        int i = top + k;
-                        var r = Row(k);
-                        bool lit = i == hover || (i == sel && keys);
-                        bool litAbove = k > 0 && (i - 1 == hover || (i - 1 == sel && keys));
-                        if (k > 0 && !lit && !litAbove) g.DrawLine(line, 16 * s, r.Y, Width - 16 * s, r.Y);
-                        if (lit) Fill(g, new RectangleF(6 * s, r.Y + 2 * s, Width - 12 * s, r.Height - 4 * s), 9 * s, KitInk.Hover);
-                        float end = Width - 16 * s;
-                        if (Removable && lit)
-                        {
-                            // Remove mark on the lit row
-                            var xb = XBox(r);
-                            if (i == hover && overX) Fill(g, xb, xb.Height / 2, KitInk.Line);
-                            float cx = xb.X + xb.Width / 2, cy = xb.Y + xb.Height / 2, a = 4 * s;
-                            using (var pen = new Pen(i == hover && overX ? KitInk.Text : KitInk.Sub, 1.6f * s) { StartCap = LineCap.Round, EndCap = LineCap.Round })
-                            {
-                                g.DrawLine(pen, cx - a, cy - a, cx + a, cy + a);
-                                g.DrawLine(pen, cx - a, cy + a, cx + a, cy - a);
-                            }
-                            end = xb.X - 8 * s;
-                        }
-                        else if (i < Trail.Count && Trail[i].Length > 0)
-                        {
-                            float tw = TextRenderer.MeasureText(Trail[i], tf).Width;
-                            KitInk.Draw(g, Trail[i], tf, KitInk.Faint, new RectangleF(end - tw, r.Y, tw, r.Height), ContentAlignment.MiddleRight);
-                            end -= tw + 10 * s;
-                        }
-                        KitInk.Draw(g, Items[i], f, KitInk.Text, new RectangleF(12 * s, r.Y, end - 12 * s, r.Height), ContentAlignment.MiddleLeft);
+                        // Remove mark on the lit row
+                        var xb = XBox(r);
+                        if (i == hover && overX) Fill(g, xb, xb.Height / 2, KitInk.Line);
+                        float cx = xb.X + xb.Width / 2, cy = xb.Y + xb.Height / 2, a = 4 * s;
+                        var pen = KitInk.PenOf(i == hover && overX ? KitInk.Text : KitInk.Sub, 1.6f * s);
+                        g.DrawLine(pen, cx - a, cy - a, cx + a, cy + a);
+                        g.DrawLine(pen, cx - a, cy + a, cx + a, cy - a);
+                        end = xb.X - 8 * s;
                     }
+                    else if (i < Trail.Count && Trail[i].Length > 0)
+                    {
+                        float tw = TextRenderer.MeasureText(Trail[i], tf).Width;
+                        KitInk.Draw(g, Trail[i], tf, KitInk.Faint, new RectangleF(end - tw, r.Y, tw, r.Height), ContentAlignment.MiddleRight);
+                        end -= tw + 10 * s;
+                    }
+                    KitInk.Draw(g, Items[i], f, KitInk.Text, new RectangleF(12 * s, r.Y, end - 12 * s, r.Height), ContentAlignment.MiddleLeft);
+                }
                 if (Items.Count > Rows)
                 {
                     // Slim position mark when it scrolls
@@ -299,7 +349,7 @@ namespace Deskmate
                     {
                         var st = AccessibleStates.Selectable | AccessibleStates.Focusable;
                         if (index == owner.sel) st |= AccessibleStates.Selected | (owner.Focused ? AccessibleStates.Focused : 0);
-                        if (index < owner.top || index >= owner.top + Rows) st |= AccessibleStates.Offscreen;
+                        if (index < owner.top || index >= owner.top + owner.Rows) st |= AccessibleStates.Offscreen;
                         return st;
                     }
                 }
@@ -307,7 +357,7 @@ namespace Deskmate
                 {
                     get
                     {
-                        int slot = Math.Max(0, Math.Min(Rows - 1, index - owner.top));
+                        int slot = Math.Max(0, Math.Min(owner.Rows - 1, index - owner.top));
                         return owner.RectangleToScreen(Rectangle.Round(owner.Row(slot)));
                     }
                 }

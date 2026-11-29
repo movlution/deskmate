@@ -507,9 +507,9 @@ namespace Deskmate
                 Bitmap ic = IconFor(a.Key);
                 if (ic == null)
                 {
-                    // No icon: the name's first letter on a tile
+                    // No icon: the name's first letter on a tile, icon-sized rather than text-scaled
                     p.Alpha = alpha;
-                    p.TextCenter(a.Name.Length > 0 ? a.Name.Substring(0, 1).ToUpperInvariant() : "?", Ink.Semi(r.Width * 0.62f), p.T.Text, r.X + r.Width / 2, r.Y + r.Height / 2);
+                    p.TextCenter(a.Name.Length > 0 ? a.Name.Substring(0, 1).ToUpperInvariant() : "?", Ink.Semi(r.Width * 0.62f / Ink.TextScale), p.T.Text, r.X + r.Width / 2, r.Y + r.Height / 2);
                     p.Alpha = 1;
                     return;
                 }

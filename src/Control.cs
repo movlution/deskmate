@@ -281,7 +281,11 @@ namespace Deskmate
                 delegate { StartTimer(TimerKind.Countdown, 15); },
                 delegate { StartTimer(TimerKind.Stopwatch, 0); },
             };
-            ctlRingPaint = t => Ring(ctlRingX, ctlRingY, 24f, TimerFraction(), ctlRingC, 4f);
+            ctlRingPaint = t =>
+            {
+                Ring(ctlRingX, ctlRingY, 24f, TimerFraction(), ctlRingC, 4f);
+                RingRitual(ctlRingX, ctlRingY, 24f, p.T.Accent, 4f);
+            };
             ctlClockPaint = t =>
             {
                 int secs = (int)(timerKind == TimerKind.Stopwatch ? Elapsed().TotalSeconds : Math.Ceiling(Remaining().TotalSeconds));

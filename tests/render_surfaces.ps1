@@ -4,16 +4,16 @@
 
 .DESCRIPTION
     Visual-verification harness for design-token work. Loads a built Deskmate exe through
-    tests/common/DeskmateLoader.ps1, creates each window hidden and off screen, sizes it to a
-    fixed client size, renders it with DrawToBitmap, and disposes it. Nothing is ever shown or
-    activated, so focus is never stolen.
+    tests/common/DeskmateLoader.ps1, creates each window hidden and off screen, renders it at
+    its natural or a fixed test size with DrawToBitmap, and disposes it. Nothing is ever shown
+    or activated, so focus is never stolen.
 
-    Usage: powershell -File tests/render_surfaces.ps1 -BinaryPath Deskmate.inv.exe [-OutDir dir] [-Only 'prefs-*','island-*']
+    Usage: .\tests\render_surfaces.ps1 -BinaryPath tests\out\Deskmate.audit.exe [-OutDir dir] [-Only 'prefs-*','island-*']
 
     Output: <OutDir>/<surface>-dark.png, <OutDir>/<surface>-light.png,
             <OutDir>/contact-dark.png, <OutDir>/contact-light.png, <OutDir>/report.txt
     A surface that throws is listed as FAIL in report.txt and left out of the contact sheet;
-    the script still exits 0 so one broken window never hides the rest.
+    remaining surfaces still render, but the script exits nonzero if any failed.
 
     Isolation: the script always re-runs itself in a fresh 64-bit STA Windows PowerShell child
     with DESKMATE_DIR / DESKMATE_HOME pointing at a temp profile (the same mechanism
@@ -21,11 +21,9 @@
     no wallpaper sync). The user's %APPDATA%\Deskmate is never read or written. The temp profile
     is wiped before and after the run.
 
-    Determinism: the render thread is forced DPI-unaware (96 DPI, KitWindow.Ui = 1), DESKMATE_SCALE=1,
-    reduced motion is on (no fade-in), language stays Indonesian (app default), accent is
-    monochrome and theme packs are cleared by Reset-DeskmateTheme. Two runs in the same minute
-    give byte-identical PNGs. Surfaces that print the live clock, today's date, or battery
-    (island-panel-0, dock-bar, sheet-calendar, task-editor due date) change with time.
+    The render thread is DPI-unaware (96 DPI), DESKMATE_SCALE=1, reduced motion is on,
+    language stays Indonesian (app default), and theme packs are cleared by Reset-DeskmateTheme.
+    The default accent is used unless overridden. Live clock, date and battery can still vary.
 
     WM_PRINT gaps: DrawToBitmap leaves hosted WPF content black and edit/rich-edit text blank.
     SurfaceHelp.Overlay repaints those children on the capture: ElementHost through WPF
@@ -36,16 +34,20 @@
     - Island: it is a WS_EX_LAYERED window presented with UpdateLayeredWindow, so DrawToBitmap
       shows nothing. Instead the script points Island's private Graphics/Painter at an offscreen
       bitmap and calls the private DrawView(view, w, h, now) for selected views and every panel
-      page. The shell is filled with the opaque Ink.Base.Bg token instead of live glass, because
-      glass is a screen-capture composite and therefore not deterministic. The Island handle is
-      never created, so no hooks, app bar, or tray are installed. Views render with empty data
-      (no media, agents, messages), i.e. their empty states.
+      page, under the app's own device scale (Island.scale = text size, Ink.LayoutText) so text
+      size renders zoom the whole island as the app does. The shell is filled with the opaque
+      Ink.Base.Bg token instead of live glass, because glass is a screen-capture composite and
+      therefore not deterministic. The Island handle is never created, so no hooks, app bar, or
+      tray are installed. Views render with empty data (no media, agents, messages), i.e. their
+      empty states.
     - Dock bar: DockWindow's canvas is built with Place() on a fixed 1280x800 monitor (no handle
       needed) and the private Compose/DrawBar/Dividers/DrawSpan/DrawCenter/DrawTop steps of
       Render() run without Present(), which would create the layered handle. The app scan runs
       only when the handle exists, so the bar shows widgets and the Work button but no app icons.
-    - Dock sheets (GlassSheet): GlassSheet.OpenAt minus CreateHandle/Show/Present - Opening(),
-      MakeCanvas(), open spring snapped, then the private Render() into the sheet's own canvas.
+    - Dock sheets (GlassSheet): production layout on a fixed 1280x720 monitor followed by
+      MakeCanvas(), open spring snapped, then Render(), without creating a layered handle.
+      Start skips Opening() and gets synthetic account, pins, catalog, and recents without
+      enumerating Windows profile or shell data.
 
 .PARAMETER BinaryPath
     Deskmate exe to load. Default: Deskmate.exe in the repo root. It is loaded, never run; build
@@ -63,13 +65,16 @@
     Fill the isolated profile with sample work data before rendering: three task lists, open,
     starred, due, overdue, completed and sub-tasks, and notes with label colours, tags, a pin
     and a checklist, so the Tasks/Notes surfaces show their non-empty states.
+.PARAMETER TextScale
+    Override the Windows text size in this child process only (100–225). No registry changes.
 #>
 param(
     [string]$BinaryPath = '',
     [string]$OutDir = '',
     [string[]]$Only = @(),
     [string]$Accent = $null,
-    [switch]$Seed
+    [switch]$Seed,
+    [ValidateRange(100, 225)][int]$TextScale = 100
 )
 
 $ErrorActionPreference = 'Stop'
@@ -120,7 +125,8 @@ if ($env:DESKMATE_SURFACES_CHILD -ne '1') {
         # An empty environment variable is a deleted one on Windows, so Grafit travels as 'none'
         $env:DESKMATE_SURFACES_ACCENT = $(if (-not $PSBoundParameters.ContainsKey('Accent')) { 'default' } elseif ([string]::IsNullOrEmpty($Accent)) { 'none' } else { $Accent })
         $env:DESKMATE_SURFACES_SEED = $(if ($Seed) { '1' } else { '0' })
-        $childArgs = @('-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath, '-BinaryPath', $BinaryPath, '-OutDir', $OutDir)
+        $childArgs = @('-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath, '-BinaryPath', $BinaryPath, '-OutDir', $OutDir,
+            '-TextScale', ([string]$TextScale))
         if ($Only.Count) { $childArgs += '-Only'; $childArgs += ($Only -join ',') }
         & $ps @childArgs
         $code = $LASTEXITCODE
@@ -163,6 +169,21 @@ public static class SurfaceHelp
     [StructLayout(LayoutKind.Sequential)] struct CHARRANGE { public int Min, Max; }
     [StructLayout(LayoutKind.Sequential)] struct FORMATRANGE { public IntPtr hdc, hdcTarget; public RECT rc, rcPage; public CHARRANGE chrg; }
 
+    public static Rectangle ColorBounds(Bitmap bmp, Rectangle area, Color ink)
+    {
+        int left = area.Right, right = area.Left - 1, top = area.Bottom, bottom = area.Top - 1;
+        for (int y = area.Top; y < area.Bottom; y++)
+            for (int x = area.Left; x < area.Right; x++)
+            {
+                var p = bmp.GetPixel(x, y);
+                int r = p.R - ink.R, g = p.G - ink.G, b = p.B - ink.B;
+                if (r * r + g * g + b * b > 32 * 32) continue;
+                left = Math.Min(left, x); right = Math.Max(right, x);
+                top = Math.Min(top, y); bottom = Math.Max(bottom, y);
+            }
+        return right < left ? Rectangle.Empty : Rectangle.FromLTRB(left, top, right + 1, bottom + 1);
+    }
+
     // WM_PRINT leaves hosted WPF content and rich edit text black or blank; paint those
     // children again on top of the captured client bitmap with their own renderers.
     public static void Overlay(Control root, Bitmap client)
@@ -182,7 +203,7 @@ public static class SurfaceHelp
             var rich = c as RichTextBox;
             if (rich != null) { DrawRich(rich, g, r); continue; }
             var box = c as TextBox;
-            if (box != null) { DrawBox(box, g, r); continue; }
+            if (box != null) { DrawBox(box, g, root.RectangleToClient(box.RectangleToScreen(box.ClientRectangle))); continue; }
             Walk(root, c, g);
         }
     }
@@ -213,11 +234,10 @@ public static class SurfaceHelp
 
     // Edit controls skip their text under a parent's WM_PRINT; empty boxes keep the capture
     // so cue banners survive.
-    static void DrawBox(TextBox box, Graphics g, Rectangle r)
+    static void DrawBox(TextBox box, Graphics g, Rectangle inner)
     {
         if (box.TextLength == 0) return;
         string s = box.UseSystemPasswordChar || box.PasswordChar != '\0' ? new string('\u25CF', box.TextLength) : box.Text;
-        var inner = new Rectangle(r.X + (r.Width - box.ClientSize.Width) / 2, r.Y + (r.Height - box.ClientSize.Height) / 2, box.ClientSize.Width, box.ClientSize.Height);
         using (var b = new SolidBrush(box.BackColor)) g.FillRectangle(b, inner);
         var flags = TextFormatFlags.TextBoxControl | TextFormatFlags.NoPrefix | (box.Multiline ? TextFormatFlags.WordBreak : TextFormatFlags.SingleLine)
             | (box.TextAlign == HorizontalAlignment.Center ? TextFormatFlags.HorizontalCenter : box.TextAlign == HorizontalAlignment.Right ? TextFormatFlags.Right : TextFormatFlags.Left);
@@ -326,7 +346,7 @@ function Ensure-Handles([Windows.Forms.Control]$c) {
     }
 }
 
-function Render-Form([Windows.Forms.Form]$form, [int]$w, [int]$h, [scriptblock]$prep) {
+function Render-Form([Windows.Forms.Form]$form, [int]$w, [int]$h, [scriptblock]$prep, [switch]$NaturalSize) {
     try {
         Trace 'created'
         $form.StartPosition = 'Manual'
@@ -338,10 +358,11 @@ function Render-Form([Windows.Forms.Form]$form, [int]$w, [int]$h, [scriptblock]$
         Trace 'loaded'
         $form.Opacity = 1
         $form.Location = New-Object Drawing.Point(-32000, -32000)
-        $form.ClientSize = New-Object Drawing.Size($w, $h)
+        if (-not $NaturalSize) { $form.ClientSize = New-Object Drawing.Size($w, $h) }
         if ($prep) { & $prep $form }
         Trace 'prepared'
-        $form.ClientSize = New-Object Drawing.Size($w, $h)
+        if ($NaturalSize) { $w = $form.ClientSize.Width; $h = $form.ClientSize.Height }
+        else { $form.ClientSize = New-Object Drawing.Size($w, $h) }
         $form.PerformLayout()
         # Controls added after the form got its handle stay handle-less while the form is
         # hidden, and WM_PRINT only reaches children that have a window: create them all.
@@ -381,14 +402,20 @@ function Render-IslandView([string]$viewName, [int]$page = -1) {
     if ($page -ge 0) { Set-Member2 $isle 'page' $page }
     Set-Member2 $isle 'current' $view
     Set-Member2 $isle 'previous' $view
-    $size = Invoke-Member2 $isle 'ViewSize' @($view)
-    $radius = [single](Invoke-Member2 $isle 'ViewRadius' @($view, $size))
-    $pad = 24
-    $bw = [int][Math]::Ceiling($size.Width) + $pad * 2
-    $bh = [int][Math]::Ceiling($size.Height) + $pad * 2
-    $bmp = New-Object Drawing.Bitmap($bw, $bh, [Drawing.Imaging.PixelFormat]::Format32bppPArgb)
-    $g = [Drawing.Graphics]::FromImage($bmp)
+    # As IslandMotion renders: text zoom goes into one device scale over the whole logical
+    # layout (Ink.LayoutText), never into the fonts alone. DPI is 1 in this process.
+    $s = [single]($TextScale / 100.0)
+    Set-Member2 $isle 'scale' $s
+    Set-DeskmateStaticField 'Ink' 'useLayoutText' $true
+    $bmp = $null; $g = $null
     try {
+        $size = Invoke-Member2 $isle 'ViewSize' @($view)
+        $radius = [single](Invoke-Member2 $isle 'ViewRadius' @($view, $size))
+        $pad = 24
+        $bw = [int][Math]::Ceiling(($size.Width + $pad * 2) * $s)
+        $bh = [int][Math]::Ceiling(($size.Height + $pad * 2) * $s)
+        $bmp = New-Object Drawing.Bitmap($bw, $bh, [Drawing.Imaging.PixelFormat]::Format32bppPArgb)
+        $g = [Drawing.Graphics]::FromImage($bmp)
         $g.SmoothingMode = 'AntiAlias'
         $g.TextRenderingHint = 'AntiAlias'
         $g.InterpolationMode = 'HighQualityBicubic'
@@ -396,6 +423,7 @@ function Render-IslandView([string]$viewName, [int]$page = -1) {
         $g.CompositingQuality = 'AssumeLinear'
         # Neutral backdrop so light and dark shells both read
         $g.Clear([Drawing.Color]::FromArgb(255, 128, 128, 128))
+        $g.ScaleTransform($s, $s)
         $base = Get-DeskmateStaticField 'Ink' 'Base'
         $shell = New-Object Drawing.RectangleF($pad, $pad, $size.Width, $size.Height)
         $path = Invoke-DeskmateStaticMethod 'Ink' 'Round' @($shell, $radius)
@@ -406,7 +434,7 @@ function Render-IslandView([string]$viewName, [int]$page = -1) {
         Set-Member2 $painter 'G' $g
         Set-Member2 $painter 'T' $base
         Set-Member2 $painter 'Alpha' ([single]1)
-        Set-Member2 $painter 'HalfPx' ([single]0.5)
+        Set-Member2 $painter 'HalfPx' ([single](0.5 / $s))
         Set-Member2 $isle 'shell' $shell
         $g.SetClip($path)
         $g.TranslateTransform($pad, $pad)
@@ -414,14 +442,150 @@ function Render-IslandView([string]$viewName, [int]$page = -1) {
         Set-Member2 $isle 'originY' ([single]$pad)
         [void](Invoke-Member2 $isle 'DrawView' @($view, [single]$size.Width, [single]$size.Height, [DateTime]::Now))
         $path.Dispose()
+        $g.Dispose(); $g = $null
+        $out = $bmp.Clone((New-Object Drawing.Rectangle(0, 0, $bw, $bh)), [Drawing.Imaging.PixelFormat]::Format32bppArgb)
+        return $out
     }
     finally {
+        Set-DeskmateStaticField 'Ink' 'useLayoutText' $false
         Set-Member2 $isle 'g' $null
-        $g.Dispose()
+        if ($g) { $g.Dispose() }
+        if ($bmp) { $bmp.Dispose() }
     }
-    $out = $bmp.Clone((New-Object Drawing.Rectangle(0, 0, $bw, $bh)), [Drawing.Imaging.PixelFormat]::Format32bppArgb)
-    $bmp.Dispose()
-    return $out
+}
+
+# Exercise the real composite transform and hit publication, not just the fixed-size DrawView.
+# Sample the widening shell before/after near-opaque tab paint at fractional DPI, at a corner
+# where an origin derived from live shell width would move in screen pixels.
+function Render-IslandOpening([int]$placement = 1) {
+    $light = Get-DeskmateStaticField 'Ink' 'Light'
+    $isle = New-Deskmate 'Island'
+    $frames = $null; $strip = $null; $g = $null
+    try {
+        Reset-DeskmateTheme -Light $light
+        Apply-Accent
+        Set-DeskmateStaticField 'Ink' 'TextScale' ([single]($TextScale / 100.0))
+        Set-DeskmateStaticField 'Ink' 'useLayoutText' $true
+        Set-DeskmateStaticField 'Anim' 'Reduced' $false
+        $s = [single]1.25
+        $mon = [Drawing.Rectangle]::new(-1280, 42, 1280, 800)
+        $panel = [Enum]::Parse($viewType, 'Panel')
+        Set-Member2 $isle 'monitorPx' $mon
+        Set-Member2 $isle 'placeMode' $placement
+        Set-Member2 $isle 'placeInset' ([single]16)
+        Set-Member2 $isle 'placeY' ([single]0.22)
+        Set-Member2 $isle 'windowShown' $true
+        Set-Member2 $isle 'current' $panel
+        Set-Member2 $isle 'scale' $s
+        Set-Member2 $isle 'page' 1
+        Set-Member2 $isle 'prevPage' 1
+        Set-Member2 $isle 'expanded' $true
+        Set-Member2 $isle 'pointerInside' $true
+        Set-Member2 $isle 'hoverId' 'tab1'
+        $start = [DateTime]::new(2026, 11, 18, 10, 42, 0, [DateTimeKind]::Utc)
+        Set-Member2 $isle 'switchedUtc' $start
+        Set-Member2 $isle 'panelOpenedUtc' $start
+        $size = Invoke-Member2 $isle 'ViewSize' @($panel)
+        $sw = Get-Member2 $isle 'sw'; $sw.Target = $size.Width
+        $sh = Get-Member2 $isle 'sh'; $sh.Target = $size.Height
+        $pad = Get-DeskmateStaticField 'Island' 'Pad'
+        $half = Get-DeskmateStaticField 'Island' 'BaseHalf'
+        Set-Member2 $isle 'canvasHalf' $half
+        Set-Member2 $isle 'canvasW' (2 * [int][Math]::Ceiling(($half + $pad) * $s))
+        $top = [single](Get-Member2 $isle 'ShellTop')
+        $tone = Get-DeskmateStaticField 'Ink' 'Base'
+        $p = Get-Member2 $isle 'p'
+        Set-Member2 $p 'HalfPx' ([single](0.5 / $s))
+        $samples = @(@(145, ($size.Width * 0.94), 0.72), @(160, ($size.Width * 0.98), 0.82),
+                     @(190, ($size.Width - 1.4), 0.94), @(250, ($size.Width - 0.4), 0.98), @(500, $size.Width, 1))
+        $rowH = 54 + [int][Math]::Ceiling($top * $s)
+        $stripW = [int][Math]::Ceiling(($size.Width + $pad * 2) * $s)
+        $cropLeft = if ($placement -eq 0) { $mon.Left + [int](($mon.Width - $stripW) / 2) } else { $mon.Left }
+        $frames = [Drawing.Bitmap]::new($stripW, $rowH * $samples.Count)
+        $contact = [Drawing.Graphics]::FromImage($frames)
+        $measured = @()
+        try {
+            for ($i = 0; $i -lt $samples.Count; $i++) {
+                $ms = $samples[$i][0]; $w = [single]$samples[$i][1]
+                $h = [single]($size.Height * $samples[$i][2])
+                $sw.Value = $w; $sh.Value = $h
+                $pxW = Invoke-Member2 $isle 'FrameWidth' @([single]($w / 2), [single]0)
+                $at = Invoke-Member2 $isle 'CanvasAt' @($pxW, $w, $h)
+                Set-Member2 $isle 'frameLeft' $at.X
+                Set-Member2 $isle 'frameTop' $at.Y
+                $shell = [Drawing.RectangleF]::new([single]($pxW / $s / 2 - $w / 2), $top, $w, $h)
+                Set-Member2 $isle 'shell' $shell
+                $strip = [Drawing.Bitmap]::new($pxW, $rowH, [Drawing.Imaging.PixelFormat]::Format32bppPArgb)
+                $g = [Drawing.Graphics]::FromImage($strip)
+                $g.SmoothingMode = 'AntiAlias'
+                $g.TextRenderingHint = 'AntiAlias'
+                $g.PixelOffsetMode = 'HighQuality'
+                $g.CompositingQuality = 'AssumeLinear'
+                $g.ScaleTransform($s, $s)
+                $r = [single][Math]::Min(20, $h / 2)
+                $path = Invoke-Member2 $isle 'ShellPath' @($shell, $r)
+                try {
+                    $g.SetClip($path)
+                    $g.Clear($tone.Bg)
+                }
+                finally { $path.Dispose() }
+                Set-Member2 $isle 'g' $g
+                Set-Member2 $p 'G' $g
+                [void](Invoke-Member2 $isle 'BeginHitFrame')
+                [void](Invoke-Member2 $isle 'ClearHits')
+                [void](Invoke-Member2 $isle 'DrawContent' @($start.AddMilliseconds($ms), $tone, $true))
+                [void](Invoke-Member2 $isle 'PublishHits')
+                $g.Dispose(); $g = $null
+                if ($isle.IsHandleCreated) { throw 'Opening fixture unexpectedly created a native Island window' }
+                $local = [Drawing.Rectangle]::new(0, 7 + [int]($top * $s), $pxW, 41)
+                $pill = [SurfaceHelp]::ColorBounds($strip, $local, $tone.Accent)
+                if ($pill.IsEmpty) { throw "Music tab has no visible selection at ${ms}ms" }
+                $inside = [Drawing.Rectangle]::Inflate($pill, -8, -7)
+                $glyph = [SurfaceHelp]::ColorBounds($strip, $inside, $tone.OnAccent)
+                if ($glyph.IsEmpty) { throw "Music tab has no visible glyph at ${ms}ms" }
+                $contact.DrawImageUnscaled($strip, $at.X - $cropLeft, $i * $rowH)
+                $strip.Dispose(); $strip = $null
+                $pill.Offset($at.X, $at.Y); $glyph.Offset($at.X, $at.Y)
+                $pick = Invoke-Member2 $isle 'HitById' @('tab1')
+                $hit = [Drawing.Rectangle]::Empty
+                if ($pick) {
+                    $hit = Invoke-Member2 $isle 'AccessibleHitBounds' @($pick)
+                    $px = $pill.X + [int]($pill.Width / 2); $py = $pill.Y + [int]($pill.Height / 2)
+                    $point = [Drawing.PointF]::new(($px - $at.X) / $s, ($py - $at.Y) / $s)
+                    if (-not $hit.Contains($px, $py) -or (Invoke-Member2 $isle 'HitAt' @($point)) -ne 'tab1') {
+                        throw "Music tab paint and published screen hit disagree at ${ms}ms (pill $pill, hit $hit)"
+                    }
+                }
+                $measured += @{ Time = $ms; Pill = $pill; Glyph = $glyph; Hit = $hit }
+            }
+        }
+        finally { $contact.Dispose() }
+        $final = $measured[-1]
+        if ($final.Hit.IsEmpty -or @($measured | Where-Object { -not $_.Hit.IsEmpty }).Count -lt 2) {
+            throw 'Expected a stable published Music hit on multiple late opening frames'
+        }
+        foreach ($frame in $measured) {
+            foreach ($part in 'Pill', 'Glyph', 'Hit') {
+                $a = $frame[$part]; $b = $final[$part]
+                if ($part -eq 'Hit' -and $a.IsEmpty) { continue }
+                if ([Math]::Abs($a.Left - $b.Left) -gt 1 -or [Math]::Abs($a.Top - $b.Top) -gt 1 -or
+                    [Math]::Abs($a.Right - $b.Right) -gt 1 -or [Math]::Abs($a.Bottom - $b.Bottom) -gt 1) {
+                    throw "Music tab $part moved at $($frame.Time)ms (screen $a, settled $b)"
+                }
+            }
+        }
+        $out = $frames; $frames = $null
+        return $out
+    }
+    finally {
+        if ($g) { $g.Dispose() }
+        if ($strip) { $strip.Dispose() }
+        if ($frames) { $frames.Dispose() }
+        Set-Member2 $isle 'g' $null
+        $isle.Dispose()
+        Set-DeskmateStaticField 'Ink' 'useLayoutText' $false
+        Set-DeskmateStaticField 'Anim' 'Reduced' $true
+    }
 }
 
 # Dock pieces get a fixed 1280x800 monitor so layout does not depend on the real screen
@@ -437,21 +601,27 @@ function New-DockWindow {
     return $dw
 }
 
-# GlassSheet.OpenAt minus CreateHandle/Show/Present/Activate
-function Render-Sheet([string]$typeName, [object[]]$extra = @()) {
+# GlassSheet.OpenAt without CreateHandle/Show/Present/Activate. A fixture can replace Opening.
+function Render-Sheet([string]$typeName, [scriptblock]$Opening = $null) {
     $dw = New-DockWindow
     $sheet = $null
     try {
-        $sheet = New-Deskmate $typeName (@((Get-Island), $dw) + $extra)
+        $sheet = New-Deskmate $typeName @((Get-Island), $dw)
         $gt = Get-DeskmateType 'GlassSheet'
-        $mon = New-Object Drawing.Rectangle(0, 0, 1280, 800)
-        $barTop = 800 - 64
+        $mon = [Drawing.Rectangle]::new(0, 0, 1280, 720)
+        $barTop = $mon.Bottom - 64
         $gt.GetField('scale', $F).SetValue($sheet, [single]1)
-        [void](Invoke-Member2 $sheet 'Opening' @($mon, $barTop))
-        $W = [single](Get-Member2 $sheet 'W'); $H = [single](Get-Member2 $sheet 'H')
-        $H = [Math]::Max(80, [Math]::Min($H, ($barTop - $mon.Top) - 40))
-        Set-Member2 $sheet 'H' ([single]$H)
-        [void](Invoke-Member2 $sheet 'MakeCanvas' @([int][Math]::Ceiling($W), [int][Math]::Ceiling($H)))
+        if ($Opening) { & $Opening $sheet }
+        else {
+            $layoutText = New-Deskmate 'Ink+LayoutText' @($true)
+            try { [void](Invoke-Member2 $sheet 'Opening' @($mon, $barTop)) }
+            finally { ([IDisposable]$layoutText).Dispose() }
+        }
+        [void](Invoke-Member2 $sheet 'FitLayout' @($mon, $barTop))
+        $scale = Get-Member2 $sheet 'scale'
+        $w = [int][Math]::Ceiling((Get-Member2 $sheet 'W') * $scale)
+        $h = [int][Math]::Ceiling((Get-Member2 $sheet 'H') * $scale)
+        [void](Invoke-Member2 $sheet 'MakeCanvas' @($w, $h))
         $open = $gt.GetField('open', $F).GetValue($sheet)
         [void]$open.GetType().GetMethod('Snap', $F).Invoke($open, @([single]1))
         [void]$gt.GetMethod('Render', $F).Invoke($sheet, $null)
@@ -620,9 +790,27 @@ if ($env:DESKMATE_SURFACES_SEED -eq '1') {
 # ---------------------------------------------------------------------------
 $surfaces = [ordered]@{}
 
-foreach ($sec in 'general', 'look', 'island', 'dock', 'work', 'about') {
-    $id = $sec
+# The hub plus every Settings page, straight from PrefsWindow.Sections so a new page is never missed
+$prefIds = @('hub') + @((Get-DeskmateType 'PrefsWindow').GetField('Sections', $F).GetValue($null) | ForEach-Object { $_[0] })
+foreach ($id in $prefIds) {
     $surfaces["prefs-$id"] = [scriptblock]::Create("Render-Form (New-Deskmate 'PrefsWindow' @(Get-Island)) 1040 720 { param(`$win) `$win.Go('$id') }")
+}
+$surfaces['prefs-hub-compact'] = { Render-Form (New-Deskmate 'PrefsWindow' @(Get-Island)) 680 820 $null }
+$surfaces['prefs-look-compact'] = { Render-Form (New-Deskmate 'PrefsWindow' @(Get-Island)) 680 820 { param($win) $win.Go('look') } }
+$surfaces['prefs-dock-compact'] = { Render-Form (New-Deskmate 'PrefsWindow' @(Get-Island)) 680 820 { param($win) $win.Go('dock') } }
+$surfaces['prefs-search-otp'] = {
+    Render-Form (New-Deskmate 'PrefsWindow' @(Get-Island)) 680 820 {
+        param($win)
+        (Get-Member2 $win 'search').Text = 'OTP'
+        [void](Invoke-Member2 $win 'ApplySearch')
+    }
+}
+$surfaces['prefs-ai-dictation-on'] = {
+    $settings = Get-Member2 (Get-Island) 'settings'
+    $old = $settings.GetBool('dictate', $false)
+    $settings.Set('dictate', $true)
+    try { Render-Form (New-Deskmate 'PrefsWindow' @(Get-Island)) 1040 720 { param($win) $win.Go('ai') } }
+    finally { $settings.Set('dictate', $old) }
 }
 # The board/list choice is saved in settings, so every task surface sets it explicitly
 function Set-TaskMode($win, [int]$mode) {
@@ -637,62 +825,143 @@ $surfaces['work-board'] = { Render-Form (New-Deskmate 'WorkWindow' @(Get-Island)
 # Narrow window: rail hides and the title doubles as the list picker
 $surfaces['work-tasks-compact'] = { Render-Form (New-Deskmate 'WorkWindow' @(Get-Island)) 560 600 { param($win) Set-TaskMode $win 0 } }
 $surfaces['tour'] = {
-    $stepType = Get-DeskmateType 'TourStep'
-    $steps = [Array]::CreateInstance($stepType, 2)
-    $titles = @('Ini Deskmate', 'Island di tepi atas ini membesar saat ada yang terjadi: lagu diputar, pesan masuk, agent minta izin, atau unduhan berjalan.'),
-              @('Buka panel', 'Arahkan kursor ke island di atas. Panelnya terbuka sendiri, dan tertutup lagi saat kursor pergi.')
-    for ($i = 0; $i -lt 2; $i++) {
-        $s = [Activator]::CreateInstance($stepType, $true)
-        Set-Member2 $s 'Title' $titles[$i][0]; Set-Member2 $s 'Body' $titles[$i][1]
-        $steps.SetValue($s, $i)
-    }
-    Render-Form (New-Deskmate 'TourCard' @((Get-Island), $steps)) 420 260 $null
+    # The real steps for the harness island; reflection keeps the TourStep[] intact
+    $isle = Get-Island
+    $steps = (TypeOf $isle).GetMethod('TourSteps', $F).Invoke($isle, $null)
+    Render-Form (New-Deskmate 'TourCard' @($isle, $steps)) 0 0 $null -NaturalSize
+}
+$surfaces['tour-agents'] = {
+    $isle = Get-Island
+    $steps = (TypeOf $isle).GetMethod('TourSteps', $F).Invoke($isle, $null)
+    $at = 0
+    while ($at -lt $steps.Length -and -not $steps[$at].OpenSettings) { $at++ }
+    if ($at -ge $steps.Length) { throw 'Tour has no Settings action' }
+    Render-Form (New-Deskmate 'TourCard' @($isle, $steps)) 0 0 { param($win) [void](Invoke-Member2 $win 'Go' @($at)) } -NaturalSize
 }
 $surfaces['whatsnew'] = {
     $noteType = Get-DeskmateType 'WhatsNew+Note'
     $notes = [Activator]::CreateInstance([Collections.Generic.List``1].MakeGenericType($noteType))
     $all = (Get-DeskmateType 'WhatsNew').GetField('Notes', $F).GetValue($null)
     [void]$notes.Add($all[0]); [void]$notes.Add($all[1])
-    Render-Form (New-Deskmate 'WhatsNewWindow' (, $notes)) 560 520 $null
+    Render-Form (New-Deskmate 'WhatsNewWindow' (, $notes)) 0 0 $null -NaturalSize
 }
-$surfaces['kitask-confirm'] = { Render-Form (New-Deskmate 'KitAsk' @('Hapus tugas "Laporan mingguan"? Tindakan ini tidak bisa dibatalkan.', $true, 'Hapus', 'Batal', $null, 'Tutup')) 420 150 $null }
-$surfaces['kitask-notice'] = { Render-Form (New-Deskmate 'KitAsk' @('Pengaturan berhasil diekspor ke Dokumen.', $false, '', '', $null, 'Tutup')) 420 130 $null }
-$surfaces['google-event'] = { Render-Form (New-Deskmate 'GoogleEventDialog' @((Get-Island), [DateTime]'2026-11-18')) 520 560 $null }
-$surfaces['prompter-setup'] = { Render-Form (New-Deskmate 'PrompterSetup' @("Selamat pagi semuanya.`nHari ini kita membahas rilis 2.9.", 140, 34, $false, 85, $false)) 720 560 $null }
-$surfaces['suruh-chat'] = { Render-Form (New-Deskmate 'ChatWindow' @(Get-Island)) 520 640 $null }
+$surfaces['kitask-confirm'] = { Render-Form (New-Deskmate 'KitAsk' @('Hapus tugas "Laporan mingguan"? Tindakan ini tidak bisa dibatalkan.', $true, 'Hapus', 'Batal', $null, 'Tutup')) 0 0 $null -NaturalSize }
+$surfaces['kitask-notice'] = { Render-Form (New-Deskmate 'KitAsk' @('Pengaturan berhasil diekspor ke Dokumen.', $false, '', '', $null, 'Tutup')) 0 0 $null -NaturalSize }
+$surfaces['google-event'] = { Render-Form (New-Deskmate 'GoogleEventDialog' @((Get-Island), [DateTime]'2026-11-18')) 0 0 $null -NaturalSize }
+function New-PrompterSample {
+    New-Deskmate 'PrompterSetup' @("Selamat pagi semuanya.`nHari ini kita membahas rilis 2.9.", 140, 34, $false, 85, $false)
+}
+$surfaces['prompter-setup'] = {
+    Render-Form (New-PrompterSample) 0 0 {
+        param($win)
+        # Keep a 1280x720 work-area regression fixture even on a larger monitor. Reserve
+        # 40 px for the taskbar, cap outer bounds (including chrome), and let OnResize reflow.
+        $win.Size = [Drawing.Size]::new([Math]::Min($win.Width, 1280), [Math]::Min($win.Height, 680))
+    } -NaturalSize
+}
+$surfaces['prompter-setup-compact'] = { Render-Form (New-PrompterSample) 720 560 $null }
+function Render-Chat([switch]$Compact) {
+    $isle = Get-Island
+    $bounds = Get-Member2 $isle 'chatBounds'
+    $area = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+    # Give ChatWindow remembered bounds so OnHandleCreated never asks for Island.Handle.
+    Set-Member2 $isle 'chatBounds' ([Drawing.Rectangle]::new($area.X, $area.Y, 520, 640))
+    try {
+        if ($Compact) {
+            $chatList = [Collections.Generic.List``1].MakeGenericType((Get-DeskmateType 'ChatMsg'))
+            Set-Member2 $isle 'chatCleared' ([Activator]::CreateInstance($chatList))
+            Render-Form (New-Deskmate 'ChatWindow' @($isle)) 340 600 {
+                param($win)
+                $win.SetDraft("Ringkas rencana pekan ini.`r`nTambahkan agenda rapat.`r`nSusun pekerjaan utama.`r`nTinjau tenggat besok.`r`nSiapkan bahan diskusi.`r`nSimpan daftar tindakan.`r`nBuat pengingat.")
+            }
+        }
+        else { Render-Form (New-Deskmate 'ChatWindow' @($isle)) 520 640 $null }
+    }
+    finally {
+        Set-Member2 $isle 'chatBounds' $bounds
+        if ($Compact) { Set-Member2 $isle 'chatCleared' $null }
+    }
+}
+$surfaces['suruh-chat'] = { Render-Chat }
+$surfaces['suruh-chat-compact'] = { Render-Chat -Compact }
 $surfaces['agent-prompt'] = {
     $session = [Activator]::CreateInstance((Get-DeskmateType 'AgentSession'), $true)
-    Render-Form (New-Deskmate 'AgentPromptBox' @((Get-Island), $session)) 560 360 $null
+    # A live session: started 25 minutes ago, active just now
+    Set-Member2 $session 'StartedUtc' ([DateTime]::UtcNow.AddMinutes(-25))
+    Set-Member2 $session 'LastUtc' ([DateTime]::UtcNow)
+    Set-Member2 $session 'Project' 'Rapat mingguan'
+    Set-Member2 $session 'State' ([Enum]::Parse((Get-DeskmateType 'AgentState'), 'Working'))
+    $stepType = Get-DeskmateType 'PlanStep'
+    $plan = [Activator]::CreateInstance([Collections.Generic.List``1].MakeGenericType($stepType))
+    $step = [Activator]::CreateInstance($stepType, $true)
+    $step.Text = 'Meninjau agenda rapat dan menyusun daftar tindakan bersama tim untuk pekan berikutnya'
+    $step.Status = 1
+    $plan.Add($step)
+    Set-Member2 $session 'Plan' $plan
+    Render-Form (New-Deskmate 'AgentPromptBox' @((Get-Island), $session)) 0 0 $null -NaturalSize
 }
 $surfaces['redact'] = { Render-Form (New-Deskmate 'RedactWindow' @(New-SampleBitmap 900 500)) 1100 720 $null }
 $surfaces['wifi-pass'] = {
     $net = [Activator]::CreateInstance((Get-DeskmateType 'Wifi+Net'), $true)
     Set-Member2 $net 'Ssid' 'Kantor-5G'
-    Render-Form (New-Deskmate 'WifiPassBox' @($net, $null)) 400 220 $null
+    Render-Form (New-Deskmate 'WifiPassBox' @($net, $null)) 0 0 $null -NaturalSize
 }
-$surfaces['feedback'] = { Render-Form (New-Deskmate 'FeedbackWindow') 520 460 $null }
-$surfaces['words'] = { Render-Form (New-Deskmate 'WordsWindow') 520 520 $null }
+$surfaces['feedback'] = { Render-Form (New-Deskmate 'FeedbackWindow') 0 0 $null -NaturalSize }
+$surfaces['words'] = { Render-Form (New-Deskmate 'WordsWindow') 0 0 $null -NaturalSize }
 $surfaces['task-editor'] = {
     $item = [Activator]::CreateInstance((Get-DeskmateType 'TodoItem'), $true)
     Set-Member2 $item 'Title' 'Siapkan slide rapat'
-    Render-Form (New-Deskmate 'TaskEditor' @($item, $null)) 520 560 $null
+    Render-Form (New-Deskmate 'TaskEditor' @($item, $null)) 0 0 $null -NaturalSize
 }
-$surfaces['list-name'] = { Render-Form (New-Deskmate 'ListNameDialog' @('Daftar baru', 'Kuliah', $false, '')) 380 170 $null }
+$surfaces['list-name'] = { Render-Form (New-Deskmate 'ListNameDialog' @('Daftar baru', 'Kuliah', $false, '')) 0 0 $null -NaturalSize }
 $surfaces['priority-prompt'] = {
     $l = New-Object 'Collections.Generic.List[string]'; $l.Add('Revisi bab 3'); $l.Add('Balas email dosen')
-    Render-Form (New-Deskmate 'PriorityPromptDialog' (, $l)) 460 360 $null
+    Render-Form (New-Deskmate 'PriorityPromptDialog' (, $l)) 0 0 $null -NaturalSize
 }
 $surfaces['note-box'] = {
-    $t = New-Object 'Collections.Generic.List[string]'; $t.Add('Catatan'); $t.Add('Ide')
-    Render-Form (New-Deskmate 'NoteBox' @($t, 'Catatan', $null)) 460 300 $null
+    # Rak plus both connected destinations, so the footer exercises its widest state.
+    $t = New-Object 'Collections.Generic.List[string]'; $t.Add('rak'); $t.Add('todoist'); $t.Add('notion')
+    Render-Form (New-Deskmate 'NoteBox' @($t, 'rak', $null, 'Siapkan agenda rapat mingguan.')) 0 0 $null -NaturalSize
 }
 $surfaces['sheet-calendar'] = { Render-Sheet 'CalendarSheet' }
 $surfaces['sheet-quick'] = { Render-Sheet 'QuickSheet' }
-$surfaces['sheet-start'] = { Render-Sheet 'StartCard' }
+$surfaces['sheet-start'] = {
+    # Replace Opening, which reads the real account, starts catalog/recent scans and
+    # may import Windows Start pins. Use the real layout and drawing with fixture data.
+    Render-Sheet 'StartCard' -Opening {
+        param($sheet)
+        Set-Member2 $sheet 'userName' 'Rani Pratama'
+        $entryType = Get-DeskmateType 'Island+AppEntry'
+        $listType = [Collections.Generic.List``1].MakeGenericType($entryType)
+        $fixtures = @{
+            pins = @(@('Kalender', ''), @('Lembar kerja', ''), @('Pemutar musik', ''))
+            recent = @(@('Laporan kuartal 3.docx', '2 jam lalu'), @('Anggaran 2027.xlsx', '5 jam lalu'), @('Foto tim.png', 'Kemarin'))
+            catalog = @(@('Editor gambar', ''), @('Kalender', ''), @('Lembar kerja', ''), @('Pemutar musik', ''), @('Penampil PDF', ''))
+        }
+        foreach ($name in 'pins', 'recent', 'catalog') {
+            $entries = [Activator]::CreateInstance($listType)
+            foreach ($row in $fixtures[$name]) {
+                $e = [Activator]::CreateInstance($entryType, $true)
+                $e.Name = $row[0]
+                $e.Sub = $row[1]
+                $e.File = $name -eq 'recent'
+                $e.Asked = $true # Keep the app's placeholder; no shell icon lookup.
+                $entries.Add($e)
+            }
+            if ($name -eq 'catalog') { Set-DeskmateStaticField 'StartCard' 'catalog' $entries }
+            else { Set-Member2 $sheet $name $entries }
+        }
+    }
+}
 $surfaces['sheet-weather'] = { Render-Sheet 'WeatherSheet' }
 $surfaces['dock-bar'] = { Render-DockBar }
 foreach ($v in 'Idle', 'Volume', 'Timer') {
     $surfaces["island-$($v.ToLower())"] = [scriptblock]::Create("Render-IslandView '$v'")
+}
+# The HUD shows what the last volume event set; seed one as the app's first reading does
+$surfaces['island-volume'] = {
+    [void](Invoke-Member2 (Get-Island) 'OnVolume' @([single]0.62, $false, $true))
+    Render-IslandView 'Volume'
 }
 function Render-GuardToast([bool]$ram) {
     $isle = Get-Island
@@ -735,11 +1004,29 @@ $pageNames = (Get-DeskmateType 'Island').GetField('PageNames', $F).GetValue($nul
 for ($i = 0; $i -lt $pageNames.Length; $i++) {
     $surfaces["island-panel-$i-$($pageNames[$i].ToLower())"] = [scriptblock]::Create("Render-IslandView 'Panel' $i")
 }
+$surfaces['island-work-tasks-off'] = {
+    $isle = Get-Island
+    $prior = Get-Member2 $isle 'classSeg'
+    Set-Member2 $isle 'classSeg' 0
+    try { Render-IslandView 'Panel' 3 }
+    finally { Set-Member2 $isle 'classSeg' $prior }
+}
+$surfaces['island-work-schedule-off'] = {
+    $isle = Get-Island
+    $prior = Get-Member2 $isle 'classSeg'
+    Set-Member2 $isle 'classSeg' 2
+    try { Render-IslandView 'Panel' 3 }
+    finally { Set-Member2 $isle 'classSeg' $prior }
+}
+$surfaces['island-opening-music'] = { Render-IslandOpening }
+$surfaces['island-opening-music-center'] = { Render-IslandOpening 0 }
+$surfaces['island-opening-music-side'] = { Render-IslandOpening 3 }
 
 if ($Only.Count) {
     $keep = [ordered]@{}
     foreach ($k in $surfaces.Keys) { foreach ($pat in $Only) { if ($k -like $pat) { $keep[$k] = $surfaces[$k]; break } } }
     $surfaces = $keep
+    if (-not $surfaces.Count) { throw "No surfaces match -Only: $($Only -join ', ')" }
 }
 
 # ---------------------------------------------------------------------------
@@ -748,12 +1035,23 @@ if ($Only.Count) {
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 # Stale images from an earlier run would hide a surface that now fails
 if (-not $Only.Count) { Get-ChildItem -LiteralPath $OutDir -Filter '*.png' | Remove-Item -Force }
+else {
+    foreach ($theme in 'dark', 'light') {
+        foreach ($name in @('contact') + @($surfaces.Keys)) {
+            Remove-Item -LiteralPath (Join-Path $OutDir "$name-$theme.png") -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
 $report = New-Object Collections.Generic.List[string]
 $sw = [Diagnostics.Stopwatch]::StartNew()
+# The Island constructor runs Ink.Init, which re-reads the real Windows text size: build it
+# before the loop, or the first surface would overwrite -TextScale and render at the real size
+[void](Get-Island)
 foreach ($theme in 'dark', 'light') {
     $rendered = New-Object Collections.Generic.List[object]
     foreach ($name in $surfaces.Keys) {
         Reset-DeskmateTheme -Light ($theme -eq 'light')
+        Set-DeskmateStaticField 'Ink' 'TextScale' ([single]($TextScale / 100.0))
         # Theme pickers read the saved mode: keep it in step with what is being rendered
         (Get-Member2 (Get-Island) 'settings').Set('theme', $(if ($theme -eq 'light') { 'terang' } else { 'gelap' }))
         if ($env:DESKMATE_SURFACES_DEBUG) { Add-Content -LiteralPath (Join-Path $OutDir 'debug.log') -Value "BEGIN $name $theme" }
@@ -808,4 +1106,4 @@ $fail = ($report | Where-Object { $_ -like 'FAIL*' }).Count
 $report.Add("TOTAL ok=$ok fail=$fail elapsed=$([Math]::Round($sw.Elapsed.TotalSeconds, 1))s")
 $report | Set-Content -LiteralPath (Join-Path $OutDir 'report.txt') -Encoding UTF8
 Write-Host "TOTAL ok=$ok fail=$fail"
-exit 0
+exit ([int]($fail -gt 0))

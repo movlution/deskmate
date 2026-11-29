@@ -108,33 +108,33 @@ namespace Deskmate
                 }
                 Hit(r, hid, open, null);
                 if (hot && open != null) p.FillRound(r, WidgetR, pressId == hid ? p.T.FillPressed : p.T.Fill);
-                float cy = r.Y + r.Height / 2;
+                float cy = r.Y + r.Height / 2, k = TextK;
                 switch (id)
                 {
                     case "clock":
-                        p.Text(Fmt.Clock(DateTime.Now), Ink.Display(18f), p.T.Text, r.X + 10, cy - 7, r.Width - 14, StringAlignment.Near);
-                        p.Text(DateTime.Now.ToString("ddd, d MMM", Fmt.Id), Ink.Small(11f), p.T.Sub, r.X + 10, cy + 11, r.Width - 14, StringAlignment.Near);
+                        p.Text(Fmt.Clock(DateTime.Now), Ink.Display(Tx(18f)), p.T.Text, r.X + 10, cy - 7 * k, r.Width - 14, StringAlignment.Near);
+                        p.Text(DateTime.Now.ToString("ddd, d MMM", Fmt.Id), Ink.Small(Tx(11f)), p.T.Sub, r.X + 10, cy + 11 * k, r.Width - 14, StringAlignment.Near);
                         break;
                     case "media": DrawMedia(r, cy); break;
                     case "ai": DrawAi(r, cy); break;
                     case "timer":
                         Ring(r.X + 20, cy, 11, isle.TimerFraction(), isle.timerPaused);
-                        p.Text(isle.TimerClock(), Ink.Semi(13.5f), isle.timerPaused ? p.T.Sub : p.T.Text, r.X + 38, cy - 6, r.Width - 42, StringAlignment.Near);
-                        p.Text(isle.TimerLabel(), Ink.Small(11f), p.T.Sub, r.X + 38, cy + 10, r.Width - 42, StringAlignment.Near);
+                        p.Text(isle.TimerClock(), Ink.Semi(Tx(13.5f)), isle.timerPaused ? p.T.Sub : p.T.Text, r.X + 38, cy - 6 * k, r.Width - 42, StringAlignment.Near);
+                        p.Text(isle.TimerLabel(), Ink.Small(Tx(11f)), p.T.Sub, r.X + 38, cy + 10 * k, r.Width - 42, StringAlignment.Near);
                         break;
                     case "weather":
                         WeatherIcon(p, isle.weather.Code, r.X + 19, cy, 17f, p.T.Text);
-                        p.Text(isle.weather.Temp + "°", Ink.Semi(14f), p.T.Text, r.X + 35, cy - 6, r.Width - 37, StringAlignment.Near);
-                        p.Text(WeatherWord(isle.weather.Code), Ink.Small(11f), p.T.Sub, r.X + 35, cy + 10, r.Width - 37, StringAlignment.Near);
+                        p.Text(isle.weather.Temp + "°", Ink.Semi(Tx(14f)), p.T.Text, r.X + 35, cy - 6 * k, r.Width - 37, StringAlignment.Near);
+                        p.Text(WeatherWord(isle.weather.Code), Ink.Small(Tx(11f)), p.T.Sub, r.X + 35, cy + 10 * k, r.Width - 37, StringAlignment.Near);
                         break;
                     case "battery":
                         p.Battery(r.X + 9, cy, isle.battery / 100f, isle.battery <= 20 && !isle.onAc ? p.T.Negative : isle.onAc ? p.T.Positive : p.T.Text, isle.onAc);
-                        p.Text(Ink.Percent(isle.battery), Ink.Semi(14f), isle.battery <= 20 && !isle.onAc ? p.T.Negative : p.T.Text, r.X + 44, cy - 6, r.Width - 46, StringAlignment.Near);
-                        p.Text(isle.onAc ? Lang.T("mengisi daya") : Lang.T("Baterai"), Ink.Small(11f), p.T.Sub, r.X + 44, cy + 10, r.Width - 46, StringAlignment.Near);
+                        p.Text(Ink.Percent(isle.battery), Ink.Semi(Tx(14f)), isle.battery <= 20 && !isle.onAc ? p.T.Negative : p.T.Text, r.X + 44, cy - 6 * k, r.Width - 46, StringAlignment.Near);
+                        p.Text(isle.onAc ? Lang.T("mengisi daya") : Lang.T("Baterai"), Ink.Small(Tx(11f)), p.T.Sub, r.X + 44, cy + 10 * k, r.Width - 46, StringAlignment.Near);
                         break;
                     case "system":
-                        Meter(r.X + 10, cy - 8, r.Width - 18, "CPU", cpuPct);
-                        Meter(r.X + 10, cy + 10, r.Width - 18, "RAM", ramPct);
+                        Meter(r.X + 10, cy - 8 * k, r.Width - 18, "CPU", cpuPct);
+                        Meter(r.X + 10, cy + 10 * k, r.Width - 18, "RAM", ramPct);
                         break;
                 }
             }
@@ -179,9 +179,9 @@ namespace Deskmate
                 var cover = new RectangleF(r.X + 6, cy - 18, 36, 36);
                 if (mi.Cover != null) p.Image(mi.Cover, cover, 9);
                 else p.FillRound(cover, 9, p.T.FillHover);
-                float tx = cover.Right + 9, play = r.Right - 18;
-                p.Text(mi.Title, Ink.Semi(12.5f), p.T.Text, tx, cy - 7, play - 18 - tx, StringAlignment.Near);
-                p.Text(mi.Artist.Length > 0 ? mi.Artist : mi.App, Ink.Small(11f), p.T.Sub, tx, cy + 9, play - 18 - tx, StringAlignment.Near);
+                float tx = cover.Right + 9, play = r.Right - 18, k = TextK;
+                p.Text(mi.Title, Ink.Semi(Tx(12.5f)), p.T.Text, tx, cy - 7 * k, play - 18 - tx, StringAlignment.Near);
+                p.Text(mi.Artist.Length > 0 ? mi.Artist : mi.App, Ink.Small(Tx(11f)), p.T.Sub, tx, cy + 9 * k, play - 18 - tx, StringAlignment.Near);
                 var btn = new RectangleF(play - 14, cy - 14, 28, 28);
                 Hit(btn, "w_play", delegate { isle.media.TogglePlay(); }, null);
                 p.Circle(play, cy, hoverId == "w_play" ? 14 : 13, p.T.Text);
@@ -192,6 +192,18 @@ namespace Deskmate
             // Highest quota as a ring; a busy agent fills its centre
             void DrawAi(RectangleF r, float cy)
             {
+                string big, small;
+                float top = AiText(out big, out small), k = TextK;
+                int busy = isle.BusyCount();
+                Ring(r.X + 20, cy, 12, top / 100f, false);
+                if (busy > 0) p.Circle(r.X + 20, cy, 4f, p.T.Accent);
+                p.Text(big, Ink.Semi(Tx(13.5f)), p.T.Text, r.X + 40, cy - 6 * k, r.Width - 44, StringAlignment.Near);
+                p.Text(small, Ink.Small(Tx(11f)), p.T.Sub, r.X + 40, cy + 10 * k, r.Width - 44, StringAlignment.Near);
+            }
+
+            // The AI widget's two lines; returns the highest quota
+            float AiText(out string big, out string small)
+            {
                 float top = 0;
                 string label = "";
                 foreach (var q in isle.quotas)
@@ -201,12 +213,9 @@ namespace Deskmate
                         if (q.W[i].Has && q.W[i].Pct >= top) { top = q.W[i].Pct; label = WindowLabel(q.W[i], i); }
                 }
                 int busy = isle.BusyCount();
-                Ring(r.X + 20, cy, 12, top / 100f, false);
-                if (busy > 0) p.Circle(r.X + 20, cy, 4f, p.T.Accent);
-                string big = label.Length > 0 ? Ink.Percent((int)Math.Floor(top)) : Lang.F("{0} agen", busy);
-                p.Text(big, Ink.Semi(13.5f), p.T.Text, r.X + 40, cy - 6, r.Width - 44, StringAlignment.Near);
-                string small = busy > 0 ? Lang.F("{0} bekerja", busy) : label;
-                p.Text(small, Ink.Small(11f), p.T.Sub, r.X + 40, cy + 10, r.Width - 44, StringAlignment.Near);
+                big = label.Length > 0 ? Ink.Percent((int)Math.Floor(top)) : Lang.F("{0} agen", busy);
+                small = busy > 0 ? Lang.F("{0} bekerja", busy) : label;
+                return top;
             }
 
             void Ring(float cx, float cy, float rad, float f, bool quiet)
@@ -219,9 +228,10 @@ namespace Deskmate
 
             void Meter(float x, float cy, float w, string name, int pct)
             {
-                p.Text(name, Ink.SmallSemi(11f), p.T.Sub, x, cy, 30, StringAlignment.Near);
-                p.TextRight(pct < 0 ? "–" : Ink.Percent(pct), Ink.SmallSemi(11f), p.T.Text, x + w, cy);
-                var track = new RectangleF(x + 30, cy - 1.5f, w - 30 - 34, 3);
+                float k = TextK, nameW = 30 * k, pctW = 34 * k;
+                p.Text(name, Ink.SmallSemi(Tx(11f)), p.T.Sub, x, cy, nameW, StringAlignment.Near);
+                p.TextRight(pct < 0 ? "–" : Ink.Percent(pct), Ink.SmallSemi(Tx(11f)), p.T.Text, x + w, cy);
+                var track = new RectangleF(x + nameW, cy - 1.5f, w - nameW - pctW, 3);
                 p.FillRound(track, 1.5f, p.T.Line);
                 if (pct > 0) p.FillRound(new RectangleF(track.X, track.Y, Math.Max(3, track.Width * pct / 100f), 3), 1.5f, pct >= 90 ? p.T.Negative : p.T.Progress);
             }

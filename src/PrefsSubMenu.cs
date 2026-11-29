@@ -29,8 +29,8 @@ namespace Deskmate
                 return KitInk.Accent;
             }
 
-            // Category Hero Banner: matches the SettingsHub Featured card language
-            // with category tint wash, crisp border, left vertical accent bar, elevated icon tile, and live status pill.
+            // Category Hero Banner: plain Group surface with the category scene,
+            // elevated icon tile, and live status pill.
             class PageHeader : KitControl
             {
                 public char Glyph;
@@ -40,6 +40,59 @@ namespace Deskmate
                 public bool ShowPaletteDots;
 
                 public PageHeader() { TabStop = false; }
+
+                static float TitleHeight(float s) { return FitLine(25 * s, Ink.Semi(17.5f * s), 2 * s); }
+                static float NoteHeight(float s) { return FitLine(20 * s, Ink.Text(12f * s), 2 * s); }
+                public int PreferredHeight(float s, int width)
+                {
+                    RectangleF title, note, pill;
+                    float dots;
+                    TextLayout(s, width, out title, out note, out pill, out dots);
+                    return (int)Math.Ceiling(note.Bottom + 23 * s);
+                }
+
+                // Measure and paint with the same boxes. Art is optional when it crowds reading text.
+                bool TextLayout(float s, int width, out RectangleF title, out RectangleF note, out RectangleF pill, out float dots)
+                {
+                    float right = width - 16 * s, tx = 80 * s, pillY = 17 * s;
+                    var sf = Ink.Semi(11 * s);
+                    float pillH = FitLine(22 * s, sf, 4 * s);
+                    pill = RectangleF.Empty;
+                    if (Status.Length > 0)
+                    {
+                        float pillW = Math.Min(width * 0.36f, TextRenderer.MeasureText(Status, sf).Width + 18 * s);
+                        if (right - pillW > 175 * s)
+                        {
+                            pill = new RectangleF(right - pillW, pillY, pillW, pillH);
+                            right = pill.Left - 10 * s;
+                        }
+                    }
+                    dots = 0;
+                    if (ShowPaletteDots && right > 215 * s)
+                    {
+                        dots = right - 41 * s;
+                        right = dots - 10 * s;
+                    }
+                    float titleH = TitleHeight(s), noteH = NoteHeight(s);
+                    float reserve = SettingsArt.SceneReserve(Id, 41 * s + titleH + noteH - 1.5f);
+                    float titleW = Math.Max(1f, right - tx), noteW = Math.Max(1f, width - tx - Math.Max(reserve, 16 * s));
+                    bool scene = true;
+                    if (Ink.TextScale > 1f)
+                    {
+                        var tf = Ink.Semi(17.5f * s);
+                        var nf = Ink.Text(12 * s);
+                        float sceneTitleW = Math.Min(titleW, noteW);
+                        scene = reserve > 0 && TextRenderer.MeasureText(Title, tf).Width <= sceneTitleW
+                            && TextRenderer.MeasureText(Note, nf).Width <= noteW;
+                        if (scene) titleW = sceneTitleW;
+                        else noteW = Math.Max(1f, width - tx - 16 * s);
+                        titleH = Math.Max(titleH, KitInk.WrapH(Title, tf, (int)titleW) + 2 * s);
+                        noteH = Math.Max(noteH, KitInk.WrapH(Note, nf, (int)noteW) + 2 * s);
+                    }
+                    title = new RectangleF(tx, 16 * s, titleW, titleH);
+                    note = new RectangleF(tx, 18 * s + titleH, noteW, noteH);
+                    return scene;
+                }
 
                 protected override void OnPaint(PaintEventArgs e)
                 {
@@ -51,17 +104,12 @@ namespace Deskmate
                     var card = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
                     float radius = 14f * s;
 
-                    // Category-tinted surface wash + crisp accented border
-                    Color bg = Ink.Mix(KitInk.Group, tile, Ink.Light ? 0.06f : 0.105f);
-                    Color edge = Ink.Mix(KitInk.Line, tile, Ink.Light ? 0.36f : 0.44f);
-                    KitInk.FillRound(g, card, radius, bg);
-                    SettingsArt.DrawScene(g, Id, card, radius);
-                    KitInk.StrokeRound(g, card, radius, edge, 1.2f * s);
-
-                    // Left vertical accent bar (matching Hub Featured Hero cards)
-                    float barH = card.Height * 0.48f;
-                    var bar = new RectangleF(card.X + 5f * s, card.Y + (card.Height - barH) / 2f, 3.5f * s, barH);
-                    KitInk.FillRound(g, bar, 1.75f * s, tile);
+                    // Plain Group surface: the scene art and tile carry the category, no wash, border, or bar
+                    KitInk.FillRound(g, card, radius, KitInk.Group);
+                    RectangleF title, note, pill;
+                    float dots;
+                    if (TextLayout(s, Width, out title, out note, out pill, out dots))
+                        SettingsArt.DrawScene(g, Id, card, radius);
 
                     // Elevated category icon tile
                     float iconSize = 46f * s;
@@ -80,62 +128,50 @@ namespace Deskmate
                         }
                     }
 
-                    // Live status pill (top-right) + optional 3-dot palette preview
-                    float rightLimit = Width - 16f * s;
-                    float pillH = 22f * s;
-                    float pillY = 17f * s;
-                    if (!string.IsNullOrEmpty(Status))
+                    // Live status pill and the optional palette preview stay apart from the title.
+                    var sf = Ink.Semi(11 * s);
+                    if (!pill.IsEmpty)
                     {
-                        Font sf = Ink.Semi(11f * s);
-                        int sw = TextRenderer.MeasureText(Status, sf).Width;
-                        float pillW = Math.Min(Width * 0.36f, sw + 18f * s);
-                        float pillX = rightLimit - pillW;
-                        if (pillX > iconRect.Right + 110f * s)
-                        {
-                            var pillR = new RectangleF(pillX, pillY, pillW, pillH);
-                            Color pillBg = Ink.Mix(bg, tile, Ink.Light ? 0.15f : 0.25f);
-                            Color pillEdge = Ink.Mix(KitInk.Line, tile, 0.35f);
-                            KitInk.FillRound(g, pillR, pillH / 2f, pillBg);
-                            KitInk.StrokeRound(g, pillR, pillH / 2f, pillEdge, 1f * s);
-                            KitInk.Draw(g, Status, sf, KitInk.Text, pillR, ContentAlignment.MiddleCenter);
-                            rightLimit = pillX - 10f * s;
-                        }
+                        Color pillBg = Ink.Mix(KitInk.Group, tile, Ink.Light ? 0.15f : 0.25f);
+                        Color pillEdge = Ink.Mix(KitInk.Line, tile, 0.35f);
+                        KitInk.FillRound(g, pill, pill.Height / 2f, pillBg);
+                        KitInk.StrokeRound(g, pill, pill.Height / 2f, pillEdge, 1f * s);
+                        KitInk.Draw(g, Status, sf, KitInk.Text, pill, ContentAlignment.MiddleCenter);
                     }
-
-                    if (ShowPaletteDots && rightLimit > iconRect.Right + 150f * s)
+                    if (dots > 0)
                     {
-                        float dot = 10f * s, dotGap = 4.5f * s;
-                        float dy = pillY + (pillH - dot) / 2f;
-                        float dx = rightLimit - (dot * 3 + dotGap * 2) - 2f * s;
-                        Color[] dots = { KitInk.Window, KitInk.Group, KitInk.Accent };
+                        float dot = 10 * s, dy = 17 * s + (FitLine(22 * s, sf, 4 * s) - dot) / 2;
                         for (int k = 0; k < 3; k++)
                         {
-                            var dr = new RectangleF(dx + k * (dot + dotGap), dy, dot, dot);
-                            g.FillEllipse(KitInk.BrushOf(dots[k]), dr);
+                            var dr = new RectangleF(dots + k * 14.5f * s, dy, dot, dot);
+                            g.FillEllipse(KitInk.BrushOf(k == 0 ? KitInk.Window : k == 1 ? KitInk.Group : KitInk.Accent), dr);
                             g.DrawEllipse(KitInk.PenOf(KitInk.Line, 1f * s), dr);
                         }
-                        rightLimit = dx - 10f * s;
                     }
-
-                    // Display title + readable subtitle
-                    float tx = iconRect.Right + 15f * s;
-                    float titleW = Math.Max(60f * s, rightLimit - tx);
-                    float noteW = Math.Max(60f * s, Width - tx - Math.Max(16f * s, SettingsArt.SceneReserve(Id, card.Height)));
-                    KitInk.Draw(g, Title, Ink.Semi(17.5f * s), KitInk.Text, new RectangleF(tx, 16f * s, titleW, 25f * s), ContentAlignment.MiddleLeft);
-                    KitInk.Draw(g, Note, Ink.Text(12f * s), KitInk.Sub, new RectangleF(tx, 43f * s, noteW, 20f * s), ContentAlignment.MiddleLeft);
+                    var tf = Ink.Semi(17.5f * s);
+                    var nf = Ink.Text(12 * s);
+                    if (Ink.TextScale > 1f)
+                    {
+                        KitInk.DrawWrap(g, Title, tf, KitInk.Text, title, ContentAlignment.MiddleLeft);
+                        KitInk.DrawWrap(g, Note, nf, KitInk.Sub, note, ContentAlignment.MiddleLeft);
+                    }
+                    else
+                    {
+                        KitInk.Draw(g, Title, tf, KitInk.Text, title, ContentAlignment.MiddleLeft);
+                        KitInk.Draw(g, Note, nf, KitInk.Sub, note, ContentAlignment.MiddleLeft);
+                    }
                 }
             }
 
-            // Section deck heading: category accent pill + real child Label (for a11y/tests) + trailing hairline rule
+            // Section deck heading: Semi 13 real child Label (for a11y/tests) + trailing hairline rule.
+            // No accent pill: weight and the rule already set it apart from Regular row titles.
             sealed class DeckCaption : Panel
             {
-                readonly Color tile;
                 readonly float ui;
                 readonly Label titleLabel;
 
-                public DeckCaption(string text, Color tile, float ui)
+                public DeckCaption(string text, float ui)
                 {
-                    this.tile = tile.IsEmpty ? KitInk.Accent : tile;
                     this.ui = ui;
                     SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
                     BackColor = KitInk.Window;
@@ -150,10 +186,17 @@ namespace Deskmate
                         AutoSize = true,
                         UseMnemonic = false,
                     };
-                    int lblH = titleLabel.PreferredHeight;
-                    Height = Math.Max((int)(26 * ui), lblH + (int)(4 * ui));
-                    titleLabel.Location = new Point((int)(12 * ui), Math.Max(0, (Height - lblH) / 2));
+                    titleLabel.Left = (int)(4 * ui);
                     Controls.Add(titleLabel);
+                }
+
+                public void Reflow(int width)
+                {
+                    if (Ink.TextScale > 1f) titleLabel.MaximumSize = new Size(Math.Max(1, width - 2 * titleLabel.Left), 0);
+                    int lblH = titleLabel.Height;
+                    Size = new Size(width, Math.Max((int)(26 * ui), lblH + (int)(4 * ui)));
+                    titleLabel.Top = Math.Max(0, (Height - lblH) / 2);
+                    Invalidate();
                 }
 
                 protected override void OnPaint(PaintEventArgs e)
@@ -162,11 +205,6 @@ namespace Deskmate
                     KitInk.Smooth(g);
                     g.Clear(KitInk.Window);
                     float s = ui;
-
-                    // Vertical accent pill on the left
-                    float pillH = 13f * s;
-                    var pill = new RectangleF(2f * s, (Height - pillH) / 2f, 3.5f * s, pillH);
-                    KitInk.FillRound(g, pill, 1.75f * s, tile);
 
                     // Subtle trailing hairline rule after the text
                     float ruleX = titleLabel.Right + 10f * s;
@@ -363,12 +401,13 @@ namespace Deskmate
 
                     Font fActive = Ink.Semi(12.5f * s);
                     Font fIdle = Ink.Text(12.5f * s);
-                    if (labelWidths == null || labelWidths.Length != Labels.Length || Math.Abs(labelWidthUi - s) > 0.01f)
+                    float fontScale = s * Ink.TextScale;
+                    if (labelWidths == null || labelWidths.Length != Labels.Length || Math.Abs(labelWidthUi - fontScale) > 0.01f)
                     {
                         labelWidths = new int[Labels.Length];
                         for (int i = 0; i < Labels.Length; i++)
                             labelWidths[i] = TextRenderer.MeasureText(Labels[i], fActive).Width;
-                        labelWidthUi = s;
+                        labelWidthUi = fontScale;
                     }
                     for (int i = 0; i < Labels.Length; i++)
                     {
@@ -382,6 +421,7 @@ namespace Deskmate
                         char glyph = i < Glyphs.Length ? Glyphs[i] : '\0';
                         Font f = isSel ? fActive : fIdle;
                         int tw = labelWidths[i];
+                        if (Ink.TextScale > 1f && tw + 35f * s > r.Width) glyph = '\0';
                         float iconW = glyph != '\0' ? 18f * s : 0f;
                         float gap = glyph != '\0' ? 5f * s : 0f;
                         float totalW = Math.Min(r.Width - 12f * s, iconW + gap + tw);
@@ -434,6 +474,13 @@ namespace Deskmate
                     TabStop = true;
                 }
 
+                static float HintHeight(float s) { return FitLine(15 * s, Ink.Text(11f * s), 1 * s); }
+                static float TitleHeight(float s) { return FitLine(18 * s, Ink.Semi(12.5f * s), 1 * s); }
+                public static int PreferredHeight(float s)
+                {
+                    return (int)Math.Ceiling(33 * s + HintHeight(s) + TitleHeight(s));
+                }
+
                 void ActivateSlot(int slot)
                 {
                     if (slot == 0 && Picked != null) Picked(prevId);
@@ -470,7 +517,7 @@ namespace Deskmate
                         get
                         {
                             if (slot == 0) return Lang.T("Sebelumnya") + ": " + owner.prevTitle;
-                            if (slot == 1) return Lang.T("Menu Utama");
+                            if (slot == 1) return Lang.T("Menu utama");
                             return Lang.T("Berikutnya") + ": " + owner.nextTitle;
                         }
                     }
@@ -496,6 +543,9 @@ namespace Deskmate
                     float h = Height - top;
                     float gap = 10f * s;
                     float midW = Math.Min(138f * s, Width * 0.24f);
+                    // Larger text: the hub button keeps its label whole while the side cards keep room
+                    if (Ink.TextScale > 1f)
+                        midW = Math.Max(midW, Math.Min(Width * 0.34f, 16f * s + 5f * s + TextRenderer.MeasureText(Lang.T("Menu utama"), Ink.Semi(12f * s)).Width + 20f * s));
                     float sideW = Math.Max(80f * s, (Width - midW - gap * 2f) / 2f);
                     leftR = new RectangleF(0.5f, top, sideW, h - 1f);
                     midR = new RectangleF(leftR.Right + gap, top, midW, h - 1f);
@@ -587,7 +637,7 @@ namespace Deskmate
                     Color edge = hover || press ? Ink.Mix(KitInk.Line, KitInk.Accent, 0.55f) : KitInk.Line;
                     KitInk.FillRound(g, r, rad, bg);
                     KitInk.StrokeRound(g, r, rad, edge, 1f * s);
-                    string label = Lang.T("Menu Utama");
+                    string label = Lang.T("Menu utama");
                     Font f = Ink.Semi(12f * s);
                     int tw = TextRenderer.MeasureText(label, f).Width;
                     float iconW = 16f * s, gap = 5f * s;
@@ -611,6 +661,7 @@ namespace Deskmate
                     float badge = 28f * s;
                     float by = r.Y + (r.Height - badge) / 2f;
                     string hint = isNext ? Lang.T("Berikutnya") : Lang.T("Sebelumnya");
+                    float hintH = HintHeight(s), titleH = TitleHeight(s);
 
                     if (!isNext)
                     {
@@ -620,8 +671,8 @@ namespace Deskmate
                         DrawBadge(g, br, id, glyph, tile, s);
                         float tx = br.Right + 10f * s;
                         float tw = Math.Max(20f * s, r.Right - tx - 10f * s);
-                        KitInk.Draw(g, hint, Ink.Text(10f * s), KitInk.Faint, new RectangleF(tx, r.Y + 7f * s, tw, 14f * s), ContentAlignment.MiddleLeft);
-                        KitInk.Draw(g, title, Ink.Semi(12.5f * s), KitInk.Text, new RectangleF(tx, r.Y + 21f * s, tw, 18f * s), ContentAlignment.MiddleLeft);
+                        KitInk.Draw(g, hint, Ink.Text(11f * s), KitInk.Faint, new RectangleF(tx, r.Y + 7f * s, tw, hintH), ContentAlignment.MiddleLeft);
+                        KitInk.Draw(g, title, Ink.Semi(12.5f * s), KitInk.Text, new RectangleF(tx, r.Y + 6f * s + hintH, tw, titleH), ContentAlignment.MiddleLeft);
                     }
                     else
                     {
@@ -631,8 +682,8 @@ namespace Deskmate
                         DrawBadge(g, br, id, glyph, tile, s);
                         float tx = r.X + 12f * s;
                         float tw = Math.Max(20f * s, br.Left - tx - 10f * s);
-                        KitInk.Draw(g, hint, Ink.Text(10f * s), KitInk.Faint, new RectangleF(tx, r.Y + 7f * s, tw, 14f * s), ContentAlignment.MiddleRight);
-                        KitInk.Draw(g, title, Ink.Semi(12.5f * s), KitInk.Text, new RectangleF(tx, r.Y + 21f * s, tw, 18f * s), ContentAlignment.MiddleRight);
+                        KitInk.Draw(g, hint, Ink.Text(11f * s), KitInk.Faint, new RectangleF(tx, r.Y + 7f * s, tw, hintH), ContentAlignment.MiddleRight);
+                        KitInk.Draw(g, title, Ink.Semi(12.5f * s), KitInk.Text, new RectangleF(tx, r.Y + 6f * s + hintH, tw, titleH), ContentAlignment.MiddleRight);
                     }
                 }
 
@@ -671,7 +722,6 @@ namespace Deskmate
                         TextAlign = ContentAlignment.MiddleCenter,
                         AutoSize = false,
                         UseMnemonic = false,
-                        Height = (int)(24 * ui),
                     };
                     tipLabel = new Label
                     {
@@ -682,19 +732,21 @@ namespace Deskmate
                         TextAlign = ContentAlignment.MiddleCenter,
                         AutoSize = false,
                         UseMnemonic = false,
-                        Height = (int)(20 * ui),
                     };
                     Controls.Add(titleLabel);
                     Controls.Add(tipLabel);
-                    Height = (int)(136 * ui);
+                    Height = (int)Math.Ceiling(92 * ui + TitleHeight() + TipHeight());
                 }
+
+                float TitleHeight() { return FitLine(24 * ui, titleLabel.Font, 2 * ui); }
+                float TipHeight() { return FitLine(20 * ui, tipLabel.Font, 2 * ui); }
 
                 public void Reflow()
                 {
                     int pad = (int)(20 * ui);
                     int w = Math.Max(40, Width - pad * 2);
-                    titleLabel.SetBounds(pad, (int)(70 * ui), w, (int)(24 * ui));
-                    tipLabel.SetBounds(pad, (int)(96 * ui), w, (int)(20 * ui));
+                    titleLabel.SetBounds(pad, (int)(70 * ui), w, (int)Math.Ceiling(TitleHeight()));
+                    tipLabel.SetBounds(pad, titleLabel.Bottom + (int)(2 * ui), w, (int)Math.Ceiling(TipHeight()));
                     Invalidate();
                 }
 

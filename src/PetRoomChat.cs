@@ -251,7 +251,7 @@ namespace Deskmate
                     int bx = l.Mine ? w - r.BodyW : 0;
                     if (r.Head)
                     {
-                        string time = l.At.ToString("HH:mm");
+                        string time = Fmt.Hm(l.At);
                         int hh = nameFont.Height;
                         int timeW = TextRenderer.MeasureText(time, smallFont, Size.Empty, Fit).Width;
                         if (l.Mine)

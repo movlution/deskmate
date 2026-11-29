@@ -21,7 +21,11 @@ $checks = @(
     @{ Name = "Update release resolution"; Source = Join-Path $PSScriptRoot "update_release_check.cs"; Type = "UpdateReleaseCheck" },
     @{ Name = "Convert options"; Source = Join-Path $PSScriptRoot "convert_check.cs"; Type = "ConvertCheck" },
     @{ Name = "Weather retry backoff"; Source = Join-Path $PSScriptRoot "weather_retry_check.cs"; Type = "WeatherRetryCheck" },
-    @{ Name = "Coding agent hooks & security"; Source = Join-Path $PSScriptRoot "agent_hooks_check.cs"; Type = "AgentHooksCheck" }
+    @{ Name = "Coding agent hooks & security"; Source = Join-Path $PSScriptRoot "agent_hooks_check.cs"; Type = "AgentHooksCheck" },
+    @{ Name = "Milestones"; Source = Join-Path $PSScriptRoot "milestone_check.cs"; Type = "MilestoneCheck" },
+    @{ Name = "Island hit frame"; Source = Join-Path $PSScriptRoot "island_hit_frame_check.cs"; Type = "IslandHitFrameCheck" },
+    @{ Name = "Island backdrop"; Source = Join-Path $PSScriptRoot "island_backdrop_check.cs"; Type = "IslandBackdropCheck" },
+    @{ Name = "Dock card arrival"; Source = Join-Path $PSScriptRoot "dock_arrival_check.cs"; Type = "DockArrivalCheck" }
 )
 
 $temporary = New-Object System.Collections.Generic.List[string]

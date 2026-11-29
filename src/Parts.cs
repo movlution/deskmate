@@ -67,7 +67,7 @@ namespace Deskmate
             if (silent && !mediaInfo.Playing) for (int i = 0; i < wave.Length; i++) wave[i].Snap(0);
         }
 
-        bool PartsMoving() { return !squish.Settled || !scrubGrow.Settled || ToneMoving(); }
+        bool PartsMoving() { return !squish.Settled || !scrubGrow.Settled || ToneMoving() || CoverFading(); }
 
         // Held control's scale, 1 at rest
         float PressScale(string id, float depth)
@@ -182,7 +182,10 @@ namespace Deskmate
             Unsquish(circle, s);
             if (!hasChip)
             {
-                p.TextCenter(label, Ink.Caption, available ? p.T.Sub : p.T.Faint, cx, cy + r + 13);
+                if (available) { p.TextCenter(label, Ink.Caption, p.T.Sub, cx, cy + r + 13); return; }
+                // Missing hardware reads differently from off: the name plus why it is dim
+                p.TextCenter(label, Ink.Caption, p.T.Faint, cx, cy + r + 11);
+                p.TextCenter(Lang.T("Tidak tersedia"), Ink.Caption, p.T.Faint, cx, cy + r + 25);
                 return;
             }
             string chipId = expandId ?? (id + "More");
@@ -197,16 +200,35 @@ namespace Deskmate
             p.Symbol(Sym.ChevronDown, cx + tw / 2f + 2.5f, cy + r + 13.5f, 7f, chipHot ? p.T.Text : p.T.Faint);
         }
 
+        // Selected segment on the island: KitSegmented's raised thumb with Lift, in the island palette
+        void SegThumb(RectangleF r, float radius)
+        {
+            bool light = p.T.Bg.GetBrightness() >= 0.5f;
+            KitInk.Lift(p.G, r, radius, 1f);
+            p.FillRound(r, radius, light ? Color.White : Ink.Mix(p.T.Bg, p.T.Text, 0.22f));
+        }
+
         void Pill(RectangleF r, string id, string label, PillKind kind, Action act) { Pill(r, id, label, kind, act, true); }
 
-        // Pill: accent, module or text only
+        // Island button: accent, module or text only; a soft squircle like KitButton, never a capsule
         void Pill(RectangleF r, string id, string label, PillKind kind, Action act, bool enabled)
         {
             if (enabled) AddHit(r, id, act);
             bool hover = enabled && Hover(id), down = enabled && Pressed(id);
-            float s = Squish(id, r, 0.94f), radius = r.Height / 2;
+            float s = Squish(id, r, 0.94f), radius = Math.Min(r.Height * 0.35f, Ink.RadiusControl);
             Color ink;
-            if (kind == PillKind.Primary)
+            if (Ink.HighContrast)
+            {
+                Color fill;
+                KitInk.ButtonColors(enabled, hover || down || kind == PillKind.Primary, out fill, out ink);
+                if (kind != PillKind.Tertiary || hover)
+                {
+                    p.FillRound(r, radius, fill);
+                    p.StrokeRound(r, radius, enabled ? SystemColors.WindowText : ink, 1f);
+                }
+                else ink = enabled ? p.T.Text : SystemColors.GrayText;
+            }
+            else if (kind == PillKind.Primary)
             {
                 Color fill = !enabled ? p.T.Quaternary : down ? KitInk.Deepen(p.T.Accent, p.T.OnAccent, 0.2f) : hover ? KitInk.Deepen(p.T.Accent, p.T.OnAccent, 0.1f) : p.T.Accent;
                 p.FillRound(r, radius, fill);
@@ -395,10 +417,10 @@ namespace Deskmate
             EmptyState(area, icon, title, line, null, null, null, PillKind.Secondary);
         }
 
-        // Empty state with one action (defaults to Secondary)
+        // Empty state with one action (primary: the one thing to do here)
         void EmptyState(RectangleF area, char icon, string title, string line, string action, string id, Action act)
         {
-            EmptyState(area, icon, title, line, action, id, act, PillKind.Secondary);
+            EmptyState(area, icon, title, line, action, id, act, PillKind.Primary);
         }
 
         // Empty state with one action and specified PillKind

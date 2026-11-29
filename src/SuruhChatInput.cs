@@ -50,7 +50,7 @@ namespace Deskmate
                 base.WndProc(ref m);
                 if (m.Msg != 0x000F || TextLength > 0 || Cue.Length == 0) return;
                 using (var g = Graphics.FromHwnd(Handle))
-                    TextRenderer.DrawText(g, Cue, Font, new Point(0, 0), KitInk.Sub, BackColor, TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
+                    TextRenderer.DrawText(g, Cue, Font, ClientRectangle, KitInk.Sub, BackColor, TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
             }
         }
     }
