@@ -61,13 +61,13 @@ namespace Deskmate
         static int GetState(IntPtr bar)
         {
             var abd = new Native.APPBARDATA { cbSize = Marshal.SizeOf(typeof(Native.APPBARDATA)), hWnd = bar };
-            return (int)Native.SHAppBarMessage(4, ref abd).ToInt64();
+            return (int)Native.AppBarMessage(4, ref abd).ToInt64();
         }
 
         static void SetState(IntPtr bar, int state)
         {
             var abd = new Native.APPBARDATA { cbSize = Marshal.SizeOf(typeof(Native.APPBARDATA)), hWnd = bar, lParam = (IntPtr)state };
-            Native.SHAppBarMessage(10, ref abd);
+            Native.AppBarMessage(10, ref abd);
         }
 
         // Auto-hide frees the work area; hiding stops it peeking back

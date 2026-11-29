@@ -193,6 +193,18 @@ namespace Deskmate
             Require(Hit(isle, shell.Right + 8f, shell.Y + shell.Height / 2) == HTTRANSPARENT, "beside the sliver passes through");
             string zone = MiniZone(isle, 0);
 
+            // A count on the sliver widens the shell, and what answers still follows it
+            float bareWidth = Shell(isle).Width;
+            Field(isle, "unread").SetValue(isle, 3);
+            Call(isle, "Kick");
+            Play(isle, 40, i => { if (i % 4 == 0) Sample(isle, "Mini with a count"); });
+            Require(Shell(isle).Width > bareWidth + 10f, "the count widens the sliver");
+            Require(Hit(isle, Shell(isle).Right - 8f, Shell(isle).Y + Shell(isle).Height / 2) == HTCLIENT, "the count answers");
+            Require(Hit(isle, Shell(isle).Right + 8f, Shell(isle).Y + Shell(isle).Height / 2) == HTTRANSPARENT, "beside the count passes through");
+            Field(isle, "unread").SetValue(isle, 0);
+            Call(isle, "Kick");
+            Play(isle, 40, null);
+
             // Mini that does not take clicks is click-through as a whole, whatever the margin logic does
             settings.Set("panel.open", "hover");
             Call(isle, "Kick");

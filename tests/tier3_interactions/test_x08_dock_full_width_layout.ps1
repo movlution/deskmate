@@ -188,4 +188,42 @@ Describe "Tier 3: Dock full-width taskbar layout" {
             $taskbarType.GetField("Paused", $flags).SetValue($null, $oldPaused)
         }
     }
+
+    It "5. puts the full-width bar on the monitor bottom edge at 100, 125 and 150 percent, and keeps the floating gap" {
+        $oldPaused = $taskbarType.GetField("Paused", $flags).GetValue($null)
+        $taskbarType.GetField("Paused", $flags).SetValue($null, $false)
+        foreach ($style in @("full", "float")) {
+            $fx = New-LayoutFixture $style $true 1366 4 $false
+            try {
+                $d = $fx.Dock
+                foreach ($scale in @([single]1, [single]1.25, [single]1.5)) {
+                    $dockType.GetField("scale", $flags).SetValue($d, $scale)
+                    $mon = New-Object System.Drawing.Rectangle 0, 0, 1366, 768
+                    $dockType.GetField("mon", $flags).SetValue($d, $mon)
+                    $edge = if ($style -eq "full") { 0 } else { 6 }
+                    $want = [int][Math]::Ceiling(([single]$dockType.GetProperty("BarH", $flags).GetValue($d) + $edge) * $scale)
+                    # Windows reports a work area 2 px short of the monitor (an auto-hidden taskbar's reveal strip)
+                    $bottom = if ($style -eq "full") { $dockType.GetMethod("FlushBottom", $flags).Invoke($null, @($mon, 766, $scale)) } else { 766 }
+                    $dockType.GetField("area", $flags).SetValue($d, (New-Object System.Drawing.Rectangle 0, ($bottom - $want), 1366, $want))
+                    [void]$dockType.GetMethod("Place", $flags).Invoke($d, @())
+                    [void]$dockType.GetMethod("Compose", $flags).Invoke($d, @())
+                    $origin = $dockType.GetMethod("WindowOrigin", $flags).Invoke($d, @())
+                    $ch = [int]$dockType.GetField("ch", $flags).GetValue($d)
+                    $barBottom = $origin.Y + [Math]::Round(([single]$dockType.GetField("barBottom", $flags).GetValue($d)) * $scale)
+                    if ($style -eq "full") {
+                        Assert-True (($origin.Y + $ch) -eq 768) "Full-width window bottom must equal the monitor bottom at $scale (got $($origin.Y + $ch))"
+                        Assert-True ($barBottom -eq 768) "Full-width bar bottom must equal the monitor bottom at $scale (got $barBottom)"
+                    }
+                    else {
+                        Assert-True ($barBottom -lt 768) "Floating bar keeps its gap above the edge at $scale (got $barBottom)"
+                    }
+                }
+            }
+            finally {
+                $fx.Dock.Dispose()
+                $fx.Island.Dispose()
+            }
+        }
+        $taskbarType.GetField("Paused", $flags).SetValue($null, $oldPaused)
+    }
 }

@@ -21,15 +21,76 @@ namespace Deskmate
                 public float Grow = 1, Show = 1;
             }
 
+            // Height presets and manual range in DIPs
+            internal const int DockMinBarH = 32;
+            internal const int DockMaxBarH = 76;
+            internal const int DockCompactBarH = 36;
+            internal const int DockSmallBarH = 50;
+            internal const int DockMediumBarH = 58;
+            internal const int DockLargeBarH = 66;
+            // Below 48 DIPs, widgets and the tray clock switch to a single-line compact layout
+            internal const int DockCompactThresholdH = 48;
+
+            internal static int PresetBarHeight(string size)
+            {
+                switch (size)
+                {
+                    case "compact": return DockCompactBarH;
+                    case "s": return DockSmallBarH;
+                    case "l": return DockLargeBarH;
+                    default: return DockMediumBarH;
+                }
+            }
+
+            internal static int ClampBarHeight(int height)
+            {
+                return Math.Max(DockMinBarH, Math.Min(DockMaxBarH, height));
+            }
+
+            internal static int ResolveBarHeight(string size, int customHeight)
+            {
+                return customHeight > 0 ? ClampBarHeight(customHeight) : PresetBarHeight(size);
+            }
+
+            internal static string PresetForHeight(int height)
+            {
+                if (height == DockCompactBarH) return "compact";
+                if (height == DockSmallBarH) return "s";
+                if (height == DockMediumBarH) return "m";
+                if (height == DockLargeBarH) return "l";
+                return "custom";
+            }
+
+            static float Lerp(float a, float b, float t) { return a + (b - a) * t; }
+
+            internal static bool IsCompactHeight(float barH) { return barH < DockCompactThresholdH; }
+            internal static float BarNormFor(float barH) { return Ease.Clamp01((barH - DockMinBarH) / (float)(DockSmallBarH - DockMinBarH)); }
+            internal static float PadTopFor(float barH) { return Lerp(3f, 7f, BarNormFor(barH)); }
+            internal static float PadBottomFor(float barH) { return Lerp(5f, 9f, BarNormFor(barH)); }
+            internal static float IconRestFor(float barH) { return Math.Max(16f, barH - PadTopFor(barH) - PadBottomFor(barH)); }
+            internal static float GlyphKFor(float barH) { return Lerp(0.70f, 0.62f, BarNormFor(barH)); }
+            internal static float WidgetInFor(float barH) { return Lerp(3f, 6f, BarNormFor(barH)); }
+            internal static float GapXFor(float barH) { return Lerp(4f, 8f, BarNormFor(barH)); }
+            internal static float SegGapFor(float barH) { return Lerp(13f, 21f, BarNormFor(barH)); }
+            internal static float EdgeFor(float barH, bool full) { return full ? 0f : Lerp(4f, 6f, BarNormFor(barH)); }
+            internal static float SepInFor(float barH) { return Math.Min(12f, barH * 0.24f); }
+            internal static float SepWFor(float barH) { return Lerp(9f, 13f, BarNormFor(barH)); }
+
             // Sizes in DIPs
-            float IconRest
+            float BarH
             {
                 get
                 {
-                    string s = S != null ? S.Get("dockbar.size", "m") : "m";
-                    return s == "s" ? 34f : s == "l" ? 50f : 42f;
+                    if (S == null) return DockMediumBarH;
+                    return ResolveBarHeight(S.Get("dockbar.size", "m"), S.GetInt("dockbar.height", 0));
                 }
             }
+
+            float BarNorm { get { return BarNormFor(BarH); } }
+            bool CompactWidgets { get { return IsCompactHeight(BarH); } }
+            float PadTop { get { return PadTopFor(BarH); } }
+            float PadBottom { get { return PadBottomFor(BarH); } }
+            float IconRest { get { return IconRestFor(BarH); } }
 
             float Mag
             {
@@ -42,10 +103,13 @@ namespace Deskmate
 
             // Share of the magnify setting that still applies when icons swell without moving neighbours
             const float InPlaceK = 0.6f;
-            const float PadTop = 7, PadBottom = 9, GapX = 8, Side = 8, SegGap = 21, Hop = 18, HopSecs = 0.42f;
-            float BarH { get { return IconRest + PadTop + PadBottom; } }
+            const float Side = 8, Hop = 18, HopSecs = 0.42f;
+            float GapX { get { return GapXFor(BarH); } }
+            float SegGap { get { return SegGapFor(BarH); } }
+            float TrayIconW { get { return Lerp(22f, 26f, BarNorm); } }
+            float TrayChevW { get { return Lerp(20f, 24f, BarNorm); } }
             // Every tile and hover plate shares this size and centre line
-            const float GlyphK = 0.62f;
+            float GlyphK { get { return GlyphKFor(BarH); } }
             float PlateH { get { return IconRest * 0.86f; } }
             // Corner geometry: one bar curve, and every plate nests in it. A plate's
             // radius is the bar's minus its inset, and its inset is the same from the
@@ -55,21 +119,29 @@ namespace Deskmate
             float PlateIn { get { return IconRest * 0.07f; } }
             float EdgeIn { get { return PadTop + PlateIn; } }
             float PlateR { get { return Math.Max(4f, Curve - EdgeIn); } }
-            // Two-line widgets need a taller plate, so it sits closer to the edge
-            const float WidgetIn = 6;
+            // Widget plates sit closer to the edge so text has room
+            float WidgetIn { get { return WidgetInFor(BarH); } }
             float WidgetR { get { return Math.Max(4f, Curve - WidgetIn); } }
-            // Bar text follows the Windows text size as far as a two-line widget still fits the bar
-            // (the date line's foot sits 17.6 below centre at 100 %), like the Island's fit
-            float TextK { get { return Ink.TextScale <= 1f ? 1f : Math.Max(1f, Math.Min(Ink.TextScale, (BarH / 2 - WidgetIn - 1) / 17.6f)); } }
+            // Bar text follows the Windows text size as far as a widget still fits the bar
+            // (a two-line widget's foot sits 17.6 below centre at 100 %; a compact single-line widget needs 9.5)
+            float TextK
+            {
+                get
+                {
+                    if (Ink.TextScale <= 1f) return 1f;
+                    float denom = CompactWidgets ? 9.5f : 17.6f;
+                    return Math.Max(1f, Math.Min(Ink.TextScale, (BarH / 2f - WidgetIn - 1f) / denom));
+                }
+            }
             // The px to ask Ink for so bar text lands at TextK
             float Tx(float px) { return px * TextK / Ink.TextScale; }
             // Radius per plate height, for plates that grow with a magnified icon
             float PlateK { get { return PlateR / PlateH; } }
             // Capsule ends: widgets and tray bring their own inset; an app slot
             // already carries PlateIn, so PadTop leaves its plate EdgeIn from the side
-            float padL = PadTop, padR = PadTop;
+            float padL = 7, padR = 7;
             float PlateCy(RectangleF pill) { return pill.Y + PadTop + IconRest / 2; }
-            float Edge { get { return Full ? 0 : 6; } }
+            float Edge { get { return EdgeFor(BarH, Full); } }
             // Room above the bar: magnified icons, their names, a bounce
             float Lift { get { return IconRest * (Mag - 1) + Hop + 40; } }
             float Radius { get { return Full ? 0 : Curve; } }
@@ -106,6 +178,18 @@ namespace Deskmate
                 return p.Y >= monitor.Bottom - band && p.Y < monitor.Bottom;
             }
 
+            // Windows can leave a few px under the work area (an auto-hidden taskbar's reveal strip). That is not a taskbar:
+            // the full-width bar covers it so no sliver of the desktop shows between the bar and the screen edge
+            internal static int FlushSliver(float scale) { return (int)Math.Ceiling(3 * scale); }
+
+            internal static int FlushBottom(Rectangle monitor, int bottom, float scale)
+            {
+                int gap = monitor.Bottom - bottom;
+                return gap > 0 && gap <= FlushSliver(scale) ? monitor.Bottom : bottom;
+            }
+
+            int Flush(int bottom) { return Full ? FlushBottom(mon, bottom, scale) : bottom; }
+
             bool PointerOnEdge()
             {
                 return HideMode != "never" && InEdgeBand(mon, scale, Edge, System.Windows.Forms.Cursor.Position);
@@ -114,7 +198,7 @@ namespace Deskmate
             void Place()
             {
                 if (closing) return;
-                int wantW = Math.Max(64, mon.Width) & ~1;
+                int wantW = Math.Max(64, mon.Width);
                 int wantH = (int)Math.Ceiling((Lift + BarH + Edge) * scale);
                 var at = WindowOrigin();
                 if (wantW != cw || wantH != ch) MakeCanvas(wantW, wantH);
@@ -131,7 +215,7 @@ namespace Deskmate
                         Math.Max(1, (int)Math.Round(bar.Width * scale)),
                         Math.Max(1, (int)Math.Round(bar.Height * scale)));
                     frost.Request(new Rectangle(at.X, top, cw, area.Bottom - top), Ink.Veil, Ink.Light, isle.Kind, true,
-                        true, core, Full ? 0f : Radius * scale);
+                        !Full, core, Full ? 0f : Radius * scale);
                 }
                 if (tray != null) tray.SetArea(TrayArea());
             }
@@ -248,7 +332,7 @@ namespace Deskmate
                 if (dragApp != null) InsertDragGap();
             }
 
-            float SlotW(Slot s) { return s.Sep ? 13 * fit : iconSize; }
+            float SlotW(Slot s) { return s.Sep ? SepWFor(BarH) * fit : iconSize; }
 
             // Where every piece of the dock sits this frame:
             // floating = one capsule, centred (widgets | Start and apps | tray and clock)
@@ -332,7 +416,7 @@ namespace Deskmate
                     float w = SlotW(s) * s.Show, gw = w * s.Grow;
                     float lift = s.App != null ? HopLift(s.App) : 0;
                     s.Icon = new RectangleF(x + (w - gw) / 2, floor - gw - lift, gw, gw);
-                    if (s.Sep) s.Icon = new RectangleF(x, barTop + 12, w, BarH - 24);
+                    if (s.Sep) { float sepIn = SepInFor(BarH); s.Icon = new RectangleF(x, barTop + sepIn, w, Math.Max(4f, BarH - sepIn * 2)); }
                     s.Hit = new RectangleF(x - gap / 2, Math.Min(s.Icon.Y, barTop), w + gap, barBottom - Math.Min(s.Icon.Y, barTop));
                     x += (w + gap) * s.Show;
                 }
@@ -594,8 +678,8 @@ namespace Deskmate
             {
                 if (!Replacing) return 0;
                 float w = 0;
-                foreach (var ic in InlineTray()) w += 26;
-                if (OverflowTray().Count > 0) w += 24;
+                foreach (var ic in InlineTray()) w += TrayIconW;
+                if (OverflowTray().Count > 0) w += TrayChevW;
                 w += StatusWidth() + 4 + ClockWidth() + 10;
                 return w;
             }
@@ -611,8 +695,14 @@ namespace Deskmate
                 string key = Fmt.Clock(now) + now.Date.Ticks + "|" + Ink.Epoch + "|" + BarH;
                 if (key == clockFor) return clockW;
                 clockFor = key;
-                float a = p.Measure(Fmt.Clock(now), Ink.Semi(Tx(12.5f))), b = p.Measure(now.ToString("d MMM yyyy", Fmt.Id), Ink.Small(Tx(11f)));
-                return clockW = Math.Max(a, b) + 18;
+                if (CompactWidgets)
+                {
+                    float a = p.Measure(Fmt.Clock(now), Ink.Semi(Tx(12f)));
+                    float b = p.Measure(now.ToString("d MMM", Fmt.Id), Ink.Small(Tx(11f)));
+                    return clockW = (float)Math.Ceiling(a + 6f + b) + 16f;
+                }
+                float t = p.Measure(Fmt.Clock(now), Ink.Semi(Tx(12.5f))), d = p.Measure(now.ToString("d MMM yyyy", Fmt.Id), Ink.Small(Tx(11f)));
+                return clockW = Math.Max(t, d) + 18;
             }
 
             List<string> LeftWidgets()
@@ -633,6 +723,35 @@ namespace Deskmate
             float WidgetW(string id)
             {
                 var now = DateTime.Now;
+                if (CompactWidgets)
+                {
+                    float ring = Math.Max(7.5f, Math.Min(9.5f, (BarH - WidgetIn * 2) * 0.34f));
+                    switch (id)
+                    {
+                        case "clock":
+                            return FitInline(96, 18, 6, Fmt.Clock(now), Ink.Semi(Tx(13f)), now.ToString("ddd, d MMM", Fmt.Id), Ink.Small(Tx(11f)));
+                        case "media": return 172;
+                        case "ai":
+                            {
+                                string big, small;
+                                AiText(out big, out small);
+                                return FitInline(88, 16 + ring * 2 + 8, 5, big, Ink.Semi(Tx(12f)), small, Ink.Small(Tx(11f)));
+                            }
+                        case "timer":
+                            return FitInline(84, 16 + ring * 2 + 8, 5, isle.TimerClock(), Ink.Semi(Tx(12f)), isle.TimerLabel(), Ink.Small(Tx(11f)));
+                        case "weather":
+                            return isle.weather == null ? 82 : FitInline(82, 36, 5, isle.weather.Temp + "°", Ink.Semi(Tx(12.5f)), WeatherWord(isle.weather.Code), Ink.Small(Tx(11f)));
+                        case "system":
+                            {
+                                string cpu = "CPU " + (cpuPct < 0 ? "–" : Ink.Percent(cpuPct));
+                                string ram = "RAM " + (ramPct < 0 ? "–" : Ink.Percent(ramPct));
+                                return FitInline(112, 18, 10, cpu, Ink.SmallSemi(Tx(11f)), ram, Ink.SmallSemi(Tx(11f)));
+                            }
+                        case "battery":
+                            return FitInline(78, 52, 0, Ink.Percent(isle.battery), Ink.Semi(Tx(12.5f)), "", Ink.Small(Tx(11f)));
+                    }
+                    return 76;
+                }
                 switch (id)
                 {
                     case "clock": return Fit(86, 14, Fmt.Clock(now), Ink.Display(Tx(18f)), now.ToString("ddd, d MMM", Fmt.Id), Ink.Small(Tx(11f)));
@@ -650,6 +769,14 @@ namespace Deskmate
             float Fit(float min, float side, string a, Font fa, string b, Font fb)
             {
                 return Math.Min(min * 2, Math.Max(min, side + (float)Math.Ceiling(Math.Max(p.Measure(a, fa), p.Measure(b, fb)))));
+            }
+
+            float FitInline(float min, float side, float gap, string a, Font fa, string b, Font fb)
+            {
+                float wa = string.IsNullOrEmpty(a) ? 0 : p.Measure(a, fa);
+                float wb = string.IsNullOrEmpty(b) ? 0 : p.Measure(b, fb);
+                float textW = wa + (wa > 0 && wb > 0 ? gap : 0) + wb;
+                return Math.Min(min * 2.2f, Math.Max(min, side + (float)Math.Ceiling(textW)));
             }
 
             // Windows' own speaker, network and power icons: the status cluster shows those

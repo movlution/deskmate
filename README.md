@@ -31,7 +31,7 @@ Butuh Windows 10/11 64-bit dan .NET Framework 4.8. Jalankan `build.cmd` untuk me
 - `tests/` — harness E2E PowerShell, suite tier 1–4, dan pemeriksaan ad-hoc.
 - `docs/` — panduan fitur, pengaturan, integrasi, dan privasi.
 - `build.cmd` — kompilasi dengan `csc` bawaan Windows.
-- `installer/Deskmate.iss`, `build-installer.cmd` — installer per-user (Inno Setup 6); `src/Lifecycle.cs` berisi `--quit`, `--adopt`, dan `--uninstall` yang dipanggil installer.
+- `installer/Deskmate.iss`, `build-installer.cmd` — installer per-user (Inno Setup 6); `src/Lifecycle.cs` berisi `--quit`, `--adopt`, dan `--uninstall` yang dipanggil installer; uninstall juga mengembalikan banner dan bunyi notifikasi Windows yang dimatikan Deskmate.
 - `TEST_INFRA.md` — spesifikasi harness pengujian.
 
 Inti island dipecah menjadi beberapa partial class:
@@ -147,6 +147,7 @@ Input dock dipecah menjadi:
 - `src/DockInputKeys.cs` — hold open, StartKey, dan navigasi keyboard.
 - `src/DockInputMenu.cs` — menu cepat, menu Start, posisi bar, dan reorder.
 - `src/DockInputTray.cs` — tray, drag/drop file, dan pin.
+- `src/DockReserve.cs`: ruang yang disisakan dock di tepi bawah (appbar), dipasang saat Selalu tampil, dilepas di mode lain, dan diklaim ulang kalau Windows melupakannya.
 
 Kuota agen dipecah menjadi:
 
@@ -181,6 +182,9 @@ Siklus hidup feed dipecah menjadi:
 
 - `src/Life.cs` — state feed, update check, media, dan lirik.
 - `src/LifeNotify.cs` — volume, jaringan, privasi, dan notifikasi.
+- `src/NotifBanners.cs`: mode "Semua notifikasi": nilai notifikasi Windows per aplikasi, catatan nilai asli, pengembalian, dan daftar sumber sistem yang tidak disentuh.
+- `src/NotifBannerMode.cs`: mode itu di sisi island: ganti mode, cek aplikasi baru, pemulihan saat start, dan status di Pengaturan.
+- `src/NotifPending.cs`: notifikasi yang belum bisa tampil: hitungan, satu ringkasan sesudahnya, dan bunyi sistem opsional.
 - `src/LifeAgents.cs` — agen, phone listener, hub, hook, dan sesi.
 - `src/LifeApprovals.cs` — detail approval, keputusan, dan ringkasan sesi.
 - `src/LifeKulia.cs` — tugas Kulia, deadline, dan tautan.

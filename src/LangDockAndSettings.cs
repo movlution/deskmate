@@ -12,6 +12,11 @@ namespace Deskmate
             en.Add("Aplikasi dan widget di tepi bawah layar, di atas taskbar", "Apps and widgets at the bottom of the screen, above the taskbar");
             en.Add("Sisakan ruang untuk dock", "Keep room for the dock");
             en.Add("Jendela yang dimaksimalkan berhenti di atas dock", "Maximized windows stop above the dock");
+            en.Add("Ringkas", "Compact");
+            en.Add("Mode ringkas", "Compact mode");
+            en.Add("Ukuran dock", "Dock size");
+            en.Add("Tinggi dock", "Dock height");
+            en.Add("Atur tinggi dock secara manual; ukuran di bawah 48 px memakai tata letak ringkas", "Adjust the dock height manually; sizes under 48 px use the compact layout");
             en.Add("Perbesar ikon", "Magnify icons");
             en.Add("Ikon membesar seperti gelombang saat kursor lewat", "Icons swell in a wave as the pointer passes");
             en.Add("Widget", "Widgets");

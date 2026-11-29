@@ -301,6 +301,14 @@ namespace Deskmate
             Invalidate();
         }
 
+        public void SyncValue(int v)
+        {
+            v = Math.Max(Minimum, Math.Min(Maximum, (int)Math.Round((double)(v - Minimum) / Step) * Step + Minimum));
+            if (v == Value) return;
+            Value = v;
+            StartAnim(false);
+        }
+
         void Set(int v)
         {
             v = Math.Max(Minimum, Math.Min(Maximum, (int)Math.Round((double)(v - Minimum) / Step) * Step + Minimum));

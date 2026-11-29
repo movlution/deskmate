@@ -402,23 +402,56 @@ namespace Deskmate
                         body.Enabled = settings.GetBool("notif", true);
                         bodyRow = Row(Lang.T("Tampilkan isi pesan"), body.Enabled ? null : Lang.T("Ikut notifikasi pesan"), body);
                         add(bodyRow);
-                        bool deskmateBanner = settings.Get("notif.banner", "auto") == "deskmate";
-                        add(Row(Lang.T("Banner pesan"), deskmateBanner ? Lang.T("Deskmate selalu muncul; matikan banner Windows supaya tidak dobel") : Lang.T("Deskmate muncul hanya untuk aplikasi yang banner Windows-nya mati"),
-                            Seg(new[] { Lang.T("Otomatis"), "Deskmate" }, deskmateBanner ? 1 : 0, i => { settings.Set("notif.banner", i == 1 ? "deskmate" : "auto"); settings.Save(); RefreshContent(); })));
-                        // Deskmate first: one click turns Windows banners off, one click brings them back
-                        int muted = settings.Get("notif.muted", "").Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries).Length;
-                        if (muted == 0)
-                            add(Row(Lang.T("Deskmate penerima utama"), Lang.T("Matikan banner Windows untuk chat, panggilan, dan screenshot"),
-                                Button(Lang.T("Jadikan utama"), true, delegate
+                        string bannerMode = settings.Get("notif.banner", "auto");
+                        bool deskmateBanner = bannerMode == "deskmate", allBanners = bannerMode == "semua";
+                        add(Row(Lang.T("Banner pesan"), allBanners ? Lang.T("Banner dan bunyi Windows mati, Deskmate yang menampilkan") : deskmateBanner ? Lang.T("Deskmate selalu muncul; matikan banner Windows supaya tidak dobel") : Lang.T("Deskmate muncul hanya untuk aplikasi yang banner Windows-nya mati"),
+                            Seg(new[] { Lang.T("Otomatis"), "Deskmate", Lang.T("Semua") }, allBanners ? 2 : deskmateBanner ? 1 : 0, i =>
+                            {
+                                string banner = i == 2 ? "semua" : i == 1 ? "deskmate" : "auto";
+                                if (banner == "semua" && !KitAsk.Confirm(this, Lang.T("Matikan banner dan bunyi Windows untuk semua aplikasi? Notifikasi sistem Windows, seperti keamanan, pembaruan, dan alarm, tetap lewat Windows. Kamu bisa mengembalikannya kapan saja."), Lang.T("Matikan"), Lang.T("Batal"), null, false))
                                 {
-                                    int n = island.MakeDeskmatePrimary();
-                                    island.ShowInfo('', n > 0 ? Lang.F("Banner Windows dimatikan untuk {0} aplikasi", n) : Lang.T("Banner Windows sudah mati"), Lang.T("Semua notifikasi lewat Deskmate"), true);
+                                    RefreshContent();
+                                    return;
+                                }
+                                int n = island.SetBannerMode(banner);
+                                if (banner == "semua") island.ShowInfo('', n > 0 ? Lang.F("Banner Windows dimatikan untuk {0} aplikasi", n) : Lang.T("Banner Windows sudah mati"), Lang.T("Semua notifikasi lewat Deskmate"), true);
+                                RefreshContent();
+                            })));
+                        if (allBanners)
+                        {
+                            int managed = 0, kept = 0, system = 0;
+                            bool readable = true;
+                            if (!indexing) island.BannerStatus(out managed, out kept, out system, out readable);
+                            add(Row(Lang.T("Aplikasi dikelola"), Lang.F("{0} aplikasi dimatikan banner dan bunyinya, {1} tetap di Windows", managed, system + kept),
+                                Button(Lang.T("Kembalikan semua banner Windows"), false, delegate
+                                {
+                                    if (!KitAsk.Confirm(this, Lang.T("Kembalikan banner dan bunyi Windows untuk semua aplikasi ke keadaan semula?"), Lang.T("Kembalikan"), Lang.T("Batal"), null, false)) return;
+                                    island.RestoreEveryBanner();
+                                    island.ShowInfo('', Lang.T("Banner Windows dikembalikan"), "", true);
                                     RefreshContent();
                                 })));
-                        else
-                            add(Row(Lang.T("Deskmate penerima utama"), Lang.F("Banner Windows dimatikan untuk {0} aplikasi", muted),
-                                Button(Lang.T("Kembalikan banner Windows"), false, delegate { island.RestoreWindowsBanners(); RefreshContent(); })));
-                        var doubled = indexing ? new List<string>() : island.DoubledApps();
+                            add(Row(Lang.T("Akses notifikasi Windows"), readable ? Lang.T("Notifikasi Windows terbaca") : Lang.T("Tidak terbaca. Buka Pengaturan Windows › Privasi › Notifikasi dan izinkan"),
+                                readable ? null : Button(Lang.T("Buka pengaturan Windows"), false, delegate { try { Process.Start("ms-settings:privacy-notifications"); } catch (Exception ex) { Log.Write("ms-settings: " + ex.Message); } })));
+                            add(Row(Lang.T("Tetap dari Windows"), Lang.T("Keamanan, pembaruan, alarm, dan pesan sistem. Aplikasi yang memutar bunyinya sendiri, seperti WhatsApp dan Discord, tetap berbunyi."), null));
+                            add(Row(Lang.T("Bunyi notifikasi Deskmate"), Lang.T("Satu bunyi sistem Windows saat notifikasi benar-benar tampil"), Switch("notif.chime", false, null)));
+                        }
+                        // Deskmate first: one click turns Windows banners off, one click brings them back
+                        int muted = settings.Get("notif.muted", "").Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries).Length;
+                        if (!allBanners)
+                        {
+                            if (muted == 0)
+                                add(Row(Lang.T("Deskmate penerima utama"), Lang.T("Matikan banner Windows untuk chat, panggilan, dan screenshot"),
+                                    Button(Lang.T("Jadikan utama"), true, delegate
+                                    {
+                                        int n = island.MakeDeskmatePrimary();
+                                        island.ShowInfo('', n > 0 ? Lang.F("Banner Windows dimatikan untuk {0} aplikasi", n) : Lang.T("Banner Windows sudah mati"), Lang.T("Semua notifikasi lewat Deskmate"), true);
+                                        RefreshContent();
+                                    })));
+                            else
+                                add(Row(Lang.T("Deskmate penerima utama"), Lang.F("Banner Windows dimatikan untuk {0} aplikasi", muted),
+                                    Button(Lang.T("Kembalikan banner Windows"), false, delegate { island.RestoreWindowsBanners(); RefreshContent(); })));
+                        }
+                        var doubled = indexing || allBanners ? new List<string>() : island.DoubledApps();
                         if (deskmateBanner && doubled.Count > 0)
                             add(Row(Lang.T("Banner Windows masih nyala"), string.Join(", ", doubled.ToArray()), Button(Lang.T("Buka pengaturan Windows"), false, delegate { try { Process.Start("ms-settings:notifications"); } catch (Exception ex) { Log.Write("ms-settings: " + ex.Message); } })));
                         add(ListRow(Lang.T("Aplikasi chat tambahan"), Lang.T("Nama aplikasi dipisah koma, Enter menyimpan"), "notif.apps", "Element, Zalo"));

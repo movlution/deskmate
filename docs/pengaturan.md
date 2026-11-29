@@ -116,12 +116,12 @@ Semua kunci di `%APPDATA%\Deskmate\settings.ini` (ubah saat Deskmate tidak berja
 | `home.sort` | `auto` | `auto`: yang sedang berjalan naik; `list`: sesuai `home.cards` |
 | `dockbar.on` | `0` | Dock di tepi bawah |
 | `dockbar.replace` | `0` | Dock menggantikan taskbar Windows; taskbar kembali saat dimatikan atau Deskmate keluar |
-| `dockbar.reserve` | `1` | Jendela yang dimaksimalkan berhenti di atas dock |
+| `dockbar.reserve` | `1` | Jendela yang dimaksimalkan berhenti di atas dock, selama `dockbar.hide` bernilai `never`; langsung berlaku saat mode diganti, dan diklaim ulang otomatis kalau Windows melupakannya (misalnya Explorer dimulai ulang) |
 | `dockbar.magnify` | `1` | Ikon dock membesar saat disentuh kursor |
 | `dockbar.mag` | `150` | Besar ikon saat disorot, persen; `100` sama dengan mati |
 | `dockbar.style` | `float` | `float`: tiga kapsul mengambang; `full`: satu bar selebar layar |
 | `dockbar.size` | `m` | Ukuran ikon dock: `s`, `m`, `l` |
-| `dockbar.hide` | `never` | `never`; `auto`: muncul saat kursor menyentuh tepi bawah; `smart`: menyingkir saat jendela menutupinya |
+| `dockbar.hide` | `never` | `never`: selalu tampil dan menyisakan ruang (jendela yang dimaksimalkan berhenti di atasnya); `auto`: muncul saat kursor menyentuh tepi bawah, menumpuk di atas jendela; `smart`: menyingkir saat jendela menutupinya. Aplikasi layar penuh sungguhan menyembunyikan dock di semua mode, dan ruang yang disisakan tetap dipegang supaya jendela lain tidak berubah ukuran |
 | `dockbar.previews` | `1` | Pratinjau jendela saat kursor di atas aplikasi yang terbuka |
 | `dockbar.badges` | `1` | Angka notifikasi Windows di ikon aplikasi |
 | `dockbar.search`, `dockbar.taskview` | `1`, `0` | Tombol cari dan semua jendela saat menggantikan taskbar |
@@ -159,7 +159,9 @@ Semua kunci di `%APPDATA%\Deskmate\settings.ini` (ubah saat Deskmate tidak berja
 | `clock.24` | `1` | `1` jam 24 (14.30), `0` jam 12 (2.30 pm) |
 | `capture.show` | `0` | Island ikut terekam saat screenshot dan rekam layar (tanpa efek kaca) |
 | `a11y.announce` | `1` | Bacakan toast ke pembaca layar yang sedang aktif |
-| `notif.banner` | `auto` | `auto`: Deskmate muncul hanya untuk aplikasi yang banner Windows-nya mati; `tepi`: selalu |
+| `notif.banner` | `auto` | `auto`: Deskmate muncul hanya untuk aplikasi yang banner Windows-nya mati; `deskmate`: selalu; `semua`: banner dan bunyi Windows dimatikan untuk semua aplikasi kecuali sistem Windows, dan Deskmate menampilkan semuanya (asli tiap aplikasi dicatat di `%APPDATA%\Deskmate\notif-backup.json` sampai dikembalikan) |
+| `notif.keep` | kosong | Id aplikasi, dipisah `\|`, yang banner dan bunyinya dibiarkan di Windows saat mode `semua` |
+| `notif.chime` | `0` | Satu bunyi sistem Windows saat notifikasi tampil di mode `semua` |
 | `share.mode` | `auto` | Mode berbagi layar: `auto`, `on`, atau `off` |
 | `idle.left`, `idle.right` | kosong | Isi samping island diam: `clock`, `date`, `battery`, `weather` |
 | `tidy` | `0` | Rapikan Downloads |

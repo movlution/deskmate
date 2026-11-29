@@ -122,7 +122,7 @@ namespace Deskmate
             en.Add("Kecil", "Small");
             en.Add("Klik kanan aplikasi yang terbuka di dock, lalu Sematkan", "Right-click an open app on the dock, then Pin");
             en.Add("Mengambang", "Floating");
-            en.Add("Muncul lagi saat kursor menyentuh tepi bawah", "Comes back when the pointer touches the bottom edge");
+            en.Add("Selalu tampil menyisakan ruang; lainnya kembali di tepi bawah", "Always shown keeps room; the others come back at the bottom edge");
             en.Add("Notifikasi dan kalender", "Notifications and calendar");
             en.Add("Pengaturan Dock", "Dock settings");
             en.Add("Perbesar saat disorot", "Magnify on hover");

@@ -12,6 +12,30 @@ namespace Deskmate
             ApplyDock();
         }
 
+        void SetDockSizePreset(string size)
+        {
+            settings.Set("dockbar.size", size);
+            settings.Set("dockbar.height", 0);
+            settings.Save();
+            ApplyDock();
+        }
+
+        void SetDockHeight(int height, bool deferSave = false)
+        {
+            int clamped = DockWindow.ClampBarHeight(height);
+            settings.Set("dockbar.height", clamped);
+            settings.Set("dockbar.size", DockWindow.PresetForHeight(clamped));
+            if (deferSave) settings.SaveDeferred(); else settings.Save();
+            ApplyDock();
+        }
+
+        void ToggleDockCompact()
+        {
+            int cur = DockWindow.ResolveBarHeight(settings.Get("dockbar.size", "m"), settings.GetInt("dockbar.height", 0));
+            SetDockSizePreset(DockWindow.IsCompactHeight(cur) ? "m" : "compact");
+            if (prefs != null && !prefs.IsDisposed) prefs.Relayout();
+        }
+
         partial class PrefsWindow
         {
             // Dock page: on and off, look, behaviour, apps, widgets
@@ -52,11 +76,29 @@ namespace Deskmate
                 styleSeg.Enabled = on;
                 depControls.Add(styleSeg);
                 addDep(Row(Lang.T("Bentuk"), null, styleSeg));
-                string size = settings.Get("dockbar.size", "m");
-                var sizeSeg = Seg(new[] { Lang.T("Kecil"), Lang.T("Sedang"), Lang.T("Besar") }, size == "s" ? 0 : size == "l" ? 2 : 1, i => island.SetDockChoice("dockbar.size", i == 0 ? "s" : i == 2 ? "l" : "m"));
+                int curH = DockWindow.ResolveBarHeight(settings.Get("dockbar.size", "m"), settings.GetInt("dockbar.height", 0));
+                Func<int, int> presetIndex = h => h == DockWindow.DockCompactBarH ? 0 : h == DockWindow.DockSmallBarH ? 1 : h == DockWindow.DockMediumBarH ? 2 : h == DockWindow.DockLargeBarH ? 3 : -1;
+                KitSegmented sizeSeg = null;
+                KitSlider heightSlider = null;
+                sizeSeg = Seg(new[] { Lang.T("Ringkas"), Lang.T("Kecil"), Lang.T("Sedang"), Lang.T("Besar") }, presetIndex(curH), i =>
+                {
+                    string key = i == 0 ? "compact" : i == 1 ? "s" : i == 3 ? "l" : "m";
+                    if (heightSlider != null && !heightSlider.IsDisposed) heightSlider.SyncValue(DockWindow.PresetBarHeight(key));
+                    island.SetDockSizePreset(key);
+                });
                 sizeSeg.Enabled = on;
                 depControls.Add(sizeSeg);
-                addDep(Row(Lang.T("Ukuran ikon"), null, sizeSeg));
+                addDep(Row(Lang.T("Ukuran dock"), null, sizeSeg));
+                heightSlider = Slider(DockWindow.DockMinBarH, DockWindow.DockMaxBarH, 2, curH, v => v + " px", v =>
+                {
+                    if (sizeSeg != null && !sizeSeg.IsDisposed) sizeSeg.Selected = presetIndex(v);
+                    island.SetDockHeight(v, true);
+                });
+                heightSlider.Enabled = on;
+                depControls.Add(heightSlider);
+                var heightRow = Row(Lang.T("Tinggi dock"), Lang.T("Atur tinggi dock secara manual; ukuran di bawah 48 px memakai tata letak ringkas"), heightSlider);
+                heightRow.Glyph = (char)0xE740;
+                addDep(heightRow);
                 int mag = settings.GetBool("dockbar.magnify", true) ? settings.GetInt("dockbar.mag", 150) : 100;
                 var magSlider = Slider(100, 200, 10, mag, v => v <= 100 ? Lang.T("Mati") : v + "%", v =>
                 {
@@ -78,7 +120,7 @@ namespace Deskmate
                 });
                 hideSeg.Enabled = on;
                 depControls.Add(hideSeg);
-                addDep(Row(Lang.T("Sembunyikan dock"), Lang.T("Muncul lagi saat kursor menyentuh tepi bawah"), hideSeg));
+                addDep(Row(Lang.T("Sembunyikan dock"), Lang.T("Selalu tampil menyisakan ruang; lainnya kembali di tepi bawah"), hideSeg));
                 revealDelay = Slider(0, 2000, 100, Math.Max(0, Math.Min(2000, settings.GetInt("dockbar.revealdelay", 0))),
                     v => v == 0 ? Lang.T("Langsung") : v + " ms",
                     v => { settings.Set("dockbar.revealdelay", v); settings.SaveDeferred(); });

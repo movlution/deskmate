@@ -77,7 +77,9 @@ namespace Deskmate
         {
             notifAccess = access;
             if (list == null || !NotifOn) { Kick(); return; }
-            var visible = list.FindAll(n => n.Chat && !NotifAppHidden(n));
+            var keep = AllNotifs ? NotifKeep() : null;
+            // Chat apps, and in "Semua notifikasi" every app Deskmate now shows for
+            var visible = list.FindAll(n => (n.Chat || (keep != null && !NotifBanners.Critical(n.AppId) && !keep.Contains(n.AppId))) && !NotifAppHidden(n));
             // Toasts Windows doesn't keep stay here
             var live = new HashSet<uint>();
             foreach (var n in visible) live.Add(n.Id);
@@ -95,6 +97,7 @@ namespace Deskmate
             visible.RemoveAll(n => !keys.Add(NotifKey(n)));
             if (visible.Count > 40) visible.RemoveRange(40, visible.Count - 40);
             var fresh = new List<NotifItem>();
+            bool sync = false;
             if (notifPrimed)
                 foreach (var n in visible)
                     if (!n.Held && !seenNotifs.Contains(n.Id) && !known.Contains(NotifKey(n)) && (DateTime.UtcNow - n.Time).TotalMinutes < 3) fresh.Add(n);
@@ -116,6 +119,8 @@ namespace Deskmate
                 }
                 added++;
                 if (ShouldPop(n)) pops.Add(n);
+                // An app Windows still shows a banner for: it gets switched off now, so the next one comes only here
+                if (keep != null && !NotifBanners.Critical(n.AppId) && !keep.Contains(n.AppId) && WindowsBanner(n.AppId)) sync = true;
             }
             notifs = visible;
             unread = Math.Min(unread, visible.Count);
@@ -124,19 +129,27 @@ namespace Deskmate
                 if (expanded && page == PageMessages) unread = 0;
                 else unread += added;
             }
-            if (pops.Count > 0 && !Native.DoNotDisturb())
+            if (pops.Count > 0)
             {
-                bool burst = toast != null && toast.View == View.Notif;
-                var vip = pops.Find(IsVip);
-                // A call rings longer and passes quiet hours
-                var call = pops.Find(IsCall);
-                var t = ShowToast(View.Notif, call != null ? 25 : 5.5, vip != null || call != null ? 3 : 2, true);
-                if (t != null)
+                Toast t = null;
+                if (!Native.DoNotDisturb())
                 {
-                    notifBurst = burst ? notifBurst + pops.Count : pops.Count;
-                    t.Data = call ?? vip ?? pops[0];
+                    bool burst = toast != null && toast.View == View.Notif;
+                    var vip = pops.Find(IsVip);
+                    // A call rings longer and passes quiet hours
+                    var call = pops.Find(IsCall);
+                    t = ShowToast(View.Notif, call != null ? 25 : 5.5, vip != null || call != null ? 3 : 2, true);
+                    if (t != null)
+                    {
+                        notifBurst = burst ? notifBurst + pops.Count : pops.Count;
+                        t.Data = call ?? vip ?? pops[0];
+                        NotifChime();
+                    }
                 }
+                // Mini, a meeting, Senyap, a focus session or Windows Jangan ganggu: it waits, and one summary follows
+                if (t == null) HoldNotifs(pops);
             }
+            if (AllNotifs) SyncBanners(sync);
             Kick();
         }
 

@@ -73,6 +73,8 @@ namespace Deskmate
             privacy.Start();
             notifWatcher.Enabled = NotifOn;
             notifWatcher.Start();
+            // A backup left by a crash is undone, and "Semua notifikasi" is brought up to date, once the island is up
+            Post(BannersStart);
             StartAgents();
             // Default works; settings.ini may override
             kulia = new KuliaClient(settings.Has("kulia.url") ? settings.Get("kulia.url", "") : KuliaClient.DefaultUrl,
@@ -84,7 +86,7 @@ namespace Deskmate
         }
 
         // Daily release check; never downloads anything
-        public const string AppVersion = "2.24.0";
+        public const string AppVersion = "2.25.0";
         string newVersion, newUrl;
         bool newRebuild, checking, checkFailed;
         DateTime checkedUtc;

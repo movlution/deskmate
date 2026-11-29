@@ -28,6 +28,7 @@ namespace Deskmate
             AddQuota(d);
             AddSetup(d);
             AddConvert(d);
+            AddNotifBanners(d);
             return d;
         }
 

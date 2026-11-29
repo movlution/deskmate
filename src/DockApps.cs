@@ -71,6 +71,54 @@ namespace Deskmate
 
         const int ExAppWindow = 0x40000, ExToolWindow = 0x80, ExNoActivate = 0x8000000;
 
+        static readonly HashSet<string> ShellClasses = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Progman",
+            "WorkerW",
+            "Shell_TrayWnd",
+            "Shell_SecondaryTrayWnd",
+            "Windows.UI.Core.CoreWindow",
+            "XamlExplorerHostIslandWindow",
+            "TopLevelWindowForOverflowXamlIsland",
+            "Xaml_WindowedPopupClass",
+            "Shell_InputSwitchTopLevelWindow",
+            "Shell_LightDismissOverlay",
+            "NotifyIconOverflowWindow",
+            "TaskListThumbnailWnd",
+            "MultitaskingViewFrame",
+            "ForegroundStaging",
+            "ApplicationManager_DesktopShellWindow",
+            "Windows.Internal.Shell.TabProxyWindow"
+        };
+
+        static readonly HashSet<string> ShellHostExes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "ShellExperienceHost.exe",
+            "ShellHost.exe",
+            "StartMenuExperienceHost.exe",
+            "SearchHost.exe",
+            "SearchApp.exe",
+            "SearchUI.exe",
+            "TextInputHost.exe",
+            "WindowsInternal.ComposableShell.Experiences.TextInput.InputApp.exe",
+            "LockApp.exe",
+            "PeopleExperienceHost.exe"
+        };
+
+        internal static bool IsShellSurface(string className, string exePath)
+        {
+            if (!string.IsNullOrEmpty(className) && ShellClasses.Contains(className)) return true;
+            if (!string.IsNullOrEmpty(exePath))
+            {
+                int slash = exePath.LastIndexOf('\\');
+                int alt = exePath.LastIndexOf('/');
+                int sep = slash > alt ? slash : alt;
+                string file = sep >= 0 ? exePath.Substring(sep + 1) : exePath;
+                if (file.Length > 0 && ShellHostExes.Contains(file)) return true;
+            }
+            return false;
+        }
+
         readonly Dictionary<IntPtr, DockWin> wins = new Dictionary<IntPtr, DockWin>();
         readonly Dictionary<int, string> exeOf = new Dictionary<int, string>(), packOf = new Dictionary<int, string>();
         readonly Dictionary<int, long> bornOf = new Dictionary<int, long>();
@@ -109,9 +157,11 @@ namespace Deskmate
             if (DwmGetWindowAttribute(h, 14, out cloaked, 4) == 0 && cloaked != 0) return false;
             if (GetWindowTextLength(h) == 0) return false;
             sb.Length = 0;
-            Native.GetClassName(h, sb, 64);
+            Native.GetClassName(h, sb, sb.Capacity);
             string c = sb.ToString();
-            return c != "Progman" && c != "WorkerW" && c != "Shell_TrayWnd" && c != "Shell_SecondaryTrayWnd";
+            // Windows toast popups ("New notification") and shell flyouts are top-level CoreWindow/XAML surfaces hosted by ShellExperienceHost/ShellHost
+            if (IsShellSurface(c, "")) return false;
+            return !IsShellSurface("", ExeOf(PidOf(h)));
         }
 
         public bool RescanIfStale(int maxAgeMs)

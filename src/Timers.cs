@@ -246,7 +246,7 @@ namespace Deskmate
             if (settings.GetBool("focus.hold", true))
                 foreach (var n in notifs)
                     if (n.Time >= timerStartUtc) { count++; from.Add(n.Title.Length > 0 ? n.Title : n.AppName); }
-            string held = count == 0 ? "" : from.Count > 1 ? Lang.F("{0} pesan dari {1} orang masuk", count, from.Count) : Lang.F("{0} pesan masuk", count);
+            string held = count == 0 ? "" : HeldWording(count, from.Count, true);
             var t = ShowToast(View.Info, count > 0 ? 8 : 3.2, 3, count > 0, true);
             if (t == null) return;
             EyesReact(EyeMood.Happy, 0);
@@ -254,6 +254,7 @@ namespace Deskmate
             t.Title = title;
             t.Detail = held.Length == 0 ? detail : detail.Length == 0 ? held : detail + " · " + held;
             if (count > 0) t.Data = new Action(delegate { Show(PageMessages); });
+            if (count > 0) ClearPending();
         }
 
         void StopTimer()

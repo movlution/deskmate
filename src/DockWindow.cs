@@ -34,7 +34,10 @@ namespace Deskmate
             // This dock's monitor and strip, in px.
             Rectangle mon, area;
             IntPtr monitorHandle;
-            bool globalOwner, registered, shown = true, closing;
+            bool globalOwner, shown = true, closing;
+            // The strip kept for this dock while hiding is off, so maximized windows stop above it
+            readonly DockReserve reserve = new DockReserve(new WindowsAppBarShell(), AppBarMsg);
+            int reclaimTries;
             const int AppBarMsg = Native.WM_APP + 0x32;
             static readonly int ShellMsg = Taskbar.RegisterWindowMessage("SHELLHOOK"), FrameMsg = Taskbar.RegisterWindowMessage("DeskmateDockFrame");
             readonly Timer tick = new Timer { Interval = 1000 }, dwell = new Timer { Interval = 420 }, hideLater = new Timer { Interval = 700 }, revealLater = new Timer();
@@ -98,7 +101,7 @@ namespace Deskmate
                     mon = screen.Bounds;
                     int want = (int)Math.Ceiling((BarH + Edge) * scale);
                     int bottom = screen.WorkingArea.IsEmpty ? screen.Bounds.Bottom : screen.WorkingArea.Bottom;
-                    area = new Rectangle(screen.Bounds.Left, bottom - want, screen.Bounds.Width, want);
+                    area = new Rectangle(screen.Bounds.Left, Flush(bottom) - want, screen.Bounds.Width, want);
                 }
                 FormBorderStyle = FormBorderStyle.None;
                 ShowInTaskbar = false;
@@ -253,8 +256,11 @@ namespace Deskmate
                 if (!GpuGlass && dockBackdrop != null) dockBackdrop.HideBackdrop();
                 // Every dock that stands in for the taskbar hides that screen's bar,
                 // otherwise the secondary screen shows Explorer's bar and ours together
-                if (Replacing && !Dry) Taskbar.Hide(S, monitorHandle);
-                Reserve(Reserving && !Dry);
+                TrayHost.WithExplorerAppBar(() =>
+                {
+                    if (Replacing && !Dry) Taskbar.Hide(S, monitorHandle);
+                    Reserve(Reserving && !Dry);
+                });
                 if (globalOwner && Replacing && !Dry && S.GetBool("dockbar.tray", true)) StartTray();
                 else StopTray();
                 // Yields bare Win automatically if an external Win-key launcher is active.
@@ -264,8 +270,11 @@ namespace Deskmate
                 else StopKeys();
                 if (Glass && !GpuGlass) frost.Start(); else { frost.Stop(); if (plate != null) { plate.Dispose(); plate = null; } }
                 foreach (var a in apps) TuneApp(a);
-                // Hiding turned off while retracted: the edge no longer reveals, so rise now
+                // Hiding turned off while retracted: the edge no longer reveals, so rise now.
+                // Hiding turned on: apply auto or smart hide right away so maximized windows and dock stay in sync.
                 if (HideMode == "never") { hideLater.Stop(); revealLater.Stop(); if (!wantShown) Reveal(true); }
+                else if (HideMode == "smart") SmartHide();
+                else if (!inside && wantShown) { hideLater.Stop(); hideLater.Start(); }
                 Refresh(false);
                 Place();
                 drawnSig = "";
@@ -316,10 +325,9 @@ namespace Deskmate
             void Reserve(bool on)
             {
                 int want = (int)Math.Ceiling((BarH + Edge) * scale);
-                var abd = new Native.APPBARDATA { cbSize = Marshal.SizeOf(typeof(Native.APPBARDATA)), hWnd = Handle, uCallbackMessage = AppBarMsg };
                 if (!on)
                 {
-                    if (registered) { Native.SHAppBarMessage(1, ref abd); registered = false; }
+                    TrayHost.WithExplorerAppBar(() => reserve.Release());
                     var mi = new Native.MONITORINFO { cbSize = Marshal.SizeOf(typeof(Native.MONITORINFO)) };
                     var work = mon;
                     if (monitorHandle != IntPtr.Zero && Native.GetMonitorInfo(monitorHandle, ref mi) &&
@@ -332,18 +340,24 @@ namespace Deskmate
                         work = targetScreen.WorkingArea;
                     }
                     // Auto-hide sits on the monitor edge, over everything
-                    int bottom = HideMode == "never" ? work.Bottom : mon.Bottom;
+                    int bottom = HideMode == "never" ? Flush(work.Bottom) : mon.Bottom;
                     area = new Rectangle(mon.Left, bottom - want, mon.Width, want);
                     return;
                 }
-                if (!registered) { Native.SHAppBarMessage(0, ref abd); registered = true; }
-                abd.uEdge = 3;
-                abd.rc = new Native.RECT { Left = mon.Left, Right = mon.Right, Top = mon.Bottom - want, Bottom = mon.Bottom };
-                // Windows moves the strip above its own taskbar
-                Native.SHAppBarMessage(2, ref abd);
-                abd.rc.Top = abd.rc.Bottom - want;
-                Native.SHAppBarMessage(3, ref abd);
-                area = Rectangle.FromLTRB(abd.rc.Left, abd.rc.Top, abd.rc.Right, abd.rc.Bottom);
+                int flushSliver = Full ? FlushSliver(scale) : 0;
+                area = TrayHost.WithExplorerAppBar(() => reserve.Claim(Handle, mon, want, flushSliver));
+            }
+
+            // Windows forgets a registration when Explorer restarts or the window handle is recreated: claim again as soon as
+            // the work area stops short of the strip, then back off if Windows keeps refusing
+            void KeepReserved()
+            {
+                if (Dry || !Reserving || reserve.Honored(monitorHandle)) { reclaimTries = 0; return; }
+                if (reclaimTries >= 3 && tickN % 30 != 0) return;
+                reclaimTries++;
+                Reserve(true);
+                Place();
+                Render();
             }
 
             DockWindow TrayOwner()
@@ -777,6 +791,7 @@ namespace Deskmate
                 UpdateVisibility();
                 if (!shown) return;
                 KeepOnTop();
+                if (tickN % 2 == 0) KeepReserved();
                 if (HideMode == "auto" && StayOnDesktop && !wantShown && DesktopFront()) Reveal(true);
                 // Any dock stands in for the bar on its screen; Rehide only touches owned ones
                 if (Replacing && !Dry && Taskbar.Showing()) Taskbar.Rehide();
@@ -807,7 +822,7 @@ namespace Deskmate
                 if (mi.Present) sb.Append(mi.Title).Append(mi.Playing);
                 if (isle.TimerOn) sb.Append(isle.TimerClock());
                 sb.Append(isle.battery).Append(isle.onAc).Append(cpuPct).Append(ramPct).Append(isle.BusyCount()).Append(isle.quotaVersion);
-                sb.Append(isle.vol).Append(isle.muted).Append(isle.unread).Append(Ink.Epoch).Append(Lang.English);
+                sb.Append(isle.vol).Append(isle.muted).Append(isle.unread).Append(Ink.Epoch).Append(Lang.English).Append('|').Append(BarH);
                 if (isle.weather != null) sb.Append(isle.weather.Temp).Append(':').Append(isle.weather.Code);
                 return sb.ToString();
             }

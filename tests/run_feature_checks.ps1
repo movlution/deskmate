@@ -26,7 +26,13 @@ $checks = @(
     @{ Name = "Island hit frame"; Source = Join-Path $PSScriptRoot "island_hit_frame_check.cs"; Type = "IslandHitFrameCheck" },
     @{ Name = "Island backdrop"; Source = Join-Path $PSScriptRoot "island_backdrop_check.cs"; Type = "IslandBackdropCheck" },
     @{ Name = "Dock card arrival"; Source = Join-Path $PSScriptRoot "dock_arrival_check.cs"; Type = "DockArrivalCheck" },
-    @{ Name = "Island hit shape"; Source = Join-Path $PSScriptRoot "island_hit_shape_check.cs"; Type = "IslandHitShapeCheck" }
+    @{ Name = "Island hit shape"; Source = Join-Path $PSScriptRoot "island_hit_shape_check.cs"; Type = "IslandHitShapeCheck" },
+    @{ Name = "Notification banners"; Source = Join-Path $PSScriptRoot "notif_banners_check.cs"; Type = "NotifBannersCheck" },
+    @{ Name = "Notification queue"; Source = Join-Path $PSScriptRoot "notif_pending_check.cs"; Type = "NotifPendingCheck" },
+    @{ Name = "Dock flush bottom"; Source = Join-Path $PSScriptRoot "dock_flush_check.cs"; Type = "DockFlushCheck" },
+    @{ Name = "Dock reserve"; Source = Join-Path $PSScriptRoot "dock_reserve_check.cs"; Type = "DockReserveCheck" },
+    @{ Name = "Dock compact & height"; Source = Join-Path $PSScriptRoot "dock_compact_check.cs"; Type = "DockCompactCheck" },
+    @{ Name = "Dock shell filter"; Source = Join-Path $PSScriptRoot "dock_shell_filter_check.cs"; Type = "DockShellFilterCheck" }
 )
 
 $temporary = New-Object System.Collections.Generic.List[string]

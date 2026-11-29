@@ -323,7 +323,15 @@ namespace Deskmate
             int pillDiameter = -1;
 
             [DllImport("user32.dll")] static extern int SetWindowRgn(IntPtr hwnd, IntPtr region, bool redraw);
+            [DllImport("gdi32.dll")] static extern IntPtr CreateRectRgn(int left, int top, int right, int bottom);
             [DllImport("gdi32.dll")] static extern IntPtr CreateRoundRectRgn(int left, int top, int right, int bottom, int width, int height);
+
+            // GDI CreateRoundRectRgn excludes right-1 and bottom-1; CreateRectRgn and +1 on right/bottom match rect exactly.
+            internal static IntPtr CreateClipRegion(Rectangle rect, int diameter)
+            {
+                if (diameter <= 0) return CreateRectRgn(rect.Left, rect.Top, rect.Right, rect.Bottom);
+                return CreateRoundRectRgn(rect.Left, rect.Top, rect.Right + 1, rect.Bottom + 1, diameter, diameter);
+            }
 
             void ClipToPill(PillSpec pill, Size size)
             {
@@ -334,7 +342,7 @@ namespace Deskmate
                 if (rect == pillRegion && diameter == pillDiameter) return;
 
                 // Composition clips pixels, so give Windows the matching region for mouse input.
-                IntPtr region = CreateRoundRectRgn(rect.Left, rect.Top, rect.Right, rect.Bottom, diameter, diameter);
+                IntPtr region = CreateClipRegion(rect, diameter);
                 if (region == IntPtr.Zero) return;
                 if (SetWindowRgn(Handle, region, true) == 0)
                 {

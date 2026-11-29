@@ -405,6 +405,8 @@ namespace Deskmate
             {
                 var m = new ContextMenuStrip { ShowCheckMargin = true, ShowImageMargin = false };
                 m.Items.Add(Lang.T("Pengaturan Dock"), null, delegate { isle.OpenPrefs("dock"); });
+                var compact = new ToolStripMenuItem(Lang.T("Mode ringkas"), null, delegate { isle.ToggleDockCompact(); }) { Checked = CompactWidgets };
+                m.Items.Add(compact);
                 var combo = new ToolStripMenuItem(Lang.T("Combo ketikan"), null, delegate { isle.ToggleCombo(); }) { Checked = isle.ComboOn };
                 m.Items.Add(combo);
                 m.Items.Add(Lang.T("Task Manager"), null, delegate { Open("taskmgr.exe"); });

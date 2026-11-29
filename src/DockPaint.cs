@@ -54,7 +54,12 @@ namespace Deskmate
                     Hit(centerPill, "pill", null, null);
                     // Text on the bar needs the guarded glass; icons alone get the vivid one
                     bool text = !leftPill.IsEmpty || !rightPill.IsEmpty;
-                    if (Full) DrawBar(new RectangleF(-1, barTop, cw / scale + 2, BarH + Edge + 2), 0, true);
+                    if (Full)
+                    {
+                        // Snap the top edge to the reserved pixel row so fractional DPI leaves no seam above the bar
+                        float fullTop = (float)Math.Floor(barTop * scale) / scale;
+                        DrawBar(new RectangleF(-1, fullTop, cw / scale + 2, Math.Max(BarH, ch / scale - fullTop) + 2), 0, true);
+                    }
                     else DrawBar(centerPill, Radius, text);
                     Dividers();
                     DrawSpan(leftPill, true);
@@ -485,7 +490,7 @@ namespace Deskmate
             RectangleF OnBar(RectangleF slot, float lift, float press)
             {
                 var plate = Inset(new RectangleF(slot.X, slot.Y + lift, slot.Width, slot.Height), slot.Width * (0.07f + 0.03f * press));
-                float top = Math.Max(plate.Y, barTop + 4);
+                float top = Math.Max(plate.Y, barTop + Math.Min(4f, PadTop));
                 return RectangleF.FromLTRB(plate.Left, Math.Min(top, plate.Bottom - 8), plate.Right, plate.Bottom);
             }
 
@@ -496,7 +501,7 @@ namespace Deskmate
                 p.StrokeRound(ring, ring.Width * 0.32f, p.T.Text, 2f);
             }
 
-            static RectangleF Glyph(RectangleF slot)
+            RectangleF Glyph(RectangleF slot)
             {
                 float s = slot.Width * GlyphK;
                 return new RectangleF(slot.X + (slot.Width - s) / 2, slot.Y + (slot.Height - s) / 2, s, s);

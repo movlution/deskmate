@@ -812,6 +812,13 @@ $surfaces['prefs-ai-dictation-on'] = {
     try { Render-Form (New-Deskmate 'PrefsWindow' @(Get-Island)) 1040 720 { param($win) $win.Go('ai') } }
     finally { $settings.Set('dictate', $old) }
 }
+$surfaces['prefs-messages-semua'] = {
+    $settings = Get-Member2 (Get-Island) 'settings'
+    $old = $settings.Get('notif.banner', 'auto')
+    $settings.Set('notif.banner', 'semua')
+    try { Render-Form (New-Deskmate 'PrefsWindow' @(Get-Island)) 1040 720 { param($win) $win.Go('messages') } }
+    finally { $settings.Set('notif.banner', $old) }
+}
 # The board/list choice is saved in settings, so every task surface sets it explicitly
 function Set-TaskMode($win, [int]$mode) {
     $win.SelectTab(0)

@@ -197,9 +197,12 @@ namespace Deskmate
             if (want > 0 && preferred != null) want = (int)Math.Ceiling((Gap + 38 + 6) * MonitorScale(MonitorForScreen(preferred)));
             abd.rc = new Native.RECT { Left = area.Left, Top = area.Top, Right = area.Right, Bottom = area.Top + want };
             // ABM_QUERYPOS then ABM_SETPOS
-            Native.SHAppBarMessage(2, ref abd);
-            abd.rc.Bottom = abd.rc.Top + want;
-            Native.SHAppBarMessage(3, ref abd);
+            TrayHost.WithExplorerAppBar(() =>
+            {
+                Native.AppBarMessage(2, ref abd);
+                abd.rc.Bottom = abd.rc.Top + want;
+                Native.AppBarMessage(3, ref abd);
+            });
             reservedPx = want;
         }
 

@@ -166,6 +166,17 @@ namespace Deskmate
                     try { Process.Start("ms-settings:notifications"); }
                     catch (Exception ex) { Log.Write("ms-settings: " + ex.Message); }
                 });
+            // "Semua notifikasi" leaves this app's banner and sound to Windows when asked
+            if (windows && AllNotifs && !NotifBanners.Critical(id))
+            {
+                var keep = new ToolStripMenuItem(Lang.T("Biarkan banner Windows")) { Checked = KeepsWindowsBanner(id) };
+                keep.Click += delegate
+                {
+                    KeepWindowsBanner(id, !KeepsWindowsBanner(id));
+                    if (changed != null) changed();
+                };
+                menu.Items.Add(keep);
+            }
             return menu;
         }
 

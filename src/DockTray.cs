@@ -105,6 +105,43 @@ namespace Deskmate
         static long ownSentTicks;
         public static bool OwnEcho { get { return (DateTime.UtcNow.Ticks - Interlocked.Read(ref ownSentTicks)) < TimeSpan.TicksPerSecond * 3; } }
 
+        // SHAppBarMessage sends WM_COPYDATA with a shared-memory handle allocated for
+        // FindWindow("Shell_TrayWnd")'s PID. While our fake Shell_TrayWnd sits topmost,
+        // Explorer cannot lock that handle. Step behind Explorer for the duration of
+        // Deskmate's own AppBar calls so Explorer receives them directly.
+        static readonly IntPtr HWND_BOTTOM = new IntPtr(1);
+        static readonly object appBarGate = new object();
+        static volatile TrayHost activeHost;
+        static volatile int appBarDepth;
+
+        public static T WithExplorerAppBar<T>(Func<T> action)
+        {
+            lock (appBarGate)
+            {
+                appBarDepth++;
+                var host = activeHost;
+                IntPtr h = host != null ? host.hwnd : IntPtr.Zero;
+                bool lowered = appBarDepth == 1 && h != IntPtr.Zero && IsWindow(h);
+                if (lowered)
+                    Native.SetWindowPos(h, HWND_BOTTOM, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+                try
+                {
+                    return action();
+                }
+                finally
+                {
+                    appBarDepth--;
+                    if (lowered && appBarDepth == 0 && activeHost == host && h != IntPtr.Zero && IsWindow(h))
+                        Native.SetWindowPos(h, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+                }
+            }
+        }
+
+        public static void WithExplorerAppBar(Action action)
+        {
+            WithExplorerAppBar<int>(() => { action(); return 0; });
+        }
+
         public void Start(Rectangle area)
         {
             if (thread != null) return;
@@ -183,6 +220,7 @@ namespace Deskmate
                 explorer = FindExplorer();
                 SyncProps();
                 Topmost();
+                activeHost = this;
                 SetTimer(hwnd, (IntPtr)1, 250, IntPtr.Zero);
                 ready.Set();
                 Broadcast();
@@ -196,6 +234,7 @@ namespace Deskmate
             catch (Exception ex) { Log.Write("tray: " + ex); }
             finally
             {
+                if (activeHost == this) activeHost = null;
                 if (hwnd != IntPtr.Zero) { KillTimer(hwnd, (IntPtr)1); ClearProps(); DestroyWindow(hwnd); }
                 hwnd = notify = IntPtr.Zero;
                 IntPtr inst = GetModuleHandle(null);
@@ -292,6 +331,7 @@ namespace Deskmate
         // Explorer can rise above us; take the spot back and ask apps again
         void Guard()
         {
+            if (appBarDepth > 0) return;
             SyncProps();
             var now = DateTime.UtcNow;
             if (FindWindow("Shell_TrayWnd", null) != hwnd)

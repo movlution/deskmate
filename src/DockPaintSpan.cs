@@ -118,15 +118,16 @@ namespace Deskmate
             // Thin lines between widgets, apps and the tray
             void Dividers()
             {
-                if (!float.IsNaN(sepA)) g.DrawLine(p.P(Ink.A(p.T.Line, 1.6f * leftPresence), 1f), sepA, barTop + 12, sepA, barBottom - 12);
-                if (!float.IsNaN(sepB)) g.DrawLine(p.P(Ink.A(p.T.Line, 1.6f), 1f), sepB, barTop + 12, sepB, barBottom - 12);
+                float sepIn = SepInFor(BarH);
+                if (!float.IsNaN(sepA)) g.DrawLine(p.P(Ink.A(p.T.Line, 1.6f * leftPresence), 1f), sepA, barTop + sepIn, sepA, barBottom - sepIn);
+                if (!float.IsNaN(sepB)) g.DrawLine(p.P(Ink.A(p.T.Line, 1.6f), 1f), sepB, barTop + sepIn, sepB, barBottom - sepIn);
             }
 
             // Everything a span shows, apart from where it sits
             string SpanSig(bool left)
             {
                 var sb = new System.Text.StringBuilder();
-                sb.Append(Ink.Epoch).Append(scale).Append(Lang.English).Append(Full).Append('|');
+                sb.Append(Ink.Epoch).Append(scale).Append(Lang.English).Append(Full).Append(':').Append(BarH).Append('|');
                 if (hoverId != null && Owns(hoverId, left)) sb.Append('h').Append(hoverId);
                 if (pressId != null && Owns(pressId, left)) sb.Append('p').Append(pressId);
                 var now = DateTime.Now;
@@ -186,8 +187,9 @@ namespace Deskmate
             void Indicator(float v, bool attention, RectangleF r)
             {
                 if (v < 0.02f) return;
-                float focus = Ease.Clamp01(v - 1), cx = r.X + r.Width / 2, cy = barBottom - 4.6f;
-                float w = 4 + 10 * focus, h = 3.2f;
+                float bn = BarNorm;
+                float focus = Ease.Clamp01(v - 1), cx = r.X + r.Width / 2, cy = barBottom - Lerp(2.6f, 4.6f, bn);
+                float w = Lerp(3f, 4f, bn) + Lerp(7f, 10f, bn) * focus, h = Lerp(2.3f, 3.2f, bn);
                 Color c = attention ? p.T.Accent : Ink.Mix(Ink.A(p.T.Text, 0.68f), p.T.Text, focus);
                 p.FillRound(new RectangleF(cx - w / 2, cy - h / 2, w, h), h / 2, Ink.A(c, Ease.Clamp01(v)));
             }
@@ -196,8 +198,9 @@ namespace Deskmate
             void Badge(RectangleF r, int n)
             {
                 string s = n > 99 ? "99+" : n.ToString();
-                var f = Ink.SmallSemi(Tx(11f));
-                float h = KitInk.LineH(f, 17, 1), w = Math.Max(h, p.Measure(s, f) + 9);
+                float bn = BarNorm;
+                var f = Ink.SmallSemi(Tx(Lerp(9.5f, 11f, bn)));
+                float h = KitInk.LineH(f, Lerp(14f, 17f, bn), 1), w = Math.Max(h, p.Measure(s, f) + Lerp(7f, 9f, bn));
                 var b = new RectangleF(r.Right - w * 0.7f, r.Top - h * 0.28f, w, h);
                 p.FillRound(Inset(b, -1.2f), (h + 2.4f) / 2, Ink.A(p.T.Bg, 0.55f));
                 p.FillRound(b, h / 2, p.T.Negative);

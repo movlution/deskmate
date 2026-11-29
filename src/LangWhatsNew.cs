@@ -8,6 +8,15 @@ namespace Deskmate
     {
         static void AddWhatsNew(Dictionary<string, string> en)
         {
+            // What's new 2.25.0
+            AddOnce(en, "Semua notifikasi lewat Deskmate", "All notifications through Deskmate");
+            AddOnce(en, "Pilih Semua di Pengaturan › Pesan › Banner pesan untuk mematikan banner dan bunyi Windows semua aplikasi selain sistem Windows, dengan cadangan yang bisa dikembalikan kapan saja.", "Choose All in Settings › Messages › Message banners to turn off Windows banners and sounds for every app except Windows system alerts, with a backup you can restore anytime.");
+            AddOnce(en, "Notifikasi tertunda tidak hilang", "Held notifications are never dropped");
+            AddOnce(en, "Notifikasi yang masuk saat Mini, rapat, Senyap, atau sesi fokus tetap terhitung di pil dan sliver Mini, lalu muncul sebagai satu ringkasan saat island bisa tampil lagi.", "Notifications that arrive during Mini, a meeting, Quiet, or a focus session stay counted on the pill and Mini sliver, then show as one summary when the island can appear again.");
+            AddOnce(en, "Ruang tepi bawah dan layar penuh di Dock", "Dock bottom-edge space and fullscreen");
+            AddOnce(en, "Selalu tampil menyisakan ruang appbar agar jendela maksimal berhenti di atas dock dan diklaim ulang otomatis jika Windows melupakannya; aplikasi layar penuh menyembunyikan dock tanpa mengubah ukuran jendela lain.", "Always shown reserves an appbar strip so maximized windows stop above the dock and reclaims it if Windows drops it; fullscreen apps hide the dock without resizing other windows.");
+            AddOnce(en, "Mode ringkas, tinggi manual, dan bar menempel penuh", "Compact mode, manual height, and flush full-width bar");
+            AddOnce(en, "Atur ukuran Dock Ringkas atau tinggi manual 32–76 px, bar selebar layar kini menempel rapat ke tepi layar, dan toast/flyout Windows tidak lagi muncul sebagai ikon di Dock.", "Pick the Compact Dock size or a manual height from 32 to 76 px, the full-width bar sits flush against the screen edges, and Windows toasts and shell flyouts no longer appear as icons on the Dock.");
             // What's new 2.24.0
             AddOnce(en, "Notifikasi lebih hidup", "Livelier notifications");
             AddOnce(en, "Isi toast masuk bertahap, dan garis tipis di tepi bawah menunjukkan sisa waktunya serta berhenti sebentar saat kursor di atasnya.", "Toast content steps in, and a thin line along the bottom edge shows the time left and pauses briefly while the pointer is over it.");

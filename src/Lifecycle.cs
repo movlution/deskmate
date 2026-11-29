@@ -64,6 +64,8 @@ namespace Deskmate
             Step("antigravity statusline", StatusSetup.AgyRemove);
             Step("autostart", delegate { AutoStart.Enabled = false; });
             Step("start menu", RemoveOwnShortcut);
+            // Banners and sounds Deskmate switched off go back to what they were
+            Step("notification banners", delegate { NotifBanners.RestoreAll(new WinNotifRegistry(), NotifBanners.BackupPath, s); });
             return 0;
         }
 

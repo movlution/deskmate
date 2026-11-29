@@ -87,7 +87,18 @@ namespace Deskmate
         // Mini shows the idle face too: eyes, or the clock
         bool MiniClockOn { get { return EyesOn && settings.Get("idle.face", "eyes") == "clock"; } }
 
+        // What waits for you, as a small count at the end of the sliver; the upright side sliver has no room for one
+        const float MiniCountW = 24, MiniCountH = 16;
+
+        bool MiniCounts { get { return unread > 0 && NotifOn && !OnSide; } }
+
         SizeF MiniSize()
+        {
+            var s = MiniBaseSize();
+            return MiniCounts ? new SizeF(s.Width + MiniCountW, Math.Max(s.Height, MiniCountH)) : s;
+        }
+
+        SizeF MiniBaseSize()
         {
             // Side edge: a clock does not fit the upright sliver, so it keeps the plain bar
             if (OnSide)
@@ -435,6 +446,21 @@ namespace Deskmate
 
         // Sliver: progress of what runs underneath
         void DrawMini(float w, float h, DateTime now)
+        {
+            if (!MiniCounts) { DrawMiniBody(w, h, now); return; }
+            // The sliver's own marks keep their layout in the room left of the count
+            DrawMiniBody(w - MiniCountW, h, now);
+            string s = unread > 9 ? "9+" : unread.ToString();
+            var f = Ink.Semi(9.5f);
+            if (unreadRoll.Value.Length == 0 || Anim.JuiceScale <= 0f) unreadRoll.Snap(s); else unreadRoll.Set(s);
+            float cx = w - MiniCountW / 2, cy = h / 2;
+            float chip = unread > 9 ? 20 : 16;
+            p.FillRound(new RectangleF(cx - chip / 2, cy - 6, chip, 12), 6f, p.T.Text);
+            if (unreadRoll.Moving(now)) unreadRoll.Draw(p, f, p.T.Bg, cx, cy, StringAlignment.Center, now);
+            else p.TextCenter(s, f, p.T.Bg, cx, cy);
+        }
+
+        void DrawMiniBody(float w, float h, DateTime now)
         {
             View v = ActivityView();
             bool dot = PrivacyOn || RapatOn;

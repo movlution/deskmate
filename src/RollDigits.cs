@@ -36,7 +36,7 @@ namespace Deskmate
 
         bool RollMoving(DateTime now)
         {
-            if (batteryRoll.Moving(now) || powerRoll.Moving(now) || taskCountRoll.Moving(now) || dueTodayRoll.Moving(now) || notifRoll.Moving(now)) return true;
+            if (batteryRoll.Moving(now) || powerRoll.Moving(now) || taskCountRoll.Moving(now) || dueTodayRoll.Moving(now) || notifRoll.Moving(now) || unreadRoll.Moving(now)) return true;
             foreach (var q in quotas)
                 foreach (var w in q.W)
                     if (w.PctRoll.Moving(now)) return true;

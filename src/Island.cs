@@ -220,7 +220,7 @@ namespace Deskmate
             if (animating) ScheduleMotionFrame();
             UpdateMonitor();
             var abd = new Native.APPBARDATA { cbSize = Marshal.SizeOf(typeof(Native.APPBARDATA)), hWnd = Handle, uCallbackMessage = AppBarMsg };
-            Native.SHAppBarMessage(0, ref abd);
+            Native.AppBarMessage(0, ref abd);
             winProc = delegate(IntPtr hook, uint evt, IntPtr hwnd, int obj, int child, uint thread, uint time)
             {
                 // Hooks outlive an Island that was disposed without being closed
@@ -400,7 +400,7 @@ namespace Deskmate
             System.Net.NetworkInformation.NetworkChange.NetworkAvailabilityChanged -= OnNetworkAvailability;
             StopWallSync();
             var abd = new Native.APPBARDATA { cbSize = Marshal.SizeOf(typeof(Native.APPBARDATA)), hWnd = Handle };
-            Native.SHAppBarMessage(1, ref abd);
+            Native.AppBarMessage(1, ref abd);
             foreach (var hook in new[] { winHook, switchHook, moveHook, minHook })
                 if (hook != IntPtr.Zero) Native.UnhookWinEvent(hook);
             foreach (var reg in new[] { powerSrc, powerPct, powerDisplay })

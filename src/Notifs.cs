@@ -228,6 +228,23 @@ namespace Deskmate
             catch (Exception ex) { Log.Write("notif history drop: " + ex.GetType().Name); }
         }
 
+        // Windows keeps its notifications in a database Deskmate opens read-only; false means nothing can be shown
+        public static bool DbReadable()
+        {
+            IntPtr h;
+            try
+            {
+                if (sqlite3_open_v2(Encoding.UTF8.GetBytes(Path.Combine(Dir, "wpndatabase.db") + "\0"), out h, 1, IntPtr.Zero) != 0)
+                {
+                    if (h != IntPtr.Zero) sqlite3_close(h);
+                    return false;
+                }
+                sqlite3_close(h);
+                return true;
+            }
+            catch (Exception) { return false; }
+        }
+
         // Direct read of wpndatabase.db: no permission, no WinRT, no hang
         public static List<NotifItem> ReadDb()
         {

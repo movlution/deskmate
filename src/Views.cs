@@ -261,9 +261,13 @@ namespace Deskmate
         void DrawCount(float cx, float cy, int n)
         {
             string s = n > 9 ? "9+" : n.ToString();
-            float r = 8.5f;
-            p.Circle(cx, cy, r, p.T.Text);
-            p.TextCenter(s, Ink.Semi(11f), p.T.Bg, cx, cy);
+            var f = Ink.Semi(11f);
+            var now = DateTime.UtcNow;
+            // The count rolls when it changes, and shows as it is the first time, in Calm and in Reduced motion
+            if (unreadRoll.Value.Length == 0 || Anim.JuiceScale <= 0f) unreadRoll.Snap(s); else unreadRoll.Set(s);
+            p.Circle(cx, cy, 8.5f, p.T.Text);
+            if (unreadRoll.Moving(now)) unreadRoll.Draw(p, f, p.T.Bg, cx, cy, StringAlignment.Center, now);
+            else p.TextCenter(s, f, p.T.Bg, cx, cy);
         }
 
         // Music

@@ -78,21 +78,22 @@ namespace Deskmate
                 if (rightPill.IsEmpty) return;
                 var r = rightPill;
                 float x = r.X, top = PlateCy(r) - PlateH / 2;
+                float iconW = TrayIconW, chevW = TrayChevW;
                 foreach (var ic in InlineTray())
                 {
-                    DrawTrayIcon(ic, new RectangleF(x, top, 26, PlateH));
-                    x += 26;
+                    DrawTrayIcon(ic, new RectangleF(x, top, iconW, PlateH));
+                    x += iconW;
                 }
                 if (OverflowTray().Count > 0)
                 {
-                    var cr = new RectangleF(x, top, 24, PlateH);
+                    var cr = new RectangleF(x, top, chevW, PlateH);
                     bool hot = hoverId == "chev" || TrayExpanded;
                     Hit(cr, "chev", ToggleTrayCard, null);
                     if (hot) p.FillRound(cr, PlateR, TrayExpanded ? Ink.Mix(p.T.FillHover, p.T.Accent, 0.2f) :
                         pressId == "chev" ? p.T.FillPressed : p.T.FillHover);
                     // Points up while closed, down while the grid is open
                     p.Icon(TrayExpanded ? '\uE70D' : '\uE70E', 10f, hot ? p.T.Text : p.T.Sub, cr.X + cr.Width / 2, cr.Y + cr.Height / 2);
-                    x += 24;
+                    x += chevW;
                 }
                 DrawStatus(new RectangleF(x, top, StatusWidth(), PlateH));
                 x += StatusWidth() + 4;
@@ -100,7 +101,8 @@ namespace Deskmate
                 // Show desktop: the bar's far end, padding included
                 var desk = new RectangleF(r.Right - 10, r.Y, 10 + padR, r.Height);
                 Hit(desk, "desk", ShowDesktop, null);
-                if (hoverId == "desk") g.DrawLine(p.P(p.T.Sub, 1.2f), desk.X + 4.5f, r.Y + 13, desk.X + 4.5f, r.Bottom - 13);
+                float deskIn = Math.Min(13f, r.Height * 0.26f);
+                if (hoverId == "desk") g.DrawLine(p.P(p.T.Sub, 1.2f), desk.X + 4.5f, r.Y + deskIn, desk.X + 4.5f, r.Bottom - deskIn);
             }
 
             void DrawTrayIcon(TrayIcon ic, RectangleF cell)
@@ -111,7 +113,7 @@ namespace Deskmate
                 if (hoverId == id) p.FillRound(cell, PlateR, pressId == id ? p.T.FillPressed : p.T.FillHover);
                 var bmp = tray != null ? tray.Picture(ic) : null;
                 if (bmp == null) return;
-                float s = 16;
+                float s = Lerp(14f, 16f, BarNorm);
                 var dst = new RectangleF(cell.X + (cell.Width - s) / 2, cell.Y + (cell.Height - s) / 2, s, s);
                 g.DrawImage(bmp, dst);
             }
@@ -124,12 +126,13 @@ namespace Deskmate
                 // The icon group, centred: Wi-Fi to the battery's cap
                 float span = isle.hasBattery ? 66 : 36.5f;
                 float cx = r.X + (r.Width - span) / 2 + 7.25f, cy = r.Y + r.Height / 2;
+                float icoSize = Lerp(13f, 14.5f, BarNorm);
                 var net = isle.net.Current;
                 char netGlyph = !net.Any ? Ink.IcoNoNet : net.Wifi ? Ink.IcoWifi : '\uE839';
-                p.Icon(netGlyph, 14.5f, net.Online || !net.Any ? p.T.Text : p.T.Sub, cx, cy);
+                p.Icon(netGlyph, icoSize, net.Online || !net.Any ? p.T.Text : p.T.Sub, cx, cy);
                 cx += 22;
                 char volGlyph = isle.muted ? Ink.IcoMute : isle.vol < 0.01f ? Ink.IcoVol0 : isle.vol < 0.34f ? Ink.IcoVol1 : isle.vol < 0.67f ? Ink.IcoVol2 : Ink.IcoVol3;
-                p.Icon(volGlyph, 14.5f, p.T.Text, cx, cy);
+                p.Icon(volGlyph, icoSize, p.T.Text, cx, cy);
                 if (isle.hasBattery)
                 {
                     cx += 24;
@@ -144,8 +147,23 @@ namespace Deskmate
                 if (hot) p.FillRound(r, PlateR, pressId == "clock" ? p.T.FillPressed : p.T.FillHover);
                 var now = DateTime.Now;
                 float cx = r.X + r.Width / 2, cy = r.Y + r.Height / 2, k = TextK;
-                p.TextCenter(Fmt.Clock(now), Ink.Semi(Tx(12.5f)), p.T.Text, cx, cy - 7 * k);
-                p.TextCenter(now.ToString("d MMM yyyy", Fmt.Id), Ink.Small(Tx(11f)), p.T.Sub, cx, cy + 8 * k);
+                if (CompactWidgets)
+                {
+                    string tStr = Fmt.Clock(now), dStr = now.ToString("d MMM", Fmt.Id);
+                    var ft = Ink.Semi(Tx(12f));
+                    var fd = Ink.Small(Tx(11f));
+                    float tw = p.Measure(tStr, ft), dw = p.Measure(dStr, fd), gap = 6f;
+                    float x0 = r.X + Math.Max(6f, (r.Width - (tw + gap + dw)) / 2f);
+                    p.Text(tStr, ft, p.T.Text, x0, cy, tw + 2f, StringAlignment.Near);
+                    float dx = x0 + tw + gap;
+                    float avail = r.Right - 6f - dx;
+                    if (avail > 8f) p.Text(dStr, fd, p.T.Sub, dx, cy, avail, StringAlignment.Near);
+                }
+                else
+                {
+                    p.TextCenter(Fmt.Clock(now), Ink.Semi(Tx(12.5f)), p.T.Text, cx, cy - 7 * k);
+                    p.TextCenter(now.ToString("d MMM yyyy", Fmt.Id), Ink.Small(Tx(11f)), p.T.Sub, cx, cy + 8 * k);
+                }
                 // Messages waiting: a count, like the app badges
                 if (isle.unread > 0) Badge(r, isle.unread);
             }

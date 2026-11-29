@@ -109,6 +109,11 @@ namespace Deskmate
                 Hit(r, hid, open, null);
                 if (hot && open != null) p.FillRound(r, WidgetR, pressId == hid ? p.T.FillPressed : p.T.Fill);
                 float cy = r.Y + r.Height / 2, k = TextK;
+                if (CompactWidgets)
+                {
+                    DrawWidgetCompact(id, r, cy);
+                    return;
+                }
                 switch (id)
                 {
                     case "clock":
@@ -136,6 +141,84 @@ namespace Deskmate
                         Meter(r.X + 10, cy - 8 * k, r.Width - 18, "CPU", cpuPct);
                         Meter(r.X + 10, cy + 10 * k, r.Width - 18, "RAM", ramPct);
                         break;
+                }
+            }
+
+            void DrawInlinePair(float x, float cy, float right, string a, Font fa, Color ca, string b, Font fb, Color cb, float gap)
+            {
+                float maxW = Math.Max(4f, right - x);
+                float wa = string.IsNullOrEmpty(a) ? 0 : Math.Min(maxW, p.Measure(a, fa) + 1f);
+                if (wa > 0) p.Text(a, fa, ca, x, cy, wa, StringAlignment.Near);
+                if (string.IsNullOrEmpty(b)) return;
+                float bx = x + wa + (wa > 0 ? gap : 0);
+                float bw = right - bx;
+                if (bw > 8f) p.Text(b, fb, cb, bx, cy, bw, StringAlignment.Near);
+            }
+
+            void DrawWidgetCompact(string id, RectangleF r, float cy)
+            {
+                float ring = Math.Max(7.5f, Math.Min(9.5f, r.Height * 0.34f));
+                switch (id)
+                {
+                    case "clock":
+                        {
+                            var now = DateTime.Now;
+                            DrawInlinePair(r.X + 9, cy, r.Right - 9, Fmt.Clock(now), Ink.Semi(Tx(13f)), p.T.Text, now.ToString("ddd, d MMM", Fmt.Id), Ink.Small(Tx(11f)), p.T.Sub, 6f);
+                            break;
+                        }
+                    case "media":
+                        {
+                            var mi = isle.mediaInfo;
+                            float cov = Math.Max(18f, Math.Min(24f, r.Height - 4f));
+                            var cover = new RectangleF(r.X + 5, cy - cov / 2, cov, cov);
+                            float cr = Math.Max(4f, cov * 0.25f);
+                            if (mi.Cover != null) p.Image(mi.Cover, cover, cr);
+                            else p.FillRound(cover, cr, p.T.FillHover);
+                            float btnR = Math.Max(9f, Math.Min(11f, r.Height * 0.38f));
+                            float play = r.Right - btnR - 5f;
+                            float tx = cover.Right + 7f;
+                            p.Text(mi.Title, Ink.Semi(Tx(12f)), p.T.Text, tx, cy, Math.Max(16f, play - btnR - 6f - tx), StringAlignment.Near);
+                            var btn = new RectangleF(play - btnR - 1f, cy - btnR - 1f, (btnR + 1f) * 2, (btnR + 1f) * 2);
+                            Hit(btn, "w_play", delegate { isle.media.TogglePlay(); }, null);
+                            p.Circle(play, cy, hoverId == "w_play" ? btnR + 0.8f : btnR, p.T.Text);
+                            if (mi.Playing) p.Pause(play, cy, btnR * 0.72f, p.T.Bg);
+                            else p.Play(play, cy, btnR * 0.76f, p.T.Bg);
+                            break;
+                        }
+                    case "ai":
+                        {
+                            string big, small;
+                            float top = AiText(out big, out small);
+                            int busy = isle.BusyCount();
+                            float rcx = r.X + 8 + ring;
+                            Ring(rcx, cy, ring, top / 100f, false);
+                            if (busy > 0) p.Circle(rcx, cy, Math.Max(2.5f, ring * 0.32f), p.T.Accent);
+                            DrawInlinePair(rcx + ring + 7f, cy, r.Right - 8f, big, Ink.Semi(Tx(12f)), p.T.Text, small, Ink.Small(Tx(11f)), p.T.Sub, 5f);
+                            break;
+                        }
+                    case "timer":
+                        {
+                            float rcx = r.X + 8 + ring;
+                            Ring(rcx, cy, ring, isle.TimerFraction(), isle.timerPaused);
+                            DrawInlinePair(rcx + ring + 7f, cy, r.Right - 8f, isle.TimerClock(), Ink.Semi(Tx(12f)), isle.timerPaused ? p.T.Sub : p.T.Text, isle.TimerLabel(), Ink.Small(Tx(11f)), p.T.Sub, 5f);
+                            break;
+                        }
+                    case "weather":
+                        WeatherIcon(p, isle.weather.Code, r.X + 16, cy, 14.5f, p.T.Text);
+                        DrawInlinePair(r.X + 28, cy, r.Right - 8f, isle.weather.Temp + "°", Ink.Semi(Tx(12.5f)), p.T.Text, WeatherWord(isle.weather.Code), Ink.Small(Tx(11f)), p.T.Sub, 5f);
+                        break;
+                    case "battery":
+                        p.Battery(r.X + 8, cy, isle.battery / 100f, isle.battery <= 20 && !isle.onAc ? p.T.Negative : isle.onAc ? p.T.Positive : p.T.Text, isle.onAc);
+                        p.Text(Ink.Percent(isle.battery), Ink.Semi(Tx(12.5f)), isle.battery <= 20 && !isle.onAc ? p.T.Negative : p.T.Text, r.X + 44, cy, Math.Max(16f, r.Width - 50f), StringAlignment.Near);
+                        break;
+                    case "system":
+                        {
+                            var f = Ink.SmallSemi(Tx(11f));
+                            string cpu = "CPU " + (cpuPct < 0 ? "–" : Ink.Percent(cpuPct));
+                            string ram = "RAM " + (ramPct < 0 ? "–" : Ink.Percent(ramPct));
+                            DrawInlinePair(r.X + 9, cy, r.Right - 9, cpu, f, cpuPct >= 90 ? p.T.Negative : p.T.Text, ram, f, ramPct >= 90 ? p.T.Negative : p.T.Sub, 10f);
+                            break;
+                        }
                 }
             }
 

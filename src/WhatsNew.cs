@@ -20,6 +20,17 @@ namespace Deskmate
         {
             new Note
             {
+                Version = "2.25.0",
+                Items = new[]
+                {
+                    new[] { "Semua notifikasi lewat Deskmate", "Pilih Semua di Pengaturan › Pesan › Banner pesan untuk mematikan banner dan bunyi Windows semua aplikasi selain sistem Windows, dengan cadangan yang bisa dikembalikan kapan saja.", "" },
+                    new[] { "Notifikasi tertunda tidak hilang", "Notifikasi yang masuk saat Mini, rapat, Senyap, atau sesi fokus tetap terhitung di pil dan sliver Mini, lalu muncul sebagai satu ringkasan saat island bisa tampil lagi.", "" },
+                    new[] { "Ruang tepi bawah dan layar penuh di Dock", "Selalu tampil menyisakan ruang appbar agar jendela maksimal berhenti di atas dock dan diklaim ulang otomatis jika Windows melupakannya; aplikasi layar penuh menyembunyikan dock tanpa mengubah ukuran jendela lain.", "" },
+                    new[] { "Mode ringkas, tinggi manual, dan bar menempel penuh", "Atur ukuran Dock Ringkas atau tinggi manual 32–76 px, bar selebar layar kini menempel rapat ke tepi layar, dan toast/flyout Windows tidak lagi muncul sebagai ikon di Dock.", "" },
+                },
+            },
+            new Note
+            {
                 Version = "2.24.0",
                 Items = new[]
                 {

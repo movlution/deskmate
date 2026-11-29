@@ -173,6 +173,8 @@ namespace Deskmate
             redraw |= LifeTick(minute);
             // Running timers tick in their live areas
             TimerTick(nowUtc);
+            if (unread == 0 && unreadRoll.Value.Length > 0) unreadRoll.Snap("");
+            PendingTick();
             TickRapat();
             IngatTick();
             TickOneShots();
