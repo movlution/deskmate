@@ -358,7 +358,7 @@ namespace Deskmate
         int AmbientMs()
         {
             int ms = 50;
-            if (VisualizerVisible() || current == View.Lyric || PrompterRunning() || (current == View.Panel && page == PageMusic && mediaInfo.Playing)) ms = 40;
+            if (VisualizerVisible() || current == View.Lyric || PrompterRunning() || ToastLifeShown || (current == View.Panel && page == PageMusic && mediaInfo.Playing)) ms = 40;
             else if (current == View.Media && mediaInfo.Playing && !settings.GetBool("visualizer", true)) ms = 250;
             Native.SYSTEM_POWER_STATUS ps;
             if (Native.GetSystemPowerStatus(out ps) && ps.SystemStatusFlag == 1) ms = ms * 3 / 2;

@@ -139,6 +139,7 @@ Render dock dipecah menjadi:
 - `src/DockWarm.cs`: kompilasi JIT jalur gambar kartu dock sekali saat idle, di luar thread UI, supaya kartu pertama tidak tersendat.
 - `src/Ritual.cs`, `src/RitualIsland.cs`: ritual selesai sekali jalan, berupa percikan centang, cincin timer, bar XP dengan pegas, dan kilau kartu naik level.
 - `src/RollDigits.cs`, `src/ShelfDropFx.cs`: angka yang bergulir saat berubah, dan pendaratan berkas yang dilepas ke Rak atau Ubah format.
+- `src/ToastFx.cs`: notifikasi island yang masuk bertahap, garis sisa waktu yang berhenti saat kursor menahan kartu interaktif, dan pesan baru yang bertukar dengan halus.
 
 Input dock dipecah menjadi:
 

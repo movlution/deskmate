@@ -55,6 +55,7 @@ Describe "Tier 4 Scenario: S11 Notification Pipeline" {
             $painterType.GetField("HalfPx", $flags).SetValue($painter, [single]0.5)
             $islandType.GetField("p", $flags).SetValue($island, $painter)
             $islandType.GetField("notifBurst", $flags).SetValue($island, 3)
+            $islandType.GetField("notifRoll", $flags).SetValue($island, [Activator]::CreateInstance((Get-DeskmateType "Roller"), @([double]0.25, $false)))
 
             $item = [Activator]::CreateInstance($notifType)
             $item.AppId = "scenario.app"
@@ -125,6 +126,8 @@ Describe "Tier 4 Scenario: S11 Notification Pipeline" {
             $islandType.GetField("homeScroll", $flags).SetValue($island, [Activator]::CreateInstance($springType, @([single]0, [single]300, [single]34, [single]0.2)))
             $islandType.GetField("notifScroll", $flags).SetValue($island, [Activator]::CreateInstance($springType, @([single]120, [single]300, [single]34, [single]0.2)))
             $islandType.GetField("toastTimer", $flags).SetValue($island, (New-Object System.Windows.Forms.Timer))
+            $islandType.GetField("tabs", $flags).SetValue($island, [int[]]@(0, 1, 2, 3, 4, 5, 6, 7))
+            $islandType.GetField("notifRoll", $flags).SetValue($island, [Activator]::CreateInstance((Get-DeskmateType "Roller"), @([double]0.25, $false)))
 
             $item = [Activator]::CreateInstance($notifType)
             $item.Id = [uint32]42

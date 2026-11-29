@@ -67,11 +67,15 @@ namespace Deskmate
             public void Dispose() { End(); }
 
             // 0 to 1 for block i, and how far it still has to rise
-            public float Reveal(int i, out float dy)
+            public float Reveal(int i, out float dy) { return Active ? RevealAt(Elapsed, i, out dy) : NoReveal(out dy); }
+
+            static float NoReveal(out float dy) { dy = 0; return 1f; }
+
+            // The same step for anything that arrives in blocks, given seconds since it began
+            public static float RevealAt(double elapsed, int i, out float dy)
             {
                 dy = 0;
-                if (!Active) return 1f;
-                float t = (float)((Elapsed - Math.Min(i, RevealMax) * RevealGap) / RevealSecs);
+                float t = (float)((elapsed - Math.Min(i, RevealMax) * RevealGap) / RevealSecs);
                 if (t >= 1f) return 1f;
                 float e = Ease.OutCubic(t);
                 dy = (1 - e) * 6f;

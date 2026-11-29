@@ -176,7 +176,7 @@ namespace Deskmate
         // Lyric motion runs in live areas
         bool ViewsMoving(DateTime now)
         {
-            return !volBar.Settled || !batteryFill.Settled || volRoller.Moving(now) || taskRoller.Moving(now) || current == View.Combo || ComboAnimating();
+            return !volBar.Settled || !batteryFill.Settled || volRoller.Moving(now) || taskRoller.Moving(now) || current == View.Combo || ComboAnimating() || NotifSwapping(now);
         }
 
         // Views still redrawn whole at ambient rate
@@ -186,6 +186,7 @@ namespace Deskmate
             if (current == View.ShelfDrop && dropActive) return true;
             if (current == View.Panel && page == PageClass && classSeg == 0 && tasksLoading) return true;
             if (current == View.Panel && page == PageControl && ((controlMode == 2 && ctlWifiScanning) || (controlMode == 3 && ctlBtScanning))) return true;
+            if (ToastLifeRunning(now)) return true;
             return false;
         }
 
@@ -770,11 +771,16 @@ namespace Deskmate
             string title = (s.Failed ? Lang.T("Berhenti, ada galat · ") : Lang.T("Selesai · ")) + s.Project;
             string tail = AgentKind(s) + (s.TurnStartedUtc > DateTime.MinValue ? " · " + Duration(s.LastUtc - s.TurnStartedUtc) : "");
             float tw = p.Measure(tail, Ink.Small(11.5f));
+            float sa, sdy;
+            BeginStage(1, out sa, out sdy);
             p.Text(title, Ink.Semi(13.5f), p.T.Text, 60, cy - 10, w - 60 - 22 - tw - 10, StringAlignment.Near);
             p.TextRight(tail, Ink.Small(11.5f), p.T.Sub, w - 22, cy - 10);
+            EndStage(sa, sdy);
             string recap = TurnRecap(s);
             string body = s.LastMessage.Length > 0 ? s.LastMessage : Lang.T("Menunggu balasanmu");
+            BeginStage(2, out sa, out sdy);
             p.Text(recap.Length > 0 ? recap + " · " + body : body, Ink.Text(12f), p.T.Sub, 60, cy + 10, w - 60 - 22, StringAlignment.Near);
+            EndStage(sa, sdy);
             AddHit(new RectangleF(0, 0, w, h), "done", delegate { ShowAgent(s); });
         }
 
@@ -821,14 +827,54 @@ namespace Deskmate
         {
             var item = toast != null ? toast.Data as NotifItem : null;
             if (item == null) return;
-            float cy = h / 2;
-            DrawAppBadge(item, new RectangleF(14, cy - 20, 40, 40));
+            var now = DateTime.UtcNow;
             string meta = notifBurst > 1 ? notifBurst + Lang.T(" pesan · ") + item.AppName : item.AppName;
-            float mw = Math.Min(w * 0.35f, p.Measure(meta, Ink.Caption));
-            p.Text(meta, Ink.Caption, p.T.Sub, w - 22, cy - 10, mw, StringAlignment.Far);
-            p.NotifText(NotifTitle(item), Ink.Headline, p.T.Text, 66, cy - 10, Math.Max(40, w - 66 - 22 - mw - 12), StringAlignment.Near);
-            p.NotifText(NotifBody(item), Ink.Callout, p.T.Sub, 66, cy + 10, w - 66 - 22, StringAlignment.Near);
+            // A burst of one has no count yet, so the first count rolls from 1
+            if (notifBurst <= 1) notifRoll.Snap("1");
+            float e = NotifSwap(item, meta, now);
+            var prev = e < 1f ? notifPrev : null;
+            if (prev != null)
+            {
+                // The same app keeps its badge still; only the words and the count change
+                bool sameApp = prev.AppId == item.AppId && prev.AppName == item.AppName;
+                DrawNotifBody(w, h, prev, notifPrevMeta, 1 - e, -4f * e, sameApp ? 0f : 1 - e, false, now);
+                DrawNotifBody(w, h, item, meta, e, 4f * (1 - e), sameApp ? 1f : e, true, now);
+            }
+            else DrawNotifBody(w, h, item, meta, 1f, 0f, 1f, true, now);
             AddHit(new RectangleF(0, 0, w, h), "notifOpen", delegate { OpenNotifList(); }, null, NotifAppMenuAction(item));
+        }
+
+        // Badge and app (the lead), sender, and the latest line; a is the words' fade, leadA the badge and app's
+        void DrawNotifBody(float w, float h, NotifItem item, string meta, float a, float dy, float leadA, bool roll, DateTime now)
+        {
+            float cy = h / 2, a0 = p.Alpha, sa, sdy;
+            float mw = Math.Min(w * 0.35f, p.Measure(meta, Ink.Caption));
+            if (leadA > 0.01f)
+            {
+                float ld = leadA >= 1f ? 0f : dy;
+                p.Alpha = a0 * leadA;
+                if (ld != 0f) g.TranslateTransform(0, ld);
+                BeginStage(0, out sa, out sdy);
+                DrawAppBadge(item, new RectangleF(14, cy - 20, 40, 40));
+                EndStage(sa, sdy);
+                BeginStage(1, out sa, out sdy);
+                if (roll) DrawRolled(notifRoll, meta, 0, Ink.Caption, p.T.Sub, w - 22, cy - 10, mw, StringAlignment.Far, now);
+                else p.Text(meta, Ink.Caption, p.T.Sub, w - 22, cy - 10, mw, StringAlignment.Far);
+                EndStage(sa, sdy);
+                if (ld != 0f) g.TranslateTransform(0, -ld);
+                p.Alpha = a0;
+            }
+            if (a <= 0.01f) return;
+            p.Alpha = a0 * a;
+            if (dy != 0f) g.TranslateTransform(0, dy);
+            BeginStage(1, out sa, out sdy);
+            p.NotifText(NotifTitle(item), Ink.Headline, p.T.Text, 66, cy - 10, Math.Max(40, w - 66 - 22 - mw - 12), StringAlignment.Near);
+            EndStage(sa, sdy);
+            BeginStage(2, out sa, out sdy);
+            p.NotifText(NotifBody(item), Ink.Callout, p.T.Sub, 66, cy + 10, w - 66 - 22, StringAlignment.Near);
+            EndStage(sa, sdy);
+            if (dy != 0f) g.TranslateTransform(0, -dy);
+            p.Alpha = a0;
         }
 
         // System
@@ -855,7 +901,7 @@ namespace Deskmate
         float NetworkWidth()
         {
             if (toast == null || p.G == null) return 300;
-            float t = 28 + p.Measure(toast.Title, Ink.Semi(13.5f)) + (toast.Detail.Length > 0 ? 14 + Math.Min(160, p.Measure(toast.Detail, Ink.Text(12.5f))) : 0);
+            float t = 36 + p.Measure(toast.Title, Ink.Semi(13.5f)) + (toast.Detail.Length > 0 ? 14 + Math.Min(160, p.Measure(toast.Detail, Ink.Text(12.5f))) : 0);
             return Clamp(t + 56, 220, 420);
         }
 
@@ -874,13 +920,20 @@ namespace Deskmate
         void DrawNetwork(float w, float h)
         {
             if (toast == null) return;
-            float cy = h / 2;
+            float cy = h / 2, sa, sdy;
             var semi = Ink.Semi(13.5f);
-            float x = CenterStart(w, 28, toast.Title, semi, toast.Detail, Ink.Text(12.5f), 160);
-            p.Icon(toast.Flag ? Ink.IcoWifi : Ink.IcoGlobe, 16f, toast.Flag ? p.T.Text : p.T.Sub, x + 8, cy);
-            p.Text(toast.Title, semi, p.T.Text, x + 28, cy, 200, StringAlignment.Near);
-            float dx = x + 28 + p.Measure(toast.Title, semi) + 14;
+            float x = CenterStart(w, 36, toast.Title, semi, toast.Detail, Ink.Text(12.5f), 160);
+            BeginStage(0, out sa, out sdy);
+            p.FillRound(new RectangleF(x, cy - 12, 24, 24), 8f, p.T.Fill);
+            p.Icon(toast.Flag ? Ink.IcoWifi : Ink.IcoGlobe, 14f, toast.Flag ? p.T.Text : p.T.Sub, x + 12, cy);
+            EndStage(sa, sdy);
+            BeginStage(1, out sa, out sdy);
+            p.Text(toast.Title, semi, p.T.Text, x + 36, cy, 200, StringAlignment.Near);
+            EndStage(sa, sdy);
+            float dx = x + 36 + p.Measure(toast.Title, semi) + 14;
+            BeginStage(2, out sa, out sdy);
             p.Text(toast.Detail, Ink.Text(12.5f), p.T.Sub, dx, cy, w - dx - 8, StringAlignment.Near);
+            EndStage(sa, sdy);
         }
 
         // Lead, title, detail as one centred group
@@ -916,27 +969,39 @@ namespace Deskmate
         {
             if (toast == null || p.G == null) return 220;
             float t = p.Measure(toast.Title, Ink.Semi(13.5f)) + (toast.Detail.Length > 0 ? 14 + Math.Min(200, p.Measure(toast.Detail, Ink.Text(12.5f))) : 0);
-            return Clamp(t + (toast.Glyph != '\0' || (toast.Emblem && emblem != null) ? 74 : 46), 160, 460);
+            bool badge = toast.Emblem && emblem != null;
+            bool well = !badge && toast.Glyph != '\0' && toast.Glyph != IcoGauge;
+            return Clamp(t + (well ? 82 : toast.Glyph != '\0' || badge ? 74 : 46), 160, 460);
         }
 
         void DrawInfo(float w, float h)
         {
             if (toast == null) return;
-            float cy = h / 2;
+            float cy = h / 2, sa, sdy;
             if (toast.LevelUpUtc != DateTime.MinValue) LevelSheen(w, h);
             var semi = Ink.Semi(13.5f);
             bool badge = toast.Emblem && emblem != null, gauge = !badge && toast.Glyph == IcoGauge, glyph = !badge && !gauge && toast.Glyph != '\0';
-            float lead = badge ? 28 : gauge || glyph ? 26 : 0;
+            float lead = badge ? 28 : gauge ? 26 : glyph ? 34 : 0;
             float x = CenterStart(w, lead, toast.Title, semi, toast.Detail, Ink.Text(12.5f), 200);
+            BeginStage(0, out sa, out sdy);
             if (badge) DrawEmblem(x + 9, cy, 11f);
             else if (gauge) Ring(x + 8, cy, 7f, quotaToastLevel, p.T.Accent, 2f);
-            else if (glyph) p.Icon(toast.Glyph, 14f, p.T.Text, x + 8, cy);
+            else if (glyph)
+            {
+                p.FillRound(new RectangleF(x, cy - 12, 24, 24), 8f, p.T.Fill);
+                p.Icon(toast.Glyph, 13f, p.T.Text, x + 12, cy);
+            }
+            EndStage(sa, sdy);
             x += lead;
+            BeginStage(1, out sa, out sdy);
             p.Text(toast.Title, semi, p.T.Text, x, cy, w - x - 16, StringAlignment.Near);
+            EndStage(sa, sdy);
             if (toast.Detail.Length > 0)
             {
                 float dx = x + p.Measure(toast.Title, semi) + 14;
+                BeginStage(2, out sa, out sdy);
                 p.Text(toast.Detail, Ink.Text(12.5f), p.T.Sub, dx, cy, w - dx - 8, StringAlignment.Near);
+                EndStage(sa, sdy);
             }
             var act = toast.Data as Action;
             if (act != null) AddHit(new RectangleF(0, 0, w, h), "infoAct", delegate { act(); DismissToast(); });

@@ -215,6 +215,8 @@ namespace Deskmate
             Require(((RectangleF)Field(isle, "bubbleRect").GetValue(isle)).IsEmpty, "the bubble is gone");
             Sample(isle, "after the bubble");
 
+            string toasts = ToastMotion(isle);
+
             // Corners and sides: the same shapes, the same Mini zone, along the edge the island sits on
             foreach (int place in new[] { 1, 2, 3, 4 })
             {
@@ -231,8 +233,119 @@ namespace Deskmate
                 Play(isle, 50, i => { if (i % 5 == 0) Sample(isle, "place " + place + " leaving Mini"); });
                 Call(isle, "ThroughMargin", false);
             }
-            return "motion ok (" + zone + ")";
+            return "motion ok (" + zone + "; " + toasts + ")";
         }
+
+        // A toast grows out of the pill and shrinks back into it; what answers follows the drawn shell on every frame of both
+        static string ToastMotion(Island isle)
+        {
+            var settings = isle.settings;
+            settings.Set("mini", "normal");
+            settings.Set("motion.juice", "seimbang");
+            settings.Set("motion.reduce", "0");
+            Anim.Read(settings);
+            Island.PilotCursor = new Point(-5000, -5000);
+            Call(isle, "DismissToast");
+            Play(isle, 40, null);
+
+            var info = (Toast)Invoke(isle, "ShowToast", Deskmate.View.Info, 4.0, 2, false, true);
+            Require(info != null, "an info toast can show");
+            info.Glyph = '\uE734'; info.Title = "Timer selesai"; info.Detail = "Fokus";
+            Play(isle, 45, i => { if (i % 3 == 0) Sample(isle, "toast entering"); });
+            Require(Shell(isle).Width > 150f, "the toast grew past the pill");
+
+            // Blocks step in one after another, never ahead of the one before, and are whole once the entrance is over
+            for (int block = 0; block < 4; block++)
+            {
+                float before = 0f;
+                for (double t = 0; t <= 0.7; t += 0.01)
+                {
+                    float dy;
+                    float a = Stage(isle, block, info.ShownUtc.AddSeconds(t), out dy);
+                    Require(a >= 0f && a <= 1f && dy >= 0f && dy <= 6f, "block " + block + " stays within bounds at " + t);
+                    Require(a >= before - 1e-6f, "block " + block + " never fades back out at " + t);
+                    before = a;
+                    if (block > 0)
+                    {
+                        float dy0;
+                        Require(a <= Stage(isle, block - 1, info.ShownUtc.AddSeconds(t), out dy0) + 1e-6f, "block " + block + " is never ahead of the block before at " + t);
+                    }
+                }
+                float end;
+                Require(Stage(isle, block, info.ShownUtc.AddSeconds(0.7), out end) >= 1f && end == 0f, "block " + block + " rests whole and in place");
+            }
+
+            // The hairline is the real lifetime: it drains, and an interactive toast under the pointer holds it for a bounded time
+            Field(isle, "pointerInside").SetValue(isle, false);
+            info.Interactive = true;
+            info.Seconds = 4;
+            var t0 = DateTime.UtcNow;
+            info.LifeUtc = t0; info.HeldSeconds = 0; info.HoldFrom = DateTime.MinValue;
+            Require(Math.Abs(Elapsed(isle, t0.AddSeconds(1)) - 1) < 0.01, "the clock counts real seconds");
+            Field(isle, "pointerInside").SetValue(isle, true);
+            Call(isle, "ToastHoldSync", t0.AddSeconds(1));
+            double held = Elapsed(isle, t0.AddSeconds(1));
+            for (double s = 1.25; s <= 2.5; s += 0.25) Call(isle, "ToastHoldSync", t0.AddSeconds(s));
+            Require(Math.Abs(Elapsed(isle, t0.AddSeconds(2.5)) - held) < 0.3, "the clock holds under the pointer");
+            for (double s = 2.75; s <= 4; s += 0.25) Call(isle, "ToastHoldSync", t0.AddSeconds(s));
+            Require(Elapsed(isle, t0.AddSeconds(4)) > held + 0.5, "the hold ends after its limit and the clock runs again");
+            Field(isle, "pointerInside").SetValue(isle, false);
+
+            Call(isle, "DismissToast");
+            Play(isle, 60, i => { if (i % 3 == 0) Sample(isle, "toast leaving"); });
+            Require(Shell(isle).Width < 200f, "the toast shrank back into the pill");
+
+            // A message that replaces another crossfades inside the same shell: one toast, no jump in size
+            var first = (Toast)Invoke(isle, "ShowToast", Deskmate.View.Notif, 5.5, 2, true, true);
+            first.Data = new NotifItem { Id = 1, AppId = "a", AppName = "WhatsApp", Title = "Rani", Body = "Jadi ketemu jam 3?" };
+            Play(isle, 45, i => { if (i % 3 == 0) Sample(isle, "message entering"); });
+            float width = Shell(isle).Width;
+            var again = (Toast)Invoke(isle, "ShowToast", Deskmate.View.Notif, 5.5, 2, true, true);
+            Field(isle, "notifBurst").SetValue(isle, 2);
+            again.Data = new NotifItem { Id = 2, AppId = "a", AppName = "WhatsApp", Title = "Rani", Body = "Aku sudah di depan" };
+            bool crossfaded = false;
+            Play(isle, 30, i =>
+            {
+                if (Field(isle, "notifPrev").GetValue(isle) != null) crossfaded = true;
+                Require(Math.Abs(Shell(isle).Width - width) < 1f, "the shell keeps its size while a message swaps");
+                if (i % 3 == 0) Sample(isle, "message swap");
+            });
+            Require(crossfaded, "the replaced message crossfaded out");
+            Require(ReferenceEquals(Field(isle, "toast").GetValue(isle), first), "a second message reuses the toast instead of stacking another");
+            Call(isle, "DismissToast");
+            Play(isle, 60, null);
+
+            // Calm and Reduced motion draw nothing extra and never move blocks
+            foreach (var mode in new[] { "tenang", "reduce" })
+            {
+                settings.Set("motion.juice", mode == "tenang" ? "tenang" : "seimbang");
+                settings.Set("motion.reduce", mode == "reduce" ? "1" : "0");
+                Anim.Read(settings);
+                var calm = (Toast)Invoke(isle, "ShowToast", Deskmate.View.Info, 4.0, 2, false, true);
+                float dy;
+                Require(Stage(isle, 2, calm.ShownUtc, out dy) >= 1f && dy == 0f, mode + ": blocks are in place from the first frame");
+                Require(!(bool)typeof(Island).GetProperty("ToastLifeShown", Any | BindingFlags.DeclaredOnly).GetValue(isle, null), mode + ": no lifetime hairline");
+                Call(isle, "DismissToast");
+                Play(isle, 40, null);
+            }
+            settings.Set("motion.juice", "seimbang");
+            settings.Set("motion.reduce", "0");
+            Anim.Read(settings);
+            settings.Set("mini", "auto");
+            return "toasts ok";
+        }
+
+        static float Stage(Island isle, int block, DateTime now, out float dy)
+        {
+            var args = new object[] { block, now, 0f };
+            float a;
+            try { a = (float)typeof(Island).GetMethod("ToastStage", Any | BindingFlags.DeclaredOnly).Invoke(isle, args); }
+            catch (TargetInvocationException ex) { throw ex.InnerException; }
+            dy = (float)args[2];
+            return a;
+        }
+
+        static double Elapsed(Island isle, DateTime now) { return (double)Invoke(isle, "ToastElapsed", now); }
 
         // A still pointer wakes Mini, and a held file opens it, only within a few px of the sliver
         static string MiniZone(Island isle, int place)

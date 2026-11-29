@@ -586,7 +586,7 @@ namespace Deskmate
             originX = x;
             originY = shell.Y;
             hitsOn = registerHits;
-            try { DrawView(v, w, h, now); }
+            try { DrawView(v, w, h, now); if (toast != null && v == toast.View && v == current) DrawToastLife(w, h, now); }
             finally
             {
                 g.Restore(st);

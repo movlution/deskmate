@@ -413,15 +413,20 @@ namespace Deskmate
         {
             var a = toast != null ? toast.Data as GuardAlert : null;
             if (a == null) return;
-            float cy = h / 2;
+            float cy = h / 2, sa, sdy;
+            BeginStage(0, out sa, out sdy);
             p.Circle(30, cy, 16, p.T.Fill);
             p.Icon(IcoGuard, 15f, p.T.Text, 30, cy);
+            EndStage(sa, sdy);
             float ecoW = GuardBtnW("Mode hemat", 92), closeW = GuardBtnW("Tutup aplikasi", 92), skipW = GuardBtnW("Abaikan", 70);
             float bx = w - 16 - GuardButtonsW(a);
             float x = 58, right = bx - 8;
+            BeginStage(1, out sa, out sdy);
             p.Text(GuardTitle(a), Ink.Semi(13.5f), p.T.Text, x, cy - 10, right - x, StringAlignment.Near);
             p.Text(GuardDetail(a), Ink.Text(12.5f), p.T.Sub, x, cy + 11, right - x, StringAlignment.Near);
+            EndStage(sa, sdy);
             float y = cy - GuardBtnH / 2;
+            BeginStage(2, out sa, out sdy);
             if (!a.Ram)
             {
                 Pill(new RectangleF(bx, y, ecoW, GuardBtnH), "guardEco", Lang.T("Mode hemat"), PillKind.Primary, delegate { GuardEco(a); });
@@ -429,6 +434,7 @@ namespace Deskmate
             }
             Pill(new RectangleF(bx, y, closeW, GuardBtnH), "guardClose", Lang.T("Tutup aplikasi"), PillKind.Secondary, delegate { GuardClose(a); });
             Pill(new RectangleF(bx + closeW + 6, y, skipW, GuardBtnH), "guardSkip", Lang.T("Abaikan"), PillKind.Secondary, delegate { GuardIgnore(a); });
+            EndStage(sa, sdy);
         }
 
         string DescribeGuard()

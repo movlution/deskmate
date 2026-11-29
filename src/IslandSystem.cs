@@ -61,6 +61,9 @@ namespace Deskmate
             // Callers set it again after
             t.Page = -1;
             t.LevelUpUtc = DateTime.MinValue;
+            t.LifeUtc = DateTime.UtcNow;
+            t.HeldSeconds = 0;
+            t.HoldFrom = DateTime.MinValue;
             if (!same) t.Hold = false;
             if (!same)
             {
@@ -101,7 +104,7 @@ namespace Deskmate
         // The arrival time is absolute: repeated hover ticks cannot renew the lifetime.
         bool ToastExpired()
         {
-            return toast != null && (DateTime.UtcNow - toast.ShownUtc).TotalSeconds >= toast.Seconds + 1.5;
+            return toast != null && (DateTime.UtcNow - ToastStart).TotalSeconds >= toast.Seconds + 1.5;
         }
 
         void DismissToast()
@@ -124,6 +127,9 @@ namespace Deskmate
             var t = heldToasts[0];
             heldToasts.RemoveAt(0);
             t.ShownUtc = DateTime.UtcNow;
+            t.LifeUtc = t.ShownUtc;
+            t.HeldSeconds = 0;
+            t.HoldFrom = DateTime.MinValue;
             toast = t;
             EyesToast(t.View, t);
             toastTimer.Interval = Math.Max(1, (int)(t.Seconds * 1000));

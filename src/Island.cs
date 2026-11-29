@@ -32,6 +32,11 @@ namespace Deskmate
         public int Page = -1;
         // When a level-up card was set; its sheen runs once per value
         public DateTime LevelUpUtc = DateTime.MinValue;
+        // Start of the lifetime the auto-dismiss runs on; a message that replaces this one starts it again
+        public DateTime LifeUtc = DateTime.MinValue;
+        // Seconds an interactive toast held its clock under the pointer, and when the current hold began
+        public double HeldSeconds;
+        public DateTime HoldFrom = DateTime.MinValue;
     }
 
     class Hit
@@ -134,8 +139,21 @@ namespace Deskmate
             {
                 toastTimer.Stop();
                 if (IsDisposed || Disposing) return;
+                // Interactive hover holds the clock for a bounded time; Calm and Reduced keep the short grace below
+                if (toast != null && ToastFx && toast.Interactive)
+                {
+                    var now = DateTime.UtcNow;
+                    ToastHoldSync(now);
+                    double left = toast.Seconds - ToastElapsed(now);
+                    if (!ToastExpired() && (toast.HoldFrom != DateTime.MinValue || left > 0.02))
+                    {
+                        toastTimer.Interval = toast.HoldFrom != DateTime.MinValue ? 250 : Math.Max(1, (int)(left * 1000));
+                        toastTimer.Start();
+                        return;
+                    }
+                }
                 // Interactive hover buys one short grace, but cannot pin a toast indefinitely.
-                if (toast != null && toast.Interactive && pointerInside && !ToastExpired())
+                else if (toast != null && toast.Interactive && pointerInside && !ToastExpired())
                 {
                     double remaining = Math.Max(0.05, toast.Seconds + 1.5 - (DateTime.UtcNow - toast.ShownUtc).TotalSeconds);
                     toastTimer.Interval = (int)(remaining * 1000);

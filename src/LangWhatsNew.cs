@@ -8,6 +8,13 @@ namespace Deskmate
     {
         static void AddWhatsNew(Dictionary<string, string> en)
         {
+            // What's new 2.24.0
+            AddOnce(en, "Notifikasi lebih hidup", "Livelier notifications");
+            AddOnce(en, "Isi toast masuk bertahap, dan garis tipis di tepi bawah menunjukkan sisa waktunya serta berhenti sebentar saat kursor di atasnya.", "Toast content steps in, and a thin line along the bottom edge shows the time left and pauses briefly while the pointer is over it.");
+            AddOnce(en, "Pesan bergantian dengan halus", "Messages swap smoothly");
+            AddOnce(en, "Pesan berikutnya menggantikan yang tampil dengan halus, dan hitungannya bergulir. Toast info dan Wi-Fi punya ubin ikon.", "The next message replaces the one on show smoothly, and its count rolls. Info and Wi-Fi toasts have an icon tile.");
+            AddOnce(en, "Tenang dan Kurangi gerak", "Calm and Reduced motion");
+            AddOnce(en, "Toast tetap muncul seperti sebelumnya tanpa gerak tambahan.", "Toasts appear as before, with no extra motion.");
             // What's new 2.23.1
             AddOnce(en, "Klik tembus di luar bentuk island", "Clicks pass through outside the island's shape");
             AddOnce(en, "Hanya pil, panel, dan gelembungnya yang menerima klik. Bayangan, sudut membulat, dan area di bawah pil meneruskan klik ke jendela di belakangnya.", "Only the pill, the panel, and its bubble take clicks. The shadow, rounded corners, and the area under the pill pass clicks to the window behind.");

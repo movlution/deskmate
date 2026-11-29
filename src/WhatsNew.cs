@@ -20,6 +20,16 @@ namespace Deskmate
         {
             new Note
             {
+                Version = "2.24.0",
+                Items = new[]
+                {
+                    new[] { "Notifikasi lebih hidup", "Isi toast masuk bertahap, dan garis tipis di tepi bawah menunjukkan sisa waktunya serta berhenti sebentar saat kursor di atasnya.", "" },
+                    new[] { "Pesan bergantian dengan halus", "Pesan berikutnya menggantikan yang tampil dengan halus, dan hitungannya bergulir. Toast info dan Wi-Fi punya ubin ikon.", "" },
+                    new[] { "Tenang dan Kurangi gerak", "Toast tetap muncul seperti sebelumnya tanpa gerak tambahan.", "" },
+                },
+            },
+            new Note
+            {
                 Version = "2.23.1",
                 Items = new[]
                 {
