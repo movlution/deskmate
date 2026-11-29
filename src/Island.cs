@@ -152,6 +152,7 @@ namespace Deskmate
                 Expand(ToastPage(true));
             };
             hoverWatch.Tick += delegate { WatchHover(); };
+            marginTimer.Tick += delegate { MarginTick(); };
             leaveTimer.Tick += delegate
             {
                 leaveTimer.Stop();
@@ -359,7 +360,7 @@ namespace Deskmate
         void StopTimers()
         {
             StopMotionPacer();
-            foreach (var t in new[] { clockTimer, toastTimer, hoverTimer, hoverWatch, leaveTimer, fsTimer, ambientTimer, deferTimer, warmTimer, warmTabsTimer, trimTimer, dockLeave, pinSync, downloadTimer, clipRetry, holdTimer, dictCap, miniTimer, tabHover, spriteTimer, wallDebounce, locksTimer, screenTextWait, shotFind })
+            foreach (var t in new[] { clockTimer, toastTimer, hoverTimer, hoverWatch, marginTimer, leaveTimer, fsTimer, ambientTimer, deferTimer, warmTimer, warmTabsTimer, trimTimer, dockLeave, pinSync, downloadTimer, clipRetry, holdTimer, dictCap, miniTimer, tabHover, spriteTimer, wallDebounce, locksTimer, screenTextWait, shotFind })
                 if (t != null) { t.Stop(); t.Dispose(); }
             warmTimer = warmTabsTimer = null;
             if (googleWorkSyncTimer != null) { googleWorkSyncTimer.Dispose(); googleWorkSyncTimer = null; }
@@ -426,6 +427,9 @@ namespace Deskmate
                 case MotionFrameMsg:
                     MotionFrame();
                     return;
+                case 0x0084: // WM_NCHITTEST: HTTRANSPARENT where nothing is drawn for the pointer
+                    if (!OwnsPixel(new Point((short)(m.LParam.ToInt64() & 0xFFFF), (short)((m.LParam.ToInt64() >> 16) & 0xFFFF)))) { ThroughMargin(true); m.Result = (IntPtr)(-1); return; }
+                    break;
                 case Native.WM_MOUSEACTIVATE:
                     m.Result = (IntPtr)Native.MA_NOACTIVATE;
                     return;

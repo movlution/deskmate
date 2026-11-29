@@ -21,8 +21,8 @@ namespace Deskmate
         const float MiniClockH = 14, MiniClockW = 44, MiniClockText = 11f;
         // Dwell, away and poll timings
         const int MiniEdgeMs = 150, MiniDwellMs = 350, MiniAwayMs = 600, MiniPollMs = 100, MiniFastMs = 30;
-        // Reach beside, band below, still radius
-        const float MiniMargin = 32, MiniBand = 12, MiniStill = 10;
+        // Pointer tolerance around the sliver, still radius
+        const float MiniReach = 3, MiniStill = 10;
         // Arrow into a bar: tuck away
         const char IcoMini = '\uE898';
         const int ExStyle = -20, ExTransparent = 0x20;
@@ -211,9 +211,56 @@ namespace Deskmate
             bool want = PrompterRunning() || (current == View.Mini && !MiniClickEnabled);
             PilotThrough(ref want);
             if (want == clickThrough) return;
+            clickThrough = want;
+            SyncThroughStyle();
+        }
+
+        // The system gives pixels with alpha to this window, shadow included, and HTTRANSPARENT does not reach other
+        // processes. Over a pixel the island does not draw as a shape the window turns click-through until the pointer
+        // is back on the shape or off the window.
+        bool marginThrough, throughStyle;
+        readonly WinTimer marginTimer = new WinTimer { Interval = 16 };
+
+        void SyncThroughStyle()
+        {
+            if (!IsHandleCreated) return;
+            bool want = clickThrough || marginThrough;
+            if (want == throughStyle) return;
             int ex = Native.GetWindowLong(Handle, ExStyle);
             SetExStyle(Handle, ExStyle, want ? ex | ExTransparent : ex & ~ExTransparent);
-            clickThrough = want;
+            throughStyle = want;
+        }
+
+        void ThroughMargin(bool on)
+        {
+            if (marginThrough == on || (on && (IsDisposed || Disposing || clickThrough))) return;
+            marginThrough = on;
+            SyncThroughStyle();
+            if (on) marginTimer.Start(); else marginTimer.Stop();
+        }
+
+        void MarginTick()
+        {
+            var c = PointerAt();
+            if (IsDisposed || !frameRect.Contains(c.X, c.Y) || OwnsPixel(new Point(c.X, c.Y))) ThroughMargin(false);
+        }
+
+        Rectangle frameRect;
+
+        // The shape changes every frame while it animates, and a still pointer can be left on pixels that just stopped being part of it
+        void SyncPointerThrough()
+        {
+            var c = PointerAt();
+            if (frameRect.Contains(c.X, c.Y)) ThroughMargin(!OwnsPixel(new Point(c.X, c.Y)));
+        }
+
+        Point PointerAt()
+        {
+            Native.POINT at;
+            bool down = false;
+            if (!GetCursorPos(out at)) at = new Native.POINT(-32000, -32000);
+            PilotPointer(ref at, ref down);
+            return new Point(at.X, at.Y);
         }
 
         void ReadPointer(out Native.POINT at, out bool down)
@@ -273,20 +320,24 @@ namespace Deskmate
             Kick();
         }
 
-        // Still pointer at the edge, no button
-        void MiniDwell(Native.POINT c, bool down, DateTime now)
+        // Within a few px of the sliver, where a still pointer wakes it or a held file opens it
+        bool InMiniZone(Native.POINT c, Rectangle s, out bool edge)
         {
-            var s = ShellOnScreen(0);
-            int reach = (int)Math.Round(MiniMargin * scale);
+            int reach = (int)Math.Ceiling(MiniReach * scale);
             int depth, along, lo, hi, outward;
             EdgeAxes(c, out depth, out along);
             ShellAxes(s, out lo, out hi, out outward);
-            int band = Math.Max(outward, (int)Math.Round(MiniBand * scale));
-            bool beside = along >= lo - reach && along < hi + reach;
-            bool edge = depth >= 0 && depth <= 1;
-            bool zone = depth >= 0 && depth <= band && beside;
+            edge = depth >= 0 && depth <= 1;
+            return depth >= 0 && depth <= outward + reach && along >= lo - reach && along < hi + reach;
+        }
+
+        // Still pointer at the edge, no button
+        void MiniDwell(Native.POINT c, bool down, DateTime now)
+        {
+            bool edge;
+            bool zone = InMiniZone(c, ShellOnScreen(0), out edge);
             // Dragging onto sliver opens for drop
-            if (down && ShelfOn && depth >= 0 && depth <= (int)Math.Ceiling(24 * scale) && beside)
+            if (down && ShelfOn && zone)
             {
                 if (dropHoldUtc == DateTime.MinValue) dropHoldUtc = now;
                 else if ((now - dropHoldUtc).TotalMilliseconds >= 300) { dropHoldUtc = DateTime.MinValue; RevealMini(); return; }

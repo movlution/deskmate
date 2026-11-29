@@ -153,6 +153,8 @@ namespace Deskmate
                 CountMotionPresent();
                 PublishHits();
             }
+            frameRect = new Rectangle(dst.X, dst.Y, pxW, pxH);
+            SyncPointerThrough();
             SyncIslandBackdrop(frameLeft, frameTop, pxW, pxH, R, gpuBridge);
             lastPresentTick = Environment.TickCount;
             presented.Set();

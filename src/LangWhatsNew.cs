@@ -8,6 +8,11 @@ namespace Deskmate
     {
         static void AddWhatsNew(Dictionary<string, string> en)
         {
+            // What's new 2.23.1
+            AddOnce(en, "Klik tembus di luar bentuk island", "Clicks pass through outside the island's shape");
+            AddOnce(en, "Hanya pil, panel, dan gelembungnya yang menerima klik. Bayangan, sudut membulat, dan area di bawah pil meneruskan klik ke jendela di belakangnya.", "Only the pill, the panel, and its bubble take clicks. The shadow, rounded corners, and the area under the pill pass clicks to the window behind.");
+            AddOnce(en, "Mini dan area interaksi lebih tepat", "More precise Mini and interaction area");
+            AddOnce(en, "Zona yang membangunkan Mini kini hanya selebar sliver, dan area interaksi ikut mengecil saat island menyusut.", "The zone that wakes Mini is now only as wide as the sliver, and the interaction area shrinks with the island.");
             // What's new 2.23.0
             AddOnce(en, "Intensitas gerak", "Motion intensity");
             AddOnce(en, "Pilih Tenang, Seimbang, atau Meriah di Pengaturan › Pintasan & Aksesibilitas. Dock, island, tombol, dan perayaan tugas kini bergerak lebih hidup.", "Choose Calm, Balanced, or Lively in Settings › Shortcuts & Accessibility. The Dock, island, buttons, and task celebrations now move with more life.");

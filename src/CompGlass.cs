@@ -345,6 +345,11 @@ namespace Deskmate
                 pillDiameter = diameter;
             }
 
+            // Set before the first Sync; the backdrop then never takes the pointer, whatever the pixels under it.
+            public bool PassInput;
+
+            [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint key, byte alpha, uint flags);
+
             void EnsureCreated()
             {
                 if (Handle != IntPtr.Zero || disposed || !Available) return;
@@ -352,13 +357,16 @@ namespace Deskmate
                 {
                     Caption = "",
                     Style = Native.WS_POPUP,
-                    ExStyle = Native.WS_EX_NOREDIRECTIONBITMAP | Native.WS_EX_TRANSPARENT | Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE | Native.WS_EX_TOPMOST,
+                    ExStyle = Native.WS_EX_NOREDIRECTIONBITMAP | Native.WS_EX_TRANSPARENT | Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE | Native.WS_EX_TOPMOST |
+                        (PassInput ? Native.WS_EX_LAYERED : 0),
                     X = -32000,
                     Y = -32000,
                     Width = 1,
                     Height = 1
                 };
                 CreateHandle(cp);
+                // WS_EX_TRANSPARENT alone only lets windows of this thread show through; layered also passes input to other apps.
+                if (PassInput) SetLayeredWindowAttributes(Handle, 0, 255, 2);
 
                 target = CreateWindowTarget(Handle);
 

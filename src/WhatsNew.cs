@@ -20,6 +20,15 @@ namespace Deskmate
         {
             new Note
             {
+                Version = "2.23.1",
+                Items = new[]
+                {
+                    new[] { "Klik tembus di luar bentuk island", "Hanya pil, panel, dan gelembungnya yang menerima klik. Bayangan, sudut membulat, dan area di bawah pil meneruskan klik ke jendela di belakangnya.", "" },
+                    new[] { "Mini dan area interaksi lebih tepat", "Zona yang membangunkan Mini kini hanya selebar sliver, dan area interaksi ikut mengecil saat island menyusut.", "" },
+                },
+            },
+            new Note
+            {
                 Version = "2.23.0",
                 Items = new[]
                 {

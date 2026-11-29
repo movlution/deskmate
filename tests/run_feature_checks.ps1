@@ -25,7 +25,8 @@ $checks = @(
     @{ Name = "Milestones"; Source = Join-Path $PSScriptRoot "milestone_check.cs"; Type = "MilestoneCheck" },
     @{ Name = "Island hit frame"; Source = Join-Path $PSScriptRoot "island_hit_frame_check.cs"; Type = "IslandHitFrameCheck" },
     @{ Name = "Island backdrop"; Source = Join-Path $PSScriptRoot "island_backdrop_check.cs"; Type = "IslandBackdropCheck" },
-    @{ Name = "Dock card arrival"; Source = Join-Path $PSScriptRoot "dock_arrival_check.cs"; Type = "DockArrivalCheck" }
+    @{ Name = "Dock card arrival"; Source = Join-Path $PSScriptRoot "dock_arrival_check.cs"; Type = "DockArrivalCheck" },
+    @{ Name = "Island hit shape"; Source = Join-Path $PSScriptRoot "island_hit_shape_check.cs"; Type = "IslandHitShapeCheck" }
 )
 
 $temporary = New-Object System.Collections.Generic.List[string]

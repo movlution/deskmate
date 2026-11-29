@@ -898,7 +898,7 @@ namespace Deskmate
                 if (islandBackdrop != null) islandBackdrop.HideBackdrop();
                 return;
             }
-            if (islandBackdrop == null) islandBackdrop = new CompGlass.CompBackdrop();
+            if (islandBackdrop == null) islandBackdrop = new CompGlass.CompBackdrop { PassInput = true };
             bool panel = current == View.Panel;
             var spec = CompGlass.Spec(Kind, panel, scale, Ease.Clamp01(opacity.Value));
             var bounds = new Rectangle(frameX, frameY, pxW, pxH);

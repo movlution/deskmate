@@ -71,6 +71,37 @@ namespace Deskmate
             return s.Contains(pt) || (!bubbleRect.IsEmpty && bubbleRect.Contains(pt));
         }
 
+        GraphicsPath ownPath;
+        RectangleF ownShell;
+        float ownRadius;
+        int ownPlace = -1;
+
+        // The window is larger than what it draws, and its shadow and margin carry alpha, so the system hands those pixels to it.
+        // Only the drawn shapes answer to the pointer: the shell with its rounded corners, the side bubble and the strip joining them.
+        bool OwnsPixel(Point screen)
+        {
+            if (IsDisposed || shell.IsEmpty || scale <= 0f) return true;
+            var pt = new PointF((screen.X - frameLeft) / scale, (screen.Y - frameTop) / scale);
+            if (!bubbleRect.IsEmpty)
+            {
+                float br = bubbleRect.Width / 2 + 1f, cx = bubbleRect.X + br - 1f, cy = bubbleRect.Y + br - 1f;
+                if ((pt.X - cx) * (pt.X - cx) + (pt.Y - cy) * (pt.Y - cy) <= br * br) return true;
+                if (bridgeOn && pt.Y >= bubbleRect.Y && pt.Y <= bubbleRect.Bottom && pt.X >= cx && pt.X <= shell.Left) return true;
+            }
+            var r = shell;
+            r.Inflate(1f, 1f);
+            float radius = (lastRadius > 0f ? lastRadius : sr.Value) + 1f;
+            if (ownPath == null || r != ownShell || radius != ownRadius || ownPlace != PlaceNow)
+            {
+                if (ownPath != null) ownPath.Dispose();
+                ownPath = ShellPath(r, radius);
+                ownShell = r;
+                ownRadius = radius;
+                ownPlace = PlaceNow;
+            }
+            return ownPath.IsVisible(pt);
+        }
+
         bool OverHoverTarget(PointF pt)
         {
             if (shell.IsEmpty || bubbleRect.Contains(pt)) return false;
