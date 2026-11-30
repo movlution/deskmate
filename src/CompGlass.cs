@@ -69,13 +69,42 @@ namespace Deskmate
             return compositor.CreateBackdropBrush();
         }
 
-        static DesktopWindowTarget CreateWindowTarget(IntPtr hwnd)
+        static unsafe DesktopWindowTarget CreateWindowTarget(IntPtr hwnd)
         {
-            IntPtr targetPtr;
-            int hr = ((ICompositorDesktopInterop)(object)compositor).CreateDesktopWindowTarget(hwnd, false, out targetPtr);
-            if (hr != 0) throw new COMException("CreateDesktopWindowTarget", hr);
-            try { return (DesktopWindowTarget)Marshal.GetObjectForIUnknown(targetPtr); }
-            finally { Marshal.Release(targetPtr); }
+            IntPtr di = QueryNative(compositor, IID_ICompositorDesktopInterop);
+            try
+            {
+                IntPtr targetPtr;
+                // ICompositorDesktopInterop::CreateDesktopWindowTarget
+                int hr = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, int, IntPtr*, int>)Slot(di, 3))(di, hwnd, 0, &targetPtr);
+                if (hr != 0) throw new COMException("CreateDesktopWindowTarget", hr);
+                try { return DesktopWindowTarget.FromAbi(targetPtr); }
+                finally { Marshal.Release(targetPtr); }
+            }
+            finally { Marshal.Release(di); }
+        }
+
+        // .NET 10 projects WinRT objects through CsWinRT, so they no longer cast to [ComImport]
+        // interop interfaces: query the native object and call the vtable directly.
+        static IntPtr QueryNative(object winrt, Guid iid)
+        {
+            IntPtr unk = ((WinRT.IWinRTObject)winrt).NativeObject.ThisPtr;
+            IntPtr p;
+            int hr = Marshal.QueryInterface(unk, in iid, out p);
+            if (hr != 0) throw new COMException("QueryInterface " + iid, hr);
+            return p;
+        }
+
+        static IntPtr Slot(IntPtr com, int index)
+        {
+            return Marshal.ReadIntPtr(Marshal.ReadIntPtr(com), index * IntPtr.Size);
+        }
+
+        static unsafe int ResizeSurface(CompositionDrawingSurface surface, Size size)
+        {
+            IntPtr si = QueryNative(surface, IID_ICompositionDrawingSurfaceInterop);
+            try { return ((delegate* unmanaged[Stdcall]<IntPtr, Size, int>)Slot(si, 5))(si, size); }
+            finally { Marshal.Release(si); }
         }
         static bool tried, ready;
         static IntPtr dqController, d3dDev, d3dCtx, dxgiDev, d2dDev;
@@ -85,6 +114,9 @@ namespace Deskmate
         static CompositionSurfaceBrush noiseBrush;
         static CompositionEffectFactory clipFactory, maskFactory;
 
+        static readonly Guid IID_ICompositorDesktopInterop = new Guid("29E691FA-4567-4DCA-B319-D0F207EB6807");
+        static readonly Guid IID_ICompositorInterop = new Guid("25297D5C-3AD4-4C9C-B5CF-E36A38512330");
+        static readonly Guid IID_ICompositionDrawingSurfaceInterop = new Guid("FD04E6E3-FE0C-4C3C-AB19-A07601A576EE");
         static readonly Guid IID_IDXGIDevice = new Guid("54ec77fa-1377-44e6-8c32-88fd5f44c84c");
         static readonly Guid IID_ID2D1DeviceContext = new Guid("e8f7fe7a-191c-466d-ad95-975678bda998");
 
@@ -121,11 +153,7 @@ namespace Deskmate
                 hr = D2D1CreateDevice(dxgiDev, IntPtr.Zero, out d2dDev);
                 if (hr != 0) throw new COMException("D2D1CreateDevice", hr);
 
-                IntPtr gfxPtr;
-                hr = ((ICompositorInterop)(object)compositor).CreateGraphicsDevice(d2dDev, out gfxPtr);
-                if (hr != 0) throw new COMException("CreateGraphicsDevice", hr);
-                gfxDevice = (CompositionGraphicsDevice)Marshal.GetObjectForIUnknown(gfxPtr);
-                Marshal.Release(gfxPtr);
+                gfxDevice = CreateGraphicsDevice(d2dDev);
 
                 noiseSurface = gfxDevice.CreateDrawingSurface(
                     new Windows.Foundation.Size(128, 128),
@@ -149,6 +177,21 @@ namespace Deskmate
                 ready = false;
             }
             return ready;
+        }
+
+        static unsafe CompositionGraphicsDevice CreateGraphicsDevice(IntPtr renderingDevice)
+        {
+            IntPtr ci = QueryNative(compositor, IID_ICompositorInterop);
+            try
+            {
+                IntPtr gfxPtr;
+                // ICompositorInterop::CreateGraphicsDevice
+                int hr = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr*, int>)Slot(ci, 5))(ci, renderingDevice, &gfxPtr);
+                if (hr != 0) throw new COMException("CreateGraphicsDevice", hr);
+                try { return CompositionGraphicsDevice.FromAbi(gfxPtr); }
+                finally { Marshal.Release(gfxPtr); }
+            }
+            finally { Marshal.Release(ci); }
         }
 
         static CompositionEffectFactory BuildFactory(bool withMask)
@@ -240,13 +283,20 @@ namespace Deskmate
             return bmp;
         }
 
-        static bool UploadBitmap(Bitmap bmp, CompositionDrawingSurface surface, int w, int h)
+        static unsafe bool UploadBitmap(Bitmap bmp, CompositionDrawingSurface surface, int w, int h)
         {
-            var si = (ICompositionDrawingSurfaceInterop)(object)surface;
+            IntPtr si = QueryNative(surface, IID_ICompositionDrawingSurfaceInterop);
+            try { return UploadBitmap(bmp, si, w, h); }
+            finally { Marshal.Release(si); }
+        }
+
+        static unsafe bool UploadBitmap(Bitmap bmp, IntPtr si, int w, int h)
+        {
             IntPtr rt;
             Point off;
             Guid iidD2d = IID_ID2D1DeviceContext;
-            int hr = si.BeginDraw(IntPtr.Zero, ref iidD2d, out rt, out off);
+            // ICompositionDrawingSurfaceInterop::BeginDraw
+            int hr = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, Guid*, IntPtr*, Point*, int>)Slot(si, 3))(si, IntPtr.Zero, &iidD2d, &rt, &off);
             if (hr != 0) return false;
             bool uploaded = false;
             try
@@ -287,7 +337,8 @@ namespace Deskmate
             finally
             {
                 Marshal.Release(rt);
-                hr = si.EndDraw();
+                // ICompositionDrawingSurfaceInterop::EndDraw
+                hr = ((delegate* unmanaged[Stdcall]<IntPtr, int>)Slot(si, 4))(si);
             }
             return uploaded && hr == 0;
         }
@@ -564,7 +615,7 @@ namespace Deskmate
                 }
                 else if (w != maskW || h != maskH)
                 {
-                    ((ICompositionDrawingSurfaceInterop)(object)maskSurface).Resize(new Size(w, h));
+                    ResizeSurface(maskSurface, new Size(w, h));
                     maskW = w; maskH = h;
                     lastMaskKey = "";
                 }
@@ -629,74 +680,7 @@ namespace Deskmate
         [DllImport("d2d1.dll")]
         static extern int D2D1CreateDevice(IntPtr dxgiDevice, IntPtr creationProperties, out IntPtr d2dDevice);
 
-        [ComImport, Guid("29E691FA-4567-4DCA-B319-D0F207EB6807"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        interface ICompositorDesktopInterop
-        {
-            [PreserveSig] int CreateDesktopWindowTarget(IntPtr hwndTarget, [MarshalAs(UnmanagedType.Bool)] bool isTopmost, out IntPtr result);
-            [PreserveSig] int EnsureOnThread(int threadId);
-        }
-
-        [ComImport, Guid("25297D5C-3AD4-4C9C-B5CF-E36A38512330"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        interface ICompositorInterop
-        {
-            [PreserveSig] int CreateCompositionSurfaceForHandle(IntPtr swapChain, out IntPtr result);
-            [PreserveSig] int CreateCompositionSurfaceForSwapChain(IntPtr swapChain, out IntPtr result);
-            [PreserveSig] int CreateGraphicsDevice(IntPtr renderingDevice, out IntPtr result);
-        }
-
-        [ComImport, Guid("FD04E6E3-FE0C-4C3C-AB19-A07601A576EE"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        interface ICompositionDrawingSurfaceInterop
-        {
-            [PreserveSig] int BeginDraw(IntPtr updateRect, ref Guid iid, out IntPtr updateObject, out Point updateOffset);
-            [PreserveSig] int EndDraw();
-            [PreserveSig] int Resize(Size sizePixels);
-        }
-
         enum GRAPHICS_EFFECT_PROPERTY_MAPPING { Unknown = 0, Direct = 1, ColorToVector4 = 10 }
-
-        [ComImport, Guid("2FC57384-A068-44D7-A331-30982FCF7177"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        interface IGraphicsEffectD2D1Interop
-        {
-            [PreserveSig] int GetEffectId(out Guid id);
-            [PreserveSig] int GetNamedPropertyMapping([MarshalAs(UnmanagedType.LPWStr)] string name, out uint index, out GRAPHICS_EFFECT_PROPERTY_MAPPING mapping);
-            [PreserveSig] int GetPropertyCount(out uint count);
-            [PreserveSig] int GetProperty(uint index, out IntPtr value);
-            [PreserveSig] int GetSource(uint index, out IGraphicsEffectSource source);
-            [PreserveSig] int GetSourceCount(out uint count);
-        }
-
-        [ComImport, Guid("629BDBC8-D932-4FF4-96B9-8D96C5C1E858"), InterfaceType(ComInterfaceType.InterfaceIsIInspectable)]
-        interface IPropertyValueStatics
-        {
-            [PreserveSig] int CreateEmpty(out IntPtr pv);
-            [PreserveSig] int CreateUInt8(byte v, out IntPtr pv);
-            [PreserveSig] int CreateInt16(short v, out IntPtr pv);
-            [PreserveSig] int CreateUInt16(ushort v, out IntPtr pv);
-            [PreserveSig] int CreateInt32(int v, out IntPtr pv);
-            [PreserveSig] int CreateUInt32(uint v, out IntPtr pv);
-            [PreserveSig] int CreateInt64(long v, out IntPtr pv);
-            [PreserveSig] int CreateUInt64(ulong v, out IntPtr pv);
-            [PreserveSig] int CreateSingle(float v, out IntPtr pv);
-            [PreserveSig] int CreateDouble(double v, out IntPtr pv);
-            [PreserveSig] int CreateChar16(char v, out IntPtr pv);
-            [PreserveSig] int CreateBoolean([MarshalAs(UnmanagedType.U1)] bool v, out IntPtr pv);
-            [PreserveSig] int CreateString(IntPtr v, out IntPtr pv);
-            [PreserveSig] int CreateInspectable(IntPtr v, out IntPtr pv);
-            [PreserveSig] int CreateGuid(Guid v, out IntPtr pv);
-            [PreserveSig] int CreateDateTime(long v, out IntPtr pv);
-            [PreserveSig] int CreateTimeSpan(long v, out IntPtr pv);
-            [PreserveSig] int CreatePoint(PointF v, out IntPtr pv);
-            [PreserveSig] int CreateSize(SizeF v, out IntPtr pv);
-            [PreserveSig] int CreateRect(RectangleF v, out IntPtr pv);
-            [PreserveSig] int CreateUInt8Array(uint len, [In] byte[] v, out IntPtr pv);
-            [PreserveSig] int CreateInt16Array(uint len, [In] short[] v, out IntPtr pv);
-            [PreserveSig] int CreateUInt16Array(uint len, [In] ushort[] v, out IntPtr pv);
-            [PreserveSig] int CreateInt32Array(uint len, [In] int[] v, out IntPtr pv);
-            [PreserveSig] int CreateUInt32Array(uint len, [In] uint[] v, out IntPtr pv);
-            [PreserveSig] int CreateInt64Array(uint len, [In] long[] v, out IntPtr pv);
-            [PreserveSig] int CreateUInt64Array(uint len, [In] ulong[] v, out IntPtr pv);
-            [PreserveSig] int CreateSingleArray(uint len, [In] float[] v, out IntPtr pv);
-        }
 
         static class NativePropVal
         {
@@ -704,8 +688,9 @@ namespace Deskmate
             [DllImport("combase.dll")] static extern int WindowsDeleteString(IntPtr hstring);
             [DllImport("combase.dll")] static extern int RoGetActivationFactory(IntPtr activatableClassId, ref Guid iid, out IntPtr factory);
 
-            static readonly IPropertyValueStatics Statics = Init();
-            static IPropertyValueStatics Init()
+            // IPropertyValueStatics, held for the app's lifetime
+            static readonly IntPtr Statics = Init();
+            static IntPtr Init()
             {
                 IntPtr hs, fac;
                 string name = "Windows.Foundation.PropertyValue";
@@ -714,45 +699,168 @@ namespace Deskmate
                 int hr = RoGetActivationFactory(hs, ref iid, out fac);
                 WindowsDeleteString(hs);
                 if (hr != 0) throw new COMException("RoGetActivationFactory", hr);
-                var obj = (IPropertyValueStatics)Marshal.GetObjectForIUnknown(fac);
-                Marshal.Release(fac);
-                return obj;
+                return fac;
             }
 
-            public static IntPtr Create(object v)
+            // Vtable slots after IUnknown (3) and IInspectable (3)
+            const int CreateInt32 = 10, CreateUInt32 = 11, CreateSingle = 14, CreateBoolean = 17, CreateSingleArray = 33;
+
+            public static unsafe IntPtr Create(object v)
             {
                 IntPtr pv; int hr;
-                if (v is float) hr = Statics.CreateSingle((float)v, out pv);
-                else if (v is uint) hr = Statics.CreateUInt32((uint)v, out pv);
-                else if (v is int) hr = Statics.CreateInt32((int)v, out pv);
-                else if (v is bool) hr = Statics.CreateBoolean((bool)v, out pv);
-                else if (v is float[]) { var a = (float[])v; hr = Statics.CreateSingleArray((uint)a.Length, a, out pv); }
+                IntPtr s = Statics;
+                if (v is float f) hr = ((delegate* unmanaged[Stdcall]<IntPtr, float, IntPtr*, int>)Slot(s, CreateSingle))(s, f, &pv);
+                else if (v is uint u) hr = ((delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, int>)Slot(s, CreateUInt32))(s, u, &pv);
+                else if (v is int i) hr = ((delegate* unmanaged[Stdcall]<IntPtr, int, IntPtr*, int>)Slot(s, CreateInt32))(s, i, &pv);
+                else if (v is bool b) hr = ((delegate* unmanaged[Stdcall]<IntPtr, byte, IntPtr*, int>)Slot(s, CreateBoolean))(s, b ? (byte)1 : (byte)0, &pv);
+                else if (v is float[] a)
+                {
+                    fixed (float* p = a)
+                        hr = ((delegate* unmanaged[Stdcall]<IntPtr, uint, float*, IntPtr*, int>)Slot(s, CreateSingleArray))(s, (uint)a.Length, p, &pv);
+                }
                 else throw new NotSupportedException(v.GetType().FullName);
                 if (hr != 0) throw new COMException("CreatePropVal", hr);
                 return pv;
             }
         }
 
-        sealed class D2DEffect : IGraphicsEffect, IGraphicsEffectD2D1Interop
+        // Composition reads effect graphs through IGraphicsEffectD2D1Interop. CsWinRT's wrapper for a
+        // managed effect only carries WinRT interfaces, so the effect hands out a small native
+        // tear-off for that IID; its IUnknown forwards to the CsWinRT wrapper to keep one identity.
+        sealed class D2DEffect : IGraphicsEffect, ICustomQueryInterface
         {
             public string Name { get; set; }
             public Guid EffectId;
             public readonly List<object> Props = new List<object>();
             public readonly Dictionary<string, Tuple<uint, GRAPHICS_EFFECT_PROPERTY_MAPPING>> Map = new Dictionary<string, Tuple<uint, GRAPHICS_EFFECT_PROPERTY_MAPPING>>();
             public readonly List<IGraphicsEffectSource> Sources = new List<IGraphicsEffectSource>();
+            IntPtr tearOff;
 
-            public int GetEffectId(out Guid id) { id = EffectId; return 0; }
-            public int GetNamedPropertyMapping(string name, out uint index, out GRAPHICS_EFFECT_PROPERTY_MAPPING mapping)
+            CustomQueryInterfaceResult ICustomQueryInterface.GetInterface(ref Guid iid, out IntPtr ppv)
+            {
+                ppv = IntPtr.Zero;
+                if (iid != EffectInterop.IID) return CustomQueryInterfaceResult.NotHandled;
+                if (tearOff == IntPtr.Zero)
+                {
+                    IntPtr outer = WinRT.MarshalInspectable<object>.FromManaged(this);
+                    tearOff = EffectInterop.Create(this, outer);
+                    // Caller already holds the wrapper; the tear-off borrows it and forwards its refcount
+                    Marshal.Release(outer);
+                }
+                Marshal.AddRef(tearOff);
+                ppv = tearOff;
+                return CustomQueryInterfaceResult.Handled;
+            }
+        }
+
+        static unsafe class EffectInterop
+        {
+            public static readonly Guid IID = new Guid("2FC57384-A068-44D7-A331-30982FCF7177");
+
+            [StructLayout(LayoutKind.Sequential)]
+            struct TearOff { public IntPtr Vtbl; public IntPtr Outer; public IntPtr Effect; }
+
+            static readonly IntPtr Vtbl = BuildVtbl();
+
+            static IntPtr BuildVtbl()
+            {
+                var v = (IntPtr*)Marshal.AllocHGlobal(9 * IntPtr.Size);
+                v[0] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, Guid*, IntPtr*, int>)&QueryInterface;
+                v[1] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, uint>)&AddRef;
+                v[2] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, uint>)&Release;
+                v[3] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, Guid*, int>)&GetEffectId;
+                v[4] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint*, int*, int>)&GetNamedPropertyMapping;
+                v[5] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, uint*, int>)&GetPropertyCount;
+                v[6] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, int>)&GetProperty;
+                v[7] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, int>)&GetSource;
+                v[8] = (IntPtr)(delegate* unmanaged[Stdcall]<IntPtr, uint*, int>)&GetSourceCount;
+                return (IntPtr)v;
+            }
+
+            // Effects are built once per session (two factories), so the tear-off and its handle live as long as the app
+            public static IntPtr Create(D2DEffect effect, IntPtr outer)
+            {
+                var t = (TearOff*)Marshal.AllocHGlobal(sizeof(TearOff));
+                t->Vtbl = Vtbl;
+                t->Outer = outer;
+                t->Effect = GCHandle.ToIntPtr(GCHandle.Alloc(effect));
+                return (IntPtr)t;
+            }
+
+            static D2DEffect Of(IntPtr self) { return (D2DEffect)GCHandle.FromIntPtr(((TearOff*)self)->Effect).Target; }
+
+            const int E_INVALIDARG = unchecked((int)0x80070057), E_POINTER = unchecked((int)0x80004003);
+
+            [UnmanagedCallersOnly(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvStdcall) })]
+            static int QueryInterface(IntPtr self, Guid* iid, IntPtr* ppv)
+            {
+                if (ppv == null) return E_POINTER;
+                if (*iid == IID) { *ppv = self; Marshal.AddRef(((TearOff*)self)->Outer); return 0; }
+                IntPtr p;
+                int hr = Marshal.QueryInterface(((TearOff*)self)->Outer, in *iid, out p);
+                *ppv = p;
+                return hr;
+            }
+
+            [UnmanagedCallersOnly(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvStdcall) })]
+            static uint AddRef(IntPtr self) { return (uint)Marshal.AddRef(((TearOff*)self)->Outer); }
+
+            [UnmanagedCallersOnly(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvStdcall) })]
+            static uint Release(IntPtr self) { return (uint)Marshal.Release(((TearOff*)self)->Outer); }
+
+            [UnmanagedCallersOnly(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvStdcall) })]
+            static int GetEffectId(IntPtr self, Guid* id)
+            {
+                *id = Of(self).EffectId;
+                return 0;
+            }
+
+            [UnmanagedCallersOnly(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvStdcall) })]
+            static int GetNamedPropertyMapping(IntPtr self, IntPtr name, uint* index, int* mapping)
             {
                 Tuple<uint, GRAPHICS_EFFECT_PROPERTY_MAPPING> t;
-                if (Map.TryGetValue(name, out t)) { index = t.Item1; mapping = t.Item2; return 0; }
-                index = 0; mapping = GRAPHICS_EFFECT_PROPERTY_MAPPING.Unknown;
-                return unchecked((int)0x80070057);
+                if (Of(self).Map.TryGetValue(Marshal.PtrToStringUni(name) ?? "", out t))
+                {
+                    *index = t.Item1; *mapping = (int)t.Item2;
+                    return 0;
+                }
+                *index = 0; *mapping = 0;
+                return E_INVALIDARG;
             }
-            public int GetPropertyCount(out uint count) { count = (uint)Props.Count; return 0; }
-            public int GetProperty(uint index, out IntPtr value) { value = NativePropVal.Create(Props[(int)index]); return 0; }
-            public int GetSource(uint index, out IGraphicsEffectSource source) { source = Sources[(int)index]; return 0; }
-            public int GetSourceCount(out uint count) { count = (uint)Sources.Count; return 0; }
+
+            [UnmanagedCallersOnly(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvStdcall) })]
+            static int GetPropertyCount(IntPtr self, uint* count)
+            {
+                *count = (uint)Of(self).Props.Count;
+                return 0;
+            }
+
+            [UnmanagedCallersOnly(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvStdcall) })]
+            static int GetProperty(IntPtr self, uint index, IntPtr* value)
+            {
+                *value = IntPtr.Zero;
+                var props = Of(self).Props;
+                if (index >= props.Count) return E_INVALIDARG;
+                try { *value = NativePropVal.Create(props[(int)index]); return 0; }
+                catch (Exception ex) { return ex.HResult; }
+            }
+
+            [UnmanagedCallersOnly(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvStdcall) })]
+            static int GetSource(IntPtr self, uint index, IntPtr* source)
+            {
+                *source = IntPtr.Zero;
+                var sources = Of(self).Sources;
+                if (index >= sources.Count) return E_INVALIDARG;
+                try { *source = WinRT.MarshalInterface<IGraphicsEffectSource>.FromManaged(sources[(int)index]); return 0; }
+                catch (Exception ex) { return ex.HResult; }
+            }
+
+            [UnmanagedCallersOnly(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvStdcall) })]
+            static int GetSourceCount(IntPtr self, uint* count)
+            {
+                *count = (uint)Of(self).Sources.Count;
+                return 0;
+            }
         }
 
         [StructLayout(LayoutKind.Sequential)] struct D2D1_SIZE_U { public uint w, h; }
