@@ -85,7 +85,7 @@ namespace Deskmate
             }
             catch (Exception)
             {
-                visual = new TextBlock { Text = Lang.T("Gambar belum tersedia — sinkronkan Google Drive"),
+                visual = new TextBlock { Text = Lang.T("Gambar belum tersedia. Sinkronkan Google Drive"),
                     TextWrapping = TextWrapping.Wrap, MaxWidth = 400 };
             }
             var container = position == null ? new InlineUIContainer(visual) : new InlineUIContainer(visual, position);
@@ -112,7 +112,7 @@ namespace Deskmate
                     continue;
                 }
                 if (!result.Ok) error = result.Status == 403
-                    ? Lang.T("Izin Google Tasks/Drive belum aktif — putuskan lalu sambungkan ulang di Pengaturan › Tugas & Kalender.")
+                    ? Lang.T("Izin Google Tasks/Drive belum aktif. Putuskan lalu sambungkan ulang di Pengaturan › Tugas & Kalender.")
                     : Lang.T("Gagal menyinkronkan gambar Google Drive");
                 return result;
             }

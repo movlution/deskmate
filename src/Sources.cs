@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
-using System.Net;
+using System.Net.Http;
 using System.Text;
 using System.Threading;
 
@@ -24,13 +24,6 @@ namespace Deskmate
     {
         public const int JsonCap = 2 * 1024 * 1024;
 
-        static Fetch()
-        {
-            // TLS 1.2+ only; legacy defaults include SSL3
-            try { ServicePointManager.SecurityProtocol = (SecurityProtocolType)(3072 | 12288); }
-            catch (Exception) { ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072; }
-        }
-
         public static FetchResult Send(string method, string url, Dictionary<string, string> headers, string body, int maxBytes, int timeoutMs)
         {
             return SendBytes(method, url, headers, body == null ? null : Encoding.UTF8.GetBytes(body), maxBytes, timeoutMs);
@@ -43,72 +36,66 @@ namespace Deskmate
             if (!Uri.TryCreate(url, UriKind.Absolute, out uri) || uri.Scheme != Uri.UriSchemeHttps) { res.Insecure = true; return res; }
             for (int hop = 0; hop <= 3; hop++)
             {
-                HttpWebResponse resp = null;
                 try
                 {
-                    var req = (HttpWebRequest)WebRequest.Create(uri);
-                    req.Method = method;
-                    req.AllowAutoRedirect = false;
-                    // Gzip only: .NET misreads zlib deflate
-                    req.AutomaticDecompression = DecompressionMethods.GZip;
-                    req.Timeout = req.ReadWriteTimeout = timeoutMs;
-                    req.UserAgent = "Deskmate/" + Island.AppVersion + " (+https://github.com/movlution/deskmate)";
-                    req.ServicePoint.Expect100Continue = false;
-                    if (headers != null)
-                        foreach (var h in headers)
+                    using (var req = new HttpRequestMessage(new HttpMethod(method), uri))
+                    {
+                        string contentType = null;
+                        if (headers != null)
                         {
-                            if (h.Key == "Content-Type") req.ContentType = h.Value;
-                            else if (h.Key == "Accept") req.Accept = h.Value;
-                            else req.Headers[h.Key] = h.Value;
+                            foreach (var h in headers)
+                            {
+                                if (string.Equals(h.Key, "Content-Type", StringComparison.OrdinalIgnoreCase)) contentType = h.Value;
+                                else req.Headers.TryAddWithoutValidation(h.Key, h.Value);
+                            }
                         }
-                    if (body != null)
-                    {
-                        var bytes = body;
-                        if (req.ContentType == null) req.ContentType = "application/json";
-                        req.ContentLength = bytes.Length;
-                        using (var s = req.GetRequestStream()) s.Write(bytes, 0, bytes.Length);
+                        if (body != null)
+                        {
+                            req.Content = new ByteArrayContent(body);
+                            req.Content.Headers.TryAddWithoutValidation("Content-Type", contentType ?? "application/json");
+                        }
+                        else if (method != "GET")
+                        {
+                            req.Content = new ByteArrayContent(new byte[0]);
+                        }
+                        using (var resp = Web.SendMessage(req, timeoutMs * 2, followRedirects: false, HttpCompletionOption.ResponseHeadersRead))
+                        {
+                            res.Status = (int)resp.StatusCode;
+                            IEnumerable<string> vals;
+                            res.RetryAfter = resp.Headers.TryGetValues("Retry-After", out vals) ? string.Join(",", vals) : "";
+                            res.ContentType = resp.Content.Headers.ContentType != null ? resp.Content.Headers.ContentType.ToString() : "";
+                            if (res.Status >= 300 && res.Status < 400 && res.Status != 304)
+                            {
+                                Uri next;
+                                string loc = resp.Headers.Location != null ? resp.Headers.Location.OriginalString : "";
+                                if (loc.Length == 0 || !Uri.TryCreate(uri, loc, out next)) return res;
+                                // Outlook: dead links redirect to errors
+                                string l = next.AbsoluteUri.ToLowerInvariant();
+                                if (l.Contains("httpcode=404") || l.Contains("errorfe.aspx") || l.Contains("olkerror")) { res.Revoked = true; res.Status = 404; return res; }
+                                if (next.Scheme != Uri.UriSchemeHttps) { res.Insecure = true; return res; }
+                                // Token or body never crosses origins
+                                bool cross = Uri.Compare(uri, next, UriComponents.SchemeAndServer, UriFormat.SafeUnescaped, StringComparison.OrdinalIgnoreCase) != 0;
+                                if (cross && (method != "GET" || (headers != null && headers.ContainsKey("Authorization")))) return res;
+                                if (res.Status == 303) { method = "GET"; body = null; }
+                                uri = next;
+                                continue;
+                            }
+                            Read(resp, res, maxBytes, timeoutMs * 2);
+                            return res;
+                        }
                     }
-                    else if (method != "GET") req.ContentLength = 0;
-                    try { resp = (HttpWebResponse)req.GetResponse(); }
-                    catch (WebException ex)
-                    {
-                        resp = ex.Response as HttpWebResponse;
-                        if (resp == null) { res.Status = 0; return res; }
-                    }
-                    res.Status = (int)resp.StatusCode;
-                    res.RetryAfter = resp.Headers["Retry-After"] ?? "";
-                    res.ContentType = resp.ContentType ?? "";
-                    if (res.Status >= 300 && res.Status < 400 && res.Status != 304)
-                    {
-                        Uri next;
-                        string loc = resp.Headers["Location"] ?? "";
-                        if (loc.Length == 0 || !Uri.TryCreate(uri, loc, out next)) return res;
-                        // Outlook: dead links redirect to errors
-                        string l = next.AbsoluteUri.ToLowerInvariant();
-                        if (l.Contains("httpcode=404") || l.Contains("errorfe.aspx") || l.Contains("olkerror")) { res.Revoked = true; res.Status = 404; return res; }
-                        if (next.Scheme != Uri.UriSchemeHttps) { res.Insecure = true; return res; }
-                        // Token or body never crosses origins
-                        bool cross = Uri.Compare(uri, next, UriComponents.SchemeAndServer, UriFormat.SafeUnescaped, StringComparison.OrdinalIgnoreCase) != 0;
-                        if (cross && (method != "GET" || (headers != null && headers.ContainsKey("Authorization")))) return res;
-                        if (res.Status == 303) { method = "GET"; body = null; }
-                        uri = next;
-                        continue;
-                    }
-                    Read(resp, res, maxBytes, timeoutMs * 2);
-                    return res;
                 }
                 catch (Exception) { res.Status = 0; return res; }
-                finally { if (resp != null) resp.Close(); }
             }
             res.Status = 0;
             return res;
         }
 
         // Size cap and an overall deadline
-        static void Read(HttpWebResponse resp, FetchResult res, int max, int deadlineMs)
+        static void Read(HttpResponseMessage resp, FetchResult res, int max, int deadlineMs)
         {
             var clock = System.Diagnostics.Stopwatch.StartNew();
-            using (var s = resp.GetResponseStream())
+            using (var s = resp.Content.ReadAsStream())
             using (var ms = new MemoryStream())
             {
                 var buf = new byte[32 * 1024];

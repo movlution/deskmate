@@ -197,7 +197,7 @@ namespace Deskmate
 
                 // Agent tile, project, stats
                 var tile = new RectangleF(m, Head * s, Tile * s, Tile * s);
-                KitInk.FillRound(g, tile, 13 * s, KitInk.Group);
+                SkiaKit.DrawSquircleBox(g, tile, 13 * s, KitInk.Group);
                 KitInk.Draw(g, Ink.Str(Ink.IcoTerminal), Ink.Icons(20 * s), KitInk.Text, tile, ContentAlignment.MiddleCenter);
                 // Title and agent lines stack in measured boxes (centres 14 / 37 at 100 %)
                 float titleH = TitleH(s), subH = SubH(s);
@@ -261,14 +261,11 @@ namespace Deskmate
                     case AgentState.Waiting: c = KitInk.Text; break;
                     case AgentState.Done: c = KitInk.Sub; break;
                     case AgentState.Ready:
-                        g.DrawEllipse(KitInk.PenOf(KitInk.Sub, 1.5f * s), cx - 3.5f * s, cy - 3.5f * s, 7 * s, 7 * s);
+                        SkiaKit.DrawAgentDot(g, cx, cy, s, true, false, KitInk.Sub);
                         return;
                     default: c = KitInk.Faint; break;
                 }
-                // Live states get a soft halo
-                if (S.State == AgentState.Working || S.State == AgentState.Waiting)
-                    g.FillEllipse(KitInk.BrushOf(Color.FromArgb(56, c)), cx - 7 * s, cy - 7 * s, 14 * s, 14 * s);
-                g.FillEllipse(KitInk.BrushOf(c), cx - 4 * s, cy - 4 * s, 8 * s, 8 * s);
+                SkiaKit.DrawAgentDot(g, cx, cy, s, false, S.State == AgentState.Working || S.State == AgentState.Waiting, c);
             }
 
             // Segment per step, like the Agen page
@@ -277,18 +274,13 @@ namespace Deskmate
                 int n = S.Plan.Count;
                 var rest = Ink.Mix(KitInk.Window, KitInk.Text, Ink.Light ? 0.12f : 0.16f);
                 var live = Ink.Mix(rest, KitInk.Accent, 0.5f);
-                if (n > 14 || r.Width < (4 * n - 3) * s)
+                int[] statuses = null;
+                if (n <= 14 && r.Width >= (4 * n - 3) * s)
                 {
-                    KitInk.FillRound(g, r, r.Height / 2, rest);
-                    KitInk.FillRound(g, new RectangleF(r.X, r.Y, Math.Max(r.Height, r.Width * PlanDone(S) / n), r.Height), r.Height / 2, KitInk.Accent);
-                    return;
+                    statuses = new int[n];
+                    for (int i = 0; i < n; i++) statuses[i] = S.Plan[i].Status;
                 }
-                float gap = 3 * s, w = (r.Width - gap * (n - 1)) / n;
-                for (int i = 0; i < n; i++)
-                {
-                    int st = S.Plan[i].Status;
-                    KitInk.FillRound(g, new RectangleF(r.X + i * (w + gap), r.Y, w, r.Height), r.Height / 2, st == 2 ? KitInk.Accent : st == 1 ? live : rest);
-                }
+                SkiaKit.DrawPlanBar(g, r, s, n, PlanDone(S), statuses, rest, live, KitInk.Accent);
             }
 
             // Rings per window, wrapping to rows; model and freshness right of the last
@@ -297,7 +289,7 @@ namespace Deskmate
                 Isle.QuotaTexts();
                 float rowH = QuotaRowH(s);
                 var card = new RectangleF(cardX, cardY, cardW, QuotaRows(q, s) * rowH);
-                KitInk.FillRound(g, card, 12 * s, KitInk.Group);
+                SkiaKit.DrawSquircleBox(g, card, 12 * s, KitInk.Group);
                 var lf = Ink.Text(13f * s);
                 var pf = Ink.Semi(13f * s);
                 var rf = Ink.Text(11.5f * s);
@@ -320,9 +312,7 @@ namespace Deskmate
                         low = top + (h1 + h2) / 2;
                     }
                     float r = 11 * s, rx = x + r;
-                    g.DrawEllipse(KitInk.PenOf(track, 3 * s), rx - r, cy - r, r * 2, r * 2);
-                    if (!w.Stale && w.Pct > 0)
-                        g.DrawArc(KitInk.PenOf(KitInk.Accent, 3 * s), rx - r, cy - r, r * 2, r * 2, -90, Math.Max(2f, 360f * Math.Min(1f, w.Pct / 100f)));
+                    SkiaKit.DrawQuotaGauge(g, rx, cy, r, 3 * s, track, KitInk.Accent, w.Stale ? 0f : w.Pct / 100f);
                     bool hot = !w.Stale && w.Pct >= 80;
                     float lx = x + 2 * r + 12 * s;
                     float available = Math.Max(0, edge - lx);

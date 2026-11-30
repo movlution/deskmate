@@ -15,8 +15,8 @@ namespace Deskmate
         readonly KitPopup done = new KitPopup { AccessibleName = Lang.T("Status") };
         readonly Label statusLabel = new Label { Text = Lang.T("Status"), AutoSize = true };
         readonly Label dueLabel = new Label { Text = Lang.T("Tenggat"), AutoSize = true };
-        readonly Panel titleFrame = new Panel { BorderStyle = BorderStyle.FixedSingle };
-        readonly Panel noteFrame = new Panel { BorderStyle = BorderStyle.FixedSingle };
+        readonly Panel titleFrame = new Panel { BorderStyle = BorderStyle.None };
+        readonly Panel noteFrame = new Panel { BorderStyle = BorderStyle.None };
         readonly Label warning = new Label { AutoSize = false };
         bool titleInvalid;
         readonly KitButton save = new KitButton { Text = Lang.T("Simpan"), Primary = true };
@@ -142,6 +142,15 @@ namespace Deskmate
             tips.SetToolTip(tableMenu, Lang.T("Klik sel untuk mengatur tabel"));
             title.BorderStyle = BorderStyle.None;
             titleLabel.Visible = false;
+            Action<Panel> hookFrame = f => f.Paint += delegate(object sender, PaintEventArgs e)
+            {
+                KitInk.Smooth(e.Graphics);
+                var r = new RectangleF(0.5f, 0.5f, f.Width - 1.5f, f.Height - 1.5f);
+                Color edge = Ink.HighContrast ? SystemColors.WindowText : Ink.Tactile ? KitInk.InkEdge : KitInk.Line;
+                SkiaKit.DrawTactilePlate(e.Graphics, r, Ink.RadiusControl * Ui, KitInk.Group, Ui, 0f, edge, Ink.Tactile ? 1.35f : 1f, shadow: false);
+            };
+            hookFrame(titleFrame);
+            hookFrame(noteFrame);
             titleFrame.Controls.Add(title);
             noteFrame.Controls.AddRange(new Control[] { ribbon, notesBox });
             ribbon.Controls.AddRange(new Control[] { bold, italic, sep1, blocks, sep2, addImage, addTable, tableMenu, ribbonLine });
@@ -258,7 +267,7 @@ namespace Deskmate
             float titleSize = 24 * Ui * Ink.TextScale;
             var priorTitle = fTitle;
             if (fTitle == null || fTitle.Size != titleSize)
-                fTitle = new Font(Ink.MenuFamily, titleSize, FontStyle.Bold, GraphicsUnit.Pixel);
+                fTitle = Ink.MakeUiFont(titleSize, FontStyle.Bold, GraphicsUnit.Pixel);
             Font = uiFont;
             BackColor = KitInk.Window;
             ForeColor = KitInk.Text;
@@ -277,9 +286,10 @@ namespace Deskmate
                 ClientSize = new Size(Math.Min(ClientSize.Width, room.Width), Math.Min(ClientSize.Height, room.Height));
             Native.ThemeScroll(canvas);
             // Grey canvas, raised sheet: the sheet is the only bright surface
-            ribbon.BackColor = footerBar.BackColor = KitInk.Window;
+            footerBar.BackColor = KitInk.Window;
             canvas.BackColor = page.BackColor = KitInk.Window;
-            titleFrame.BackColor = noteFrame.BackColor = KitInk.Group;
+            titleFrame.BackColor = noteFrame.BackColor = KitInk.Window;
+            ribbon.BackColor = KitInk.Group;
             title.BackColor = KitInk.Group;
             title.ForeColor = KitInk.Text;
             warning.BackColor = KitInk.Window;
@@ -355,7 +365,7 @@ namespace Deskmate
             notesLabel.Location = new Point(margin, y);
             y += Math.Max(Px(23), notesLabel.PreferredHeight + Px(2));
             noteFrame.SetBounds(margin, y, width, Math.Max(1, footTop - y - margin));
-            int rw = noteFrame.ClientSize.Width, btn = blocks.PreferredControlHeight(Px(30), Ui), inset = Px(8), x = inset, top = inset;
+            int padF = Px(3), rw = Math.Max(1, noteFrame.ClientSize.Width - padF * 2), btn = blocks.PreferredControlHeight(Px(30), Ui), inset = Px(8), x = inset, top = inset;
             foreach (Control tool in ribbonTools)
             {
                 bool separator = tool == sep1 || tool == sep2;
@@ -367,9 +377,9 @@ namespace Deskmate
             }
             int ribbonH = top + btn + inset;
             noteFrame.Height = Math.Max(ribbonH + Px(110), footTop - y - margin);
-            ribbon.SetBounds(0, 0, rw, ribbonH);
+            ribbon.SetBounds(padF, padF, rw, ribbonH);
             ribbonLine.SetBounds(0, ribbonH - line, rw, line);
-            notesBox.SetBounds(0, ribbonH, rw, Math.Max(1, noteFrame.ClientSize.Height - ribbonH));
+            notesBox.SetBounds(padF, padF + ribbonH, rw, Math.Max(1, noteFrame.ClientSize.Height - ribbonH - padF * 2));
 
             return Math.Max(footTop, noteFrame.Bottom + margin);
         }

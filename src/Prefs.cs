@@ -70,6 +70,21 @@ namespace Deskmate
             ApplyThemeMode();
         }
 
+        string StylePreset { get { return string.Equals(settings.Get("style.preset", "tactile"), "calm", StringComparison.OrdinalIgnoreCase) ? "calm" : "tactile"; } }
+
+        void SetStylePreset(string preset)
+        {
+            string p = string.Equals(preset, "calm", StringComparison.OrdinalIgnoreCase) ? "calm" : "tactile";
+            settings.Set("style.preset", p);
+            settings.Save();
+            Ink.SetStyle(p);
+            WallMaterial();
+            ResetFrost();
+            RefreshDocks();
+            KitWindow.BroadcastThemeChange();
+            Kick();
+        }
+
         bool ThemeLight()
         {
             string mode = ThemeMode();
@@ -138,6 +153,7 @@ namespace Deskmate
             else if (key == "capture.show") ApplyGlass();
             else if (key == "shelf" || key == "convert") InitShelfDrop();
             else if (key == "wall.sync") WallToggle(on);
+            else if (key == "look.pattern") { Ink.SetPattern(on); KitWindow.BroadcastThemeChange(); }
             else if (key == "ingat" || key == "ingat.clip") ApplyIngat();
             else if (key == "weather") RefreshWeather(!on);
             else if (key.StartsWith("dockbar.", StringComparison.Ordinal)) ApplyDock();

@@ -89,7 +89,7 @@ namespace Deskmate
                 }
             }
 
-            System.Windows.Forms.Timer fetchTick;
+            Timer fetchTick;
 
             void OfflineRows(Action<KitRow> add, bool remote)
             {
@@ -116,7 +116,7 @@ namespace Deskmate
                     add(row);
                     if (fetchTick == null)
                     {
-                        fetchTick = new System.Windows.Forms.Timer { Interval = 300 };
+                        fetchTick = new Timer { Interval = 300 };
                         FormClosed += delegate { fetchTick.Stop(); fetchTick.Dispose(); };
                     }
                     fetchTick.Tick -= FetchTickHandler;
@@ -337,9 +337,11 @@ namespace Deskmate
             var g = e.Graphics;
             if (well.Width <= 0) return;
             KitInk.Smooth(g);
+            float s = Ui;
             bool focused = Array.Exists(boxes, b => b.Focused);
-            KitInk.FillRound(g, well, Ink.RadiusControl * Ui, KitInk.Group);
-            KitInk.StrokeRound(g, well, Ink.RadiusControl * Ui, focused ? KitInk.Focus : KitInk.Line, focused ? 1.5f * Ui : 1f);
+            Color edge = focused ? KitInk.Focus : Ink.Tactile && !Ink.HighContrast ? KitInk.InkEdge : KitInk.Line;
+            var wr = new RectangleF(0.5f, 0.5f, well.Width - 1.5f, well.Height - 1.5f);
+            SkiaKit.DrawSquircleBox(g, wr, Ink.RadiusControl * s, KitInk.Group, edge, (focused ? 1.6f : Ink.Tactile && !Ink.HighContrast ? 1.3f : 1f) * s);
         }
 
         void Save()

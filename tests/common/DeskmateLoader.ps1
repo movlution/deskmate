@@ -9,7 +9,7 @@ Add-Type -AssemblyName System.Windows.Forms
 # 1. Architecture Validation
 function Assert-DeskmateArchitecture {
     if ([IntPtr]::Size -ne 8) {
-        throw "Deskmate E2E Test Runner requires 64-bit PowerShell ([IntPtr]::Size == 8). You are currently running in a 32-bit (x86) process. Please launch 64-bit PowerShell (e.g. C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe)."
+        throw "Deskmate E2E Test Runner requires 64-bit PowerShell ([IntPtr]::Size == 8). You are currently running in a 32-bit (x86) process. Please launch 64-bit pwsh."
     }
 }
 
@@ -31,17 +31,26 @@ function Find-DeskmateBinary {
             throw "Test binary not found: $requested"
         }
         $resolved = (Resolve-Path -LiteralPath $requested).Path
-        if ([IO.Path]::GetExtension($resolved) -ine ".exe") {
-            throw "Test binary must be an .exe file: $resolved"
+        $ext = [IO.Path]::GetExtension($resolved)
+        if ($ext -ine ".exe" -and $ext -ine ".dll") {
+            throw "Test binary must be an .exe or .dll file: $resolved"
         }
         return $resolved
     }
 
     $projectRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-    $candidateLocations = @(
-        (Join-Path $projectRoot "Deskmate.exe"),
-        (Join-Path (Get-Location) "Deskmate.exe")
-    )
+    $candidateLocations = if ($PSVersionTable.PSEdition -eq 'Core') {
+        @(
+            (Join-Path $projectRoot "bin\Release\net10.0-windows10.0.19041.0\Deskmate.dll"),
+            (Join-Path $projectRoot "Deskmate.exe"),
+            (Join-Path (Get-Location) "Deskmate.exe")
+        )
+    } else {
+        @(
+            (Join-Path $projectRoot "Deskmate.exe"),
+            (Join-Path (Get-Location) "Deskmate.exe")
+        )
+    }
 
     foreach ($loc in $candidateLocations) {
         if (Test-Path -LiteralPath $loc -PathType Leaf) {
@@ -60,7 +69,7 @@ function Initialize-DeskmateLoader {
 
     $binPath = Find-DeskmateBinary $Path
     if (-not $binPath) {
-        throw "Deskmate.exe not found. Please run 'build.cmd' at the project root to compile Deskmate.exe before running tests."
+        throw "Deskmate assembly not found. Please run 'dotnet build Deskmate.csproj -c Release' or 'build.cmd' at the project root before running tests."
     }
 
     if ($global:DeskmateAssembly -and (-not $ForceReload)) {
@@ -74,6 +83,16 @@ function Initialize-DeskmateLoader {
     $global:DeskmateAssemblyPath = $binPath
     $global:DeskmateAssembly = [System.Reflection.Assembly]::LoadFrom($binPath)
     return $global:DeskmateAssembly
+}
+
+function Get-DeskmateExecutable {
+    param([string]$BinaryPath = $global:DeskmateAssemblyPath)
+    if (-not $BinaryPath) { $BinaryPath = Find-DeskmateBinary }
+    if ($BinaryPath -and [IO.Path]::GetExtension($BinaryPath) -ieq ".dll") {
+        $apphost = [IO.Path]::ChangeExtension($BinaryPath, ".exe")
+        if (Test-Path -LiteralPath $apphost) { return $apphost }
+    }
+    return $BinaryPath
 }
 
 # Auto-initialize loader if Deskmate.exe exists

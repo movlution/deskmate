@@ -31,7 +31,7 @@ namespace Deskmate
         uint imageClipSequence;
         List<ClipItem> VisibleClips { get { return showImageClips ? imageClips : clips; } }
         readonly Spring clipScroll = new Spring(0, 300, 34, 0.2f);
-        readonly System.Windows.Forms.Timer clipRetry = new System.Windows.Forms.Timer { Interval = 120 };
+        readonly Timer clipRetry = new Timer { Interval = 120 };
         bool clipListening;
 
         [DllImport("user32.dll", SetLastError = true)] static extern bool AddClipboardFormatListener(IntPtr hwnd);
@@ -325,7 +325,7 @@ namespace Deskmate
             var st = g.Save();
             g.IntersectClip(area);
             float cableY = area.Y + 8;
-            g.DrawLine(p.P(Ink.A(p.T.Text, 0.36f), 1.4f), area.Left, cableY, area.Right, cableY);
+            p.DrawLine(Ink.A(p.T.Text, 0.36f), 1.4f, area.Left, cableY, area.Right, cableY);
             float x = area.X + 4 - Math.Min(clipScroll.Value, max);
             clipLift.Target = 0;
             for (int i = 0; i < list.Count; i++, x += ClipPitch)
@@ -407,7 +407,7 @@ namespace Deskmate
             {
                 var b = ClipEditRect(card);
                 var fill = Ink.Mix(Color.FromArgb(255, p.T.Bg), p.T.Text, Pressed(edit) ? 0.24f : Hover(edit) ? 0.18f : 0.09f);
-                p.FillRound(b, 12, fill);
+                p.FillRound(b, Ink.RadiusControl, fill);
                 p.TextCenter(Lang.T("Edit"), Ink.Semi(11.5f), p.T.Text, b.X + b.Width / 2, b.Y + b.Height / 2);
             }
             Color pin = p.T.IsDark ? Color.FromArgb(212, 184, 143) : Color.FromArgb(146, 110, 72);

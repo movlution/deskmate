@@ -1,5 +1,5 @@
 # run_feature_checks.ps1
-# Compiles and runs passive feature checks that need an isolated STA process.
+# Compiles and runs passive feature checks against .NET 10 LTS in an isolated STA process.
 # Usage: .\tests\run_feature_checks.ps1
 
 [CmdletBinding()]
@@ -8,8 +8,8 @@ param()
 $ErrorActionPreference = "Stop"
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $buildCmd = Join-Path $projectRoot "build.cmd"
-$powershell = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
-if (-not (Test-Path -LiteralPath $powershell)) { $powershell = "powershell.exe" }
+$pwsh = (Get-Command pwsh -ErrorAction SilentlyContinue).Source
+if (-not $pwsh) { $pwsh = (Get-Process -Id $PID).Path }
 
 $checks = @(
     @{ Name = "Task note images"; Source = Join-Path $PSScriptRoot "task_note_images_check.cs"; Type = "TaskNoteImagesCheck" },
@@ -32,11 +32,14 @@ $checks = @(
     @{ Name = "Dock flush bottom"; Source = Join-Path $PSScriptRoot "dock_flush_check.cs"; Type = "DockFlushCheck" },
     @{ Name = "Dock reserve"; Source = Join-Path $PSScriptRoot "dock_reserve_check.cs"; Type = "DockReserveCheck" },
     @{ Name = "Dock compact & height"; Source = Join-Path $PSScriptRoot "dock_compact_check.cs"; Type = "DockCompactCheck" },
-    @{ Name = "Dock shell filter"; Source = Join-Path $PSScriptRoot "dock_shell_filter_check.cs"; Type = "DockShellFilterCheck" }
+    @{ Name = "Dock shell filter"; Source = Join-Path $PSScriptRoot "dock_shell_filter_check.cs"; Type = "DockShellFilterCheck" },
+    @{ Name = "Start search"; Source = Join-Path $PSScriptRoot "start_search_check.cs"; Type = "Island+StartSearchCheck" },
+    @{ Name = "Lang.en completeness"; Source = Join-Path $PSScriptRoot "lang_en_check.cs"; Type = "LangEnCheck" }
 )
 
 $temporary = New-Object System.Collections.Generic.List[string]
 $previousDir = $env:DESKMATE_DIR
+$previousRoot = $env:DESKMATE_ROOT
 $failure = $null
 
 function Invoke-Captured([string]$file, [string]$arguments) {
@@ -60,18 +63,21 @@ try {
     foreach ($check in $checks) {
         if (-not (Test-Path -LiteralPath $check.Source)) { throw "Check source not found: $($check.Source)" }
         $stamp = [Guid]::NewGuid().ToString("N")
-        $exe = Join-Path $env:TEMP ("Deskmate-feature-$stamp.exe")
+        $outDir = Join-Path $env:TEMP ("Deskmate-feature-$stamp")
+        $exe = Join-Path $outDir "Deskmate.exe"
+        $dll = Join-Path $outDir "Deskmate.dll"
         $data = Join-Path $env:TEMP ("Sentinel\feature-$stamp")
         $runner = Join-Path $env:TEMP ("Deskmate-feature-$stamp.ps1")
-        $temporary.Add($exe)
+        $temporary.Add($outDir)
         $temporary.Add($data)
         $temporary.Add($runner)
+        New-Item -ItemType Directory -Path $outDir -Force | Out-Null
         New-Item -ItemType Directory -Path $data -Force | Out-Null
 
         Write-Host "[BUILD] $($check.Name)" -ForegroundColor Cyan
         $buildArgs = '/c ""{0}" "{1}" "{2}""' -f $buildCmd, $exe, $check.Source
         $build = Invoke-Captured "cmd.exe" $buildArgs
-        if ($build.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $exe)) {
+        if ($build.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $dll)) {
             throw "Build failed for $($check.Name)`n$($build.Output)"
         }
         if ($build.Output -match 'warning CS|error CS') {
@@ -97,8 +103,9 @@ try {
 
         Write-Host "[CHECK] $($check.Name)" -ForegroundColor Cyan
         $env:DESKMATE_DIR = $data
-        $runArgs = '-NoProfile -STA -ExecutionPolicy Bypass -File "{0}" "{1}" "{2}"' -f $runner, $exe, $check.Type
-        $run = Invoke-Captured $powershell $runArgs
+        $env:DESKMATE_ROOT = $projectRoot
+        $runArgs = '-NoProfile -STA -ExecutionPolicy Bypass -File "{0}" "{1}" "{2}"' -f $runner, $dll, $check.Type
+        $run = Invoke-Captured $pwsh $runArgs
         if ($run.ExitCode -ne 0) { throw "$($check.Name) failed`n$($run.Output)" }
         Write-Host "[PASS] $($run.Output)" -ForegroundColor Green
     }
@@ -106,6 +113,7 @@ try {
     $failure = $_
 } finally {
     $env:DESKMATE_DIR = $previousDir
+    $env:DESKMATE_ROOT = $previousRoot
     foreach ($path in $temporary) { Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction SilentlyContinue }
 }
 

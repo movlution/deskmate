@@ -25,8 +25,8 @@ namespace Deskmate
         bool dictHandsFree, keyDown, keyCombo, finishOnUp, dictCommand;
         DateTime keyDownUtc, lastTapUtc, dictStartUtc;
         Words words;
-        readonly System.Windows.Forms.Timer holdTimer = new System.Windows.Forms.Timer { Interval = (int)(HoldStartSec * 1000) };
-        readonly System.Windows.Forms.Timer dictCap = new System.Windows.Forms.Timer { Interval = 1000 };
+        readonly Timer holdTimer = new Timer { Interval = (int)(HoldStartSec * 1000) };
+        readonly Timer dictCap = new Timer { Interval = 1000 };
         readonly float[] dictLevels = new float[30];
         int dictLevelAt;
         double dictLevelT;
@@ -485,14 +485,13 @@ namespace Deskmate
         {
             if (k >= 1) { p.Text(text, Ink.Semi(13.5f), p.T.Text, area.X, cy, area.Width, StringAlignment.Near); return; }
             float edge = 36, front = area.X + (area.Width + edge) * k;
-            using (var b = new LinearGradientBrush(new PointF(front - edge, 0), new PointF(front + 0.01f, 0), p.T.Text, Color.FromArgb(0, p.T.Text)))
-            {
-                b.WrapMode = WrapMode.TileFlipX;
-                var st = g.Save();
-                g.SetClip(new RectangleF(area.X - 1, area.Y, front - area.X + 1, area.Height), CombineMode.Intersect);
-                p.Text(text, Ink.Semi(13.5f), b, area.X, cy, area.Width, StringAlignment.Near);
-                g.Restore(st);
-            }
+            float keep = p.Alpha;
+            p.Alpha = keep * Ease.Clamp01(k * 1.4f);
+            var st = g.Save();
+            g.SetClip(new RectangleF(area.X - 1, area.Y, Math.Max(1f, front - area.X + 1), area.Height), CombineMode.Intersect);
+            p.Text(text, Ink.Semi(13.5f), p.T.Text, area.X, cy, area.Width, StringAlignment.Near);
+            g.Restore(st);
+            p.Alpha = keep;
         }
 
         // Voice level as a rolling strip

@@ -159,13 +159,10 @@ namespace Deskmate
                                 path.AddArc(0.5f, 0.5f, r * 2, r * 2, 90, 180);
                                 path.AddArc(w - 1.5f - r * 2, 0.5f, r * 2, r * 2, 270, 180);
                                 path.CloseFigure();
-                                using (var fill = new SolidBrush(Color.FromArgb(205, 22, 22, 26)))
-                                    g.FillPath(fill, path);
-                                using (var edge = new Pen(Color.FromArgb(60, 255, 255, 255), 1f))
-                                    g.DrawPath(edge, path);
+                                g.FillPath(KitInk.BrushOf(Color.FromArgb(205, 22, 22, 26)), path);
+                                g.DrawPath(KitInk.PenOf(Color.FromArgb(60, 255, 255, 255), 1f), path);
                             }
-                            using (var ink = new SolidBrush(Color.White))
-                                g.DrawString(text, font, ink, new RectangleF(0, 0, w, h), sf);
+                            g.DrawString(text, font, KitInk.BrushOf(Color.White), new RectangleF(0, 0, w, h), sf);
                         }
                         hbmp = bmp.GetHbitmap(Color.FromArgb(0));
                     }

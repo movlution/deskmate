@@ -31,7 +31,7 @@ namespace Deskmate
         void SetupOnFirstRun()
         {
             if (!settings.Fresh || settings.GetBool("setup.done", false)) return;
-            var wait = new System.Windows.Forms.Timer { Interval = 1800 };
+            var wait = new Timer { Interval = 1800 };
             wait.Tick += delegate { wait.Stop(); wait.Dispose(); StartSetup(); };
             wait.Start();
         }

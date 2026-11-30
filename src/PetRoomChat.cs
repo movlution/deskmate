@@ -266,7 +266,7 @@ namespace Deskmate
                         y += hh + Px(3);
                     }
                     var body = new Rectangle(bx, y, r.BodyW, r.BodyH);
-                    KitInk.FillRound(g, body, Math.Min(Px(Ink.RadiusControl), body.Height * 0.36f), l.Mine ? mine : theirs);
+                    SkiaKit.DrawSquircleBox(g, body, Math.Min(Px(Ink.RadiusControl), body.Height * 0.36f), l.Mine ? mine : theirs);
                     TextRenderer.DrawText(g, r.Shown, textFont, new Rectangle(bx + PadX, y + PadY, r.BodyW - PadX * 2, r.BodyH - PadY * 2), fore, Wrap);
                 }
 
@@ -280,7 +280,7 @@ namespace Deskmate
                     int track = view - Px(8);
                     int barH = Math.Max(Px(20), (int)((long)track * view / Math.Max(1, contentH)));
                     int barY = Px(4) + (int)((long)(track - barH) * scrollY / MaxScroll);
-                    KitInk.FillRound(g, new RectangleF(ClientSize.Width - Px(4), barY, Px(3), barH), Px(1.5f), Color.FromArgb(110, dim));
+                    SkiaKit.DrawSquircleBox(g, new RectangleF(ClientSize.Width - Px(4), barY, Px(3), barH), Px(1.5f), Color.FromArgb(110, dim));
                 }
 
                 jump = Rectangle.Empty;
@@ -291,7 +291,7 @@ namespace Deskmate
                     int tw = TextRenderer.MeasureText(label, nameFont, Size.Empty, Fit).Width;
                     int iw = Px(12), ph = Px(24), pw = Px(12) + tw + Px(4) + iw + Px(10);
                     jump = new Rectangle((w - pw) / 2, view - ph - Px(8), pw, ph);
-                    KitInk.FillRound(g, jump, ph * 0.35f, accent);
+                    SkiaKit.DrawSquircleBox(g, jump, ph * 0.35f, accent);
                     TextRenderer.DrawText(g, label, nameFont, new Rectangle(jump.X + Px(12), jump.Y, tw, ph), onAccent, One);
                     KitInk.Draw(g, Ink.Str('\uE70D'), icon, onAccent, new RectangleF(jump.Right - Px(10) - iw, jump.Y, iw, ph), ContentAlignment.MiddleCenter);
                 }
@@ -302,9 +302,7 @@ namespace Deskmate
                 if (r.Height <= 0 || r.Width <= 0) return;
                 var solid = BackColor;
                 var clear = Color.FromArgb(0, solid);
-                using (var b = new System.Drawing.Drawing2D.LinearGradientBrush(new Rectangle(r.X, r.Y - 1, r.Width, r.Height + 2),
-                    top ? solid : clear, top ? clear : solid, System.Drawing.Drawing2D.LinearGradientMode.Vertical))
-                    g.FillRectangle(b, r);
+                SkiaKit.DrawLinearGradientRect(g, r, new PointF(r.X, r.Y - 1), new PointF(r.X, r.Bottom + 1), new[] { top ? solid : clear, top ? clear : solid });
             }
 
             protected override AccessibleObject CreateAccessibilityInstance() { return new Access(this); }

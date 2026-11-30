@@ -161,9 +161,18 @@ namespace Deskmate
                     g.FillPath(p.B(Ink.A(Ink.Veil, veilA)), path);
                     Sheen(r, kind);
                     g.Restore(st);
+                    if (Ink.Tactile && !Glass && !Ink.HighContrast)
+                    {
+                        if (radius > 0)
+                        {
+                            var ir = RectangleF.Inflate(r, -0.75f, -0.75f);
+                            p.StrokeRound(ir, Math.Max(1f, radius - 0.75f), KitInk.InkEdge, 1.5f);
+                        }
+                        else p.DrawLine(KitInk.InkEdge, 1.5f, r.X, r.Y + 0.75f, r.Right, r.Y + 0.75f);
+                    }
                     // The tinted dock has a feathered edge; a crisp rim would draw
                     // a second, harder outline over it.
-                    if (!tinted) RimLight(r, path, kind);
+                    if (!tinted && !(Ink.Tactile && !Glass)) RimLight(r, path, kind);
                     Rim(r, radius);
                 }
             }
@@ -215,14 +224,10 @@ namespace Deskmate
             // bright stop in the middle lit the bar's waist and read as a seam across the dock.
             void RimLight(RectangleF r, GraphicsPath path, GlassKind kind)
             {
-                using (var lg = new LinearGradientBrush(new RectangleF(r.X, r.Y, r.Width, Math.Max(1f, r.Height)), p.T.Highlight, p.T.Highlight, 90f))
-                {
-                    var cb = new ColorBlend(2);
-                    cb.Colors = new[] { Color.FromArgb(GlassRecipe.DockRimTop(kind, Ink.Light), p.T.Highlight), Color.FromArgb(GlassRecipe.DockRimBottom(kind, Ink.Light), p.T.Highlight) };
-                    cb.Positions = new[] { 0f, 1f };
-                    lg.InterpolationColors = cb;
-                    using (var pen = new Pen(lg, 1f)) g.DrawPath(pen, path);
-                }
+                SkiaKit.DrawLinearStrokePath(g, path,
+                    new PointF(r.X, r.Y), new PointF(r.X, r.Y + Math.Max(1f, r.Height)),
+                    new[] { Color.FromArgb(GlassRecipe.DockRimTop(kind, Ink.Light), p.T.Highlight), Color.FromArgb(GlassRecipe.DockRimBottom(kind, Ink.Light), p.T.Highlight) },
+                    new[] { 0f, 1f }, 1f);
             }
 
             static GraphicsPath Box(RectangleF r)
@@ -238,8 +243,9 @@ namespace Deskmate
             // per-icon plate already marks the pointer, which is what a dock is supposed to do.
             void Sheen(RectangleF r, GlassKind kind)
             {
-                using (var lg = new LinearGradientBrush(new RectangleF(r.X, r.Y - 1, r.Width, r.Height + 2), Color.FromArgb(GlassRecipe.Sheen(kind, Ink.Light), p.T.Highlight), Color.FromArgb(0, p.T.Highlight), 90f))
-                    g.FillRectangle(lg, r.X, r.Y, r.Width, r.Height);
+                SkiaKit.DrawLinearGradientRect(g, r,
+                    new PointF(r.X, r.Y - 1f), new PointF(r.X, r.Bottom + 1f),
+                    new[] { Color.FromArgb(GlassRecipe.Sheen(kind, Ink.Light), p.T.Highlight), Color.FromArgb(0, p.T.Highlight) });
             }
 
             // Top edge catches the light near the pointer
@@ -249,15 +255,12 @@ namespace Deskmate
                 float span = Math.Max(60, r.Height * 1.5f);
                 float a = Math.Max(r.Left + radius * 0.7f, mouseX - span), b = Math.Min(r.Right - radius * 0.7f, mouseX + span);
                 if (b - a < 2) return;
-                using (var lg = new LinearGradientBrush(new PointF(mouseX - span, 0), new PointF(mouseX + span, 0), Color.FromArgb(0, p.T.Highlight), Color.FromArgb(0, p.T.Highlight)))
-                {
-                    var blend = new ColorBlend(3);
-                    int peak = (int)(hover.Value * (Ink.Light ? 230 : 150));
-                    blend.Colors = new[] { Color.FromArgb(0, p.T.Highlight), Color.FromArgb(peak, p.T.Highlight), Color.FromArgb(0, p.T.Highlight) };
-                    blend.Positions = new[] { 0f, 0.5f, 1f };
-                    lg.InterpolationColors = blend;
-                    using (var pen = new Pen(lg, 1.3f)) g.DrawLine(pen, a, r.Top + 0.65f, b, r.Top + 0.65f);
-                }
+                int peak = (int)(hover.Value * (Ink.Light ? 230 : 150));
+                SkiaKit.DrawLinearLine(g,
+                    new PointF(a, r.Top + 0.65f), new PointF(b, r.Top + 0.65f),
+                    new PointF(mouseX - span, 0), new PointF(mouseX + span, 0),
+                    new[] { Color.FromArgb(0, p.T.Highlight), Color.FromArgb(peak, p.T.Highlight), Color.FromArgb(0, p.T.Highlight) },
+                    new[] { 0f, 0.5f, 1f }, 1.3f);
             }
 
             void Hit(RectangleF r, string id, Action act, Action menu)
@@ -275,7 +278,7 @@ namespace Deskmate
                     if (s.Sep)
                     {
                         float cx = s.Icon.X + s.Icon.Width / 2;
-                        g.DrawLine(p.P(Ink.A(p.T.Line, s.Show * 1.6f), 1f), cx, s.Icon.Top, cx, s.Icon.Bottom);
+                        p.DrawLine(Ink.A(p.T.Line, s.Show * 1.6f), 1f, cx, s.Icon.Top, cx, s.Icon.Bottom);
                         continue;
                     }
                     if (s.App == null) DrawSys(s);
@@ -307,6 +310,8 @@ namespace Deskmate
                 Color baseFill = dropOn ? Ink.Mix(p.T.FillHover, Ink.A(p.T.Accent, 0.4f), 0.6f) : startOpen ? Ink.Mix(p.T.FillHover, Ink.A(p.T.Accent, 0.32f), 0.4f) : hot ? p.T.FillHover : p.T.Fill;
                 Color tileFill = press > 0.001f ? Ink.Mix(baseFill, p.T.FillPressed, press) : baseFill;
                 p.FillRound(plateRect, Math.Min(plateRect.Width, plateRect.Height) * PlateK, tileFill);
+                if (Ink.Tactile && !Ink.HighContrast)
+                    p.StrokeRound(plateRect, Math.Min(plateRect.Width, plateRect.Height) * PlateK, hot || startOpen ? KitInk.InkEdge : Ink.A(KitInk.InkEdge, 0.45f), 1.15f);
                 if (keyMode && keySel == id) FocusRing(s.Icon);
                 if (s.Id == "start" && !Anim.Reduced && startPulseUtc > DateTime.MinValue)
                 {
@@ -465,7 +470,7 @@ namespace Deskmate
                 deckPip[1] = new PointF(x + rx, y);
                 deckPip[2] = new PointF(x, y + ry);
                 deckPip[3] = new PointF(x - rx, y);
-                g.FillPolygon(p.B(color), deckPip);
+                p.FillPolygon(color, deckPip);
             }
 
             // Apps and system buttons sit on one tile shape
@@ -477,7 +482,10 @@ namespace Deskmate
             void Plate(RectangleF plate, bool hot, bool down, float alpha)
             {
                 p.Alpha = Ease.Clamp01(alpha);
-                p.FillRound(plate, Math.Min(plate.Width, plate.Height) * PlateK, down ? p.T.FillPressed : hot ? p.T.FillHover : p.T.Fill);
+                float pr = Math.Min(plate.Width, plate.Height) * PlateK;
+                p.FillRound(plate, pr, down ? p.T.FillPressed : hot ? p.T.FillHover : p.T.Fill);
+                if (Ink.Tactile && !Ink.HighContrast)
+                    p.StrokeRound(plate, pr, hot || down ? KitInk.InkEdge : Ink.A(KitInk.InkEdge, 0.42f), 1.1f);
                 p.Alpha = 1;
             }
 

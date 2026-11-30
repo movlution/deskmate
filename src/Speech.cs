@@ -5,7 +5,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.IO.Compression;
-using System.Net;
+using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -76,29 +76,19 @@ namespace Deskmate
             body.Write(wav, 0, wav.Length);
             put("\r\n--" + boundary + "--\r\n");
             var result = new WebResult();
-            var req = (HttpWebRequest)WebRequest.Create(url);
-            req.Method = "POST";
-            req.Timeout = req.ReadWriteTimeout = timeoutMs;
-            req.UserAgent = "Deskmate/" + Island.AppVersion + " (+https://github.com/movlution/deskmate)";
-            foreach (var h in headers) req.Headers[h.Key] = h.Value;
-            req.ContentType = "multipart/form-data; boundary=" + boundary;
             try
             {
-                var bytes = body.ToArray();
-                req.ContentLength = bytes.Length;
-                using (var s = req.GetRequestStream()) s.Write(bytes, 0, bytes.Length);
-                using (var resp = (HttpWebResponse)req.GetResponse())
+                using (var req = new HttpRequestMessage(HttpMethod.Post, url))
                 {
-                    result.Status = (int)resp.StatusCode;
-                    using (var sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8)) result.Body = sr.ReadToEnd();
+                    foreach (var h in headers) req.Headers.TryAddWithoutValidation(h.Key, h.Value);
+                    req.Content = new ByteArrayContent(body.ToArray());
+                    req.Content.Headers.TryAddWithoutValidation("Content-Type", "multipart/form-data; boundary=" + boundary);
+                    using (var resp = Web.SendMessage(req, timeoutMs, true, HttpCompletionOption.ResponseContentRead))
+                    {
+                        result.Status = (int)resp.StatusCode;
+                        result.Body = resp.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+                    }
                 }
-            }
-            catch (WebException ex)
-            {
-                var http = ex.Response as HttpWebResponse;
-                if (http == null) { result.Body = ex.Message; return result; }
-                result.Status = (int)http.StatusCode;
-                try { using (var sr = new StreamReader(http.GetResponseStream(), Encoding.UTF8)) result.Body = sr.ReadToEnd(); } catch (Exception) { }
             }
             catch (Exception ex) { result.Body = ex.Message; }
             return result;
@@ -192,33 +182,33 @@ namespace Deskmate
             string part = path + ".part";
             try
             {
-                var req = (HttpWebRequest)WebRequest.Create(url);
-                req.Timeout = 30000;
-                req.ReadWriteTimeout = 60000;
-                req.UserAgent = "Deskmate/" + Island.AppVersion + " (+https://github.com/movlution/deskmate)";
-                using (var resp = (HttpWebResponse)req.GetResponse())
-                using (var input = resp.GetResponseStream())
-                using (var output = File.Create(part))
-                using (var hash = SHA256.Create())
+                using (var req = new HttpRequestMessage(HttpMethod.Get, url))
+                using (var resp = Web.SendMessage(req, 60000, true, HttpCompletionOption.ResponseHeadersRead))
                 {
-                    var buf = new byte[1 << 16];
-                    long got = 0;
-                    int n;
-                    DateTime next = DateTime.MinValue;
-                    while ((n = input.Read(buf, 0, buf.Length)) > 0)
+                    resp.EnsureSuccessStatusCode();
+                    using (var input = resp.Content.ReadAsStream())
+                    using (var output = File.Create(part))
+                    using (var hash = SHA256.Create())
                     {
-                        if (cancelled()) { output.Close(); File.Delete(part); return Lang.T("Unduhan dibatalkan"); }
-                        output.Write(buf, 0, n);
-                        hash.TransformBlock(buf, 0, n, null, 0);
-                        got += n;
-                        if (DateTime.UtcNow >= next) { progress(got); next = DateTime.UtcNow.AddMilliseconds(250); }
+                        var buf = new byte[1 << 16];
+                        long got = 0;
+                        int n;
+                        DateTime next = DateTime.MinValue;
+                        while ((n = input.Read(buf, 0, buf.Length)) > 0)
+                        {
+                            if (cancelled()) { output.Close(); File.Delete(part); return Lang.T("Unduhan dibatalkan"); }
+                            output.Write(buf, 0, n);
+                            hash.TransformBlock(buf, 0, n, null, 0);
+                            got += n;
+                            if (DateTime.UtcNow >= next) { progress(got); next = DateTime.UtcNow.AddMilliseconds(250); }
+                        }
+                        hash.TransformFinalBlock(buf, 0, 0);
+                        var sb = new StringBuilder(64);
+                        foreach (var b in hash.Hash) sb.Append(b.ToString("x2"));
+                        output.Close();
+                        // Pinned hash: a swapped file never runs
+                        if (sb.ToString() != sha) { File.Delete(part); Log.Write("sha beda: " + url); return Lang.T("Berkas unduhan tidak cocok, tidak dipakai"); }
                     }
-                    hash.TransformFinalBlock(buf, 0, 0);
-                    var sb = new StringBuilder(64);
-                    foreach (var b in hash.Hash) sb.Append(b.ToString("x2"));
-                    output.Close();
-                    // Pinned hash: a swapped file never runs
-                    if (sb.ToString() != sha) { File.Delete(part); Log.Write("sha beda: " + url); return Lang.T("Berkas unduhan tidak cocok, tidak dipakai"); }
                 }
                 if (File.Exists(path)) File.Delete(path);
                 File.Move(part, path);

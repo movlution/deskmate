@@ -37,12 +37,12 @@ namespace Deskmate
             readonly PromptList list = new PromptList();
             readonly KeyHints hints = new KeyHints();
             readonly List<string> templates = new List<string>();
-            readonly System.Windows.Forms.Timer tick = new System.Windows.Forms.Timer { Interval = 1000 };
+            readonly Timer tick = new Timer { Interval = 1000 };
             string termApp = "", termTitle = "", draft = "";
             int recall = -1, sig;
 
             TextBox field { get { return well.Box; } }
-            public string Prompt { get { return field.Text; } }
+            public string Prompt { get { return this.field.Text; } }
 
             static string TemplatesFile { get { return Path.Combine(Settings.Dir, "templat-chat.txt"); } }
 

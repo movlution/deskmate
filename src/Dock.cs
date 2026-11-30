@@ -15,12 +15,12 @@ namespace Deskmate
         readonly Dictionary<string, DockWindow> dockWins = new Dictionary<string, DockWindow>(StringComparer.OrdinalIgnoreCase);
         internal readonly AppWatch dockWatch = new AppWatch();
         internal readonly Dictionary<string, Bitmap> dockIcons = new Dictionary<string, Bitmap>(StringComparer.OrdinalIgnoreCase);
-        readonly System.Windows.Forms.Timer dockLeave = new System.Windows.Forms.Timer { Interval = 3500 };
-        readonly System.Windows.Forms.Timer dockSwitchPoll = new System.Windows.Forms.Timer { Interval = 60 };
-        readonly System.Windows.Forms.Timer taskbarPeekTimer = new System.Windows.Forms.Timer();
+        readonly Timer dockLeave = new Timer { Interval = 3500 };
+        readonly Timer dockSwitchPoll = new Timer { Interval = 60 };
+        readonly Timer taskbarPeekTimer = new Timer();
         FileSystemWatcher pinWatch;
-        readonly System.Windows.Forms.Timer pinSync = new System.Windows.Forms.Timer { Interval = 600 };
-        readonly System.Windows.Forms.Timer taskbandPoll = new System.Windows.Forms.Timer { Interval = 2000 };
+        readonly Timer pinSync = new Timer { Interval = 600 };
+        readonly Timer taskbandPoll = new Timer { Interval = 2000 };
 
         // Keys apart from "dock", which glues the island to its edge
         bool DockBarOn { get { return settings.GetBool("dockbar.on", false); } }
@@ -107,7 +107,25 @@ namespace Deskmate
                 else dock.Changed(global);
             }
             dockWins.TryGetValue(plan.Owner, out dockWin);
-            dockSwitchPoll.Enabled = dockWins.Count != 0 && !DockWindow.Dry;
+            // With raw keys the poll only runs while the switcher is up, to see Alt let go
+            dockSwitchPoll.Enabled = dockWins.Count != 0 && !DockWindow.Dry && (!rawKeys || dockSwitchMonitor != IntPtr.Zero);
+        }
+
+        bool DockSwitchWatched { get { return dockWins.Count != 0 && !DockWindow.Dry; } }
+
+        // Raw keys: Tab pressed with Alt held opens the switcher; Alt let go may close it
+        void OnSwitchKey(int vk, bool up)
+        {
+            if (!DockSwitchWatched) return;
+            const int tab = 0x09, alt = 0x12, lalt = 0xA4, ralt = 0xA5, control = 0x11, down = 0x8000;
+            if (vk == tab && !up && dockSwitchMonitor == IntPtr.Zero)
+            {
+                // The Tab event itself is the proof; a quick tap may already be up again
+                if ((GetAsyncKeyState(alt) & down) == 0 || (GetAsyncKeyState(control) & down) != 0) return;
+                UpdateDockSwitch(true, Native.GetForegroundWindow());
+                NudgeDock();
+            }
+            else if ((vk == alt || vk == lalt || vk == ralt) && up && dockSwitchMonitor != IntPtr.Zero) PollDockSwitch();
         }
 
         void CloseDocks()
@@ -208,9 +226,11 @@ namespace Deskmate
                 if (dockSwitchMonitor != IntPtr.Zero) return;
                 IntPtr foreground = Native.GetForegroundWindow();
                 dockSwitchMonitor = Native.MonitorFromWindow(foreground != IntPtr.Zero ? foreground : hwnd, 1);
+                if (DockSwitchWatched) dockSwitchPoll.Start();
                 return;
             }
             dockSwitchMonitor = IntPtr.Zero;
+            if (rawKeys) dockSwitchPoll.Stop();
             if (hwnd == IntPtr.Zero) hwnd = Native.GetForegroundWindow();
             IntPtr monitor = Native.MonitorFromWindow(hwnd, 1);
             foreach (var dock in dockWins.Values) dock.RevealAfterSwitch(monitor);

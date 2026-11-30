@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Renders Deskmate's major surfaces offscreen, in dark and light theme, to PNG.
 
@@ -79,7 +79,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-if (-not $BinaryPath) { $BinaryPath = Join-Path $root 'Deskmate.exe' }
+if (-not $BinaryPath) { $BinaryPath = Join-Path $root 'bin\Release\net10.0-windows10.0.19041.0\Deskmate.dll' }
 if (-not $OutDir) { $OutDir = Join-Path $PSScriptRoot 'out\surfaces' }
 
 # ---------------------------------------------------------------------------
@@ -113,7 +113,13 @@ if ($env:DESKMATE_SURFACES_CHILD -ne '1') {
         'DESKMATE_SURFACES_ACCENT', 'DESKMATE_SURFACES_SEED'
     $saved = @{}
     foreach ($n in $names) { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
-    $ps = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $ps = if ($BinaryPath -like '*.dll' -or $PSVersionTable.PSEdition -eq 'Core') {
+        $pwshCmd = Get-Command pwsh -ErrorAction SilentlyContinue
+        if ($pwshCmd) { $pwshCmd.Source } else { (Get-Process -Id $PID).Path }
+    } else {
+        $pwshCmd = Get-Command pwsh -ErrorAction SilentlyContinue
+        if ($pwshCmd) { $pwshCmd.Source } else { Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe' }
+    }
     $sw = [Diagnostics.Stopwatch]::StartNew()
     try {
         $env:DESKMATE_SURFACES_CHILD = '1'
@@ -144,10 +150,10 @@ if ($env:DESKMATE_SURFACES_CHILD -ne '1') {
 # ---------------------------------------------------------------------------
 if ($Only.Count -eq 1 -and $Only[0] -like '*,*') { $Only = $Only[0] -split ',' }
 
-Add-Type -AssemblyName PresentationCore, PresentationFramework, WindowsBase, WindowsFormsIntegration
-$wpfRefs = @('System.Windows.Forms', 'System.Drawing', 'System.Xaml',
-    [Windows.Media.Visual].Assembly.Location, [Windows.Controls.Control].Assembly.Location,
-    [Windows.DependencyObject].Assembly.Location, [Windows.Forms.Integration.ElementHost].Assembly.Location)
+Add-Type -AssemblyName System.Drawing, System.Windows.Forms, PresentationCore, PresentationFramework, WindowsBase, WindowsFormsIntegration
+$wpfRefs = @([AppDomain]::CurrentDomain.GetAssemblies() | Where-Object {
+    -not $_.IsDynamic -and $_.Location -and $_.GetName().Name -ne 'Deskmate'
+} | ForEach-Object { $_.Location } | Select-Object -Unique)
 Add-Type -ReferencedAssemblies $wpfRefs -TypeDefinition @'
 using System;
 using System.Drawing;
@@ -417,7 +423,7 @@ function Render-IslandView([string]$viewName, [int]$page = -1) {
         $bmp = New-Object Drawing.Bitmap($bw, $bh, [Drawing.Imaging.PixelFormat]::Format32bppPArgb)
         $g = [Drawing.Graphics]::FromImage($bmp)
         $g.SmoothingMode = 'AntiAlias'
-        $g.TextRenderingHint = 'AntiAlias'
+        $g.TextRenderingHint = 'AntiAliasGridFit'
         $g.InterpolationMode = 'HighQualityBicubic'
         $g.PixelOffsetMode = 'HighQuality'
         $g.CompositingQuality = 'AssumeLinear'
@@ -518,7 +524,7 @@ function Render-IslandOpening([int]$placement = 1) {
                 $strip = [Drawing.Bitmap]::new($pxW, $rowH, [Drawing.Imaging.PixelFormat]::Format32bppPArgb)
                 $g = [Drawing.Graphics]::FromImage($strip)
                 $g.SmoothingMode = 'AntiAlias'
-                $g.TextRenderingHint = 'AntiAlias'
+                $g.TextRenderingHint = 'AntiAliasGridFit'
                 $g.PixelOffsetMode = 'HighQuality'
                 $g.CompositingQuality = 'AssumeLinear'
                 $g.ScaleTransform($s, $s)

@@ -354,8 +354,11 @@ namespace Deskmate
                 inputWell.Paint += delegate(object sender, PaintEventArgs e)
                 {
                     KitInk.Smooth(e.Graphics);
-                    KitInk.StrokeRound(e.Graphics, new RectangleF(0.5f, 0.5f, inputWell.Width - 1, inputWell.Height - 1),
-                        Ink.RadiusControl * Ui, input.Focused ? KitInk.Focus : KitInk.Line, 1f);
+                    var r = new RectangleF(0.75f, 0.75f, inputWell.Width - 1.5f, inputWell.Height - 1.5f);
+                    float rad = Math.Min(Ink.RadiusControl * Ui, r.Height / 2f);
+                    Color edge = input.Focused ? KitInk.Focus : Ink.Tactile && !Ink.HighContrast ? KitInk.InkEdge : KitInk.Line;
+                    float ew = (input.Focused ? 1.6f : Ink.Tactile && !Ink.HighContrast ? 1.3f : 1f) * Ui;
+                    SkiaKit.DrawSquircleBox(e.Graphics, r, rad, KitInk.Group, edge, ew);
                 };
                 input.GotFocus += delegate { inputWell.Invalidate(); };
                 input.LostFocus += delegate { inputWell.Invalidate(); };
@@ -412,7 +415,8 @@ namespace Deskmate
                 lbl.Font = input.Font = Ink.Text(13f * s);
                 lbl.ForeColor = input.ForeColor = KitInk.Text;
                 lbl.BackColor = KitInk.Window;
-                input.BackColor = inputWell.BackColor = KitInk.Group;
+                input.BackColor = KitInk.Group;
+                inputWell.BackColor = KitInk.Window;
                 foreach (var c in chips)
                 {
                     c.Font = Ink.Text(12.5f * s);

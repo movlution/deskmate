@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
@@ -138,7 +139,7 @@ namespace Deskmate
         {
             if (!RingOn) return;
             float grow = 2.5f * s;
-            KitInk.FocusRing(g, RectangleF.Inflate(body, grow, grow), Radius(body, s) + grow, KitInk.Under(this), s);
+            SkiaKit.DrawFocusRing(g, RectangleF.Inflate(body, grow, grow), Radius(body, s) + grow, KitInk.Under(this), s);
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -175,6 +176,19 @@ namespace Deskmate
             }
 
             var body = r;
+            if (Ink.Tactile && !hc)
+            {
+                Color restFill = Primary || Danger ? bg : Ink.Mix(KitInk.Group, KitInk.Hover, ht);
+                if (!Enabled) restFill = KitInk.Line;
+                SkiaKit.DrawButton(g, Width, Height, s, KitInk.Under(this), r, body, Radius(r, s), restFill, pt, Enabled, false, Color.Empty, RingOn);
+                float offX = Enabled ? 1.5f * s : 0f, offY = Enabled ? 2.2f * s : 0f;
+                var textRect = Enabled && pt > 0.01f ? new RectangleF(r.X + offX * pt, r.Y + offY * pt, Math.Max(4f, r.Width - offX), Math.Max(4f, r.Height - offY))
+                    : new RectangleF(r.X, r.Y, Math.Max(4f, r.Width - offX), Math.Max(4f, r.Height - offY));
+                if (WrapLabel)
+                    KitInk.DrawWrap(g, Text, Font, fg, RectangleF.Inflate(textRect, -9 * s, 0), ContentAlignment.MiddleCenter);
+                else KitInk.Draw(g, Text, Font, fg, textRect, ContentAlignment.MiddleCenter);
+                return;
+            }
             if (Anim.JuiceScale > 0f)
             {
                 if (Enabled && squash.Value != 1f)
@@ -184,12 +198,10 @@ namespace Deskmate
                 }
             }
             else if (pt > 0.01f && Enabled) r.Offset(0, 0.75f * s * pt);
-            KitInk.FillRound(g, r, Radius(r, s), bg);
-            if (hc) KitInk.ControlEdge(g, r, Radius(r, s), Enabled ? SystemColors.WindowText : fg);
+            SkiaKit.DrawButton(g, Width, Height, s, KitInk.Under(this), r, body, Radius(r, s), bg, pt, Enabled, hc, Enabled ? SystemColors.WindowText : fg, RingOn);
             if (WrapLabel)
                 KitInk.DrawWrap(g, Text, Font, fg, RectangleF.Inflate(r, -9 * s, 0), ContentAlignment.MiddleCenter);
             else KitInk.Draw(g, Text, Font, fg, r, ContentAlignment.MiddleCenter);
-            DrawRing(g, body, s);
         }
     }
 
@@ -217,6 +229,7 @@ namespace Deskmate
             return more;
         }
 
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public bool Checked
         {
             get { return on; }
@@ -257,9 +270,8 @@ namespace Deskmate
             Color fg = live ? KitInk.Text : KitInk.DisabledText;
             Color bg;
             if (hc) KitInk.ButtonColors(live, false, out bg, out fg);
+            else if (Ink.Tactile) bg = live ? Ink.Mix(Ink.Mix(KitInk.Group, KitInk.Hover, ht), KitInk.Tint(0.22f), pt) : KitInk.Line;
             else bg = Ink.Mix(Ink.Mix(KitInk.Line, KitInk.Tint(0.17f), ht), KitInk.Tint(0.22f), pt);
-            KitInk.FillRound(g, r, Radius(r, s), bg);
-            if (hc) KitInk.ControlEdge(g, r, Radius(r, s), fg);
             bool running = checkPulse != null && checkPulse.Running;
             float t = running ? pop.Value : (on ? 1f : 0f);
             float tClamp = hc ? (on ? 1f : 0f) : Ease.Clamp01(t);
@@ -268,33 +280,12 @@ namespace Deskmate
             float box = Math.Min(16f * s, r.Height - 8f * s) * scale, cy = r.Y + r.Height / 2f, cx = r.X + 9f * s + Math.Min(16f * s, r.Height - 8f * s) / 2f;
             var tick = new RectangleF(cx - box / 2, cy - box / 2, box, box);
             float corner = 5f * s;
-            if (tClamp > 0.02f)
-            {
-                Color fill = live ? KitInk.Accent : hc ? bg : KitInk.Disabled;
-                if (tClamp < 0.99f) fill = Ink.Mix(bg, fill, tClamp);
-                KitInk.FillRound(g, tick, corner, fill);
-                if (hc) KitInk.ControlEdge(g, tick, corner, fg);
-                var pen = KitInk.PenOf(live ? KitInk.OnAccent : hc ? fg : KitInk.Line, 1.8f * s);
-                float x0 = cx - box * 0.26f, y0 = cy + box * 0.01f;
-                float x1 = cx - box * 0.06f, y1 = cy + box * 0.2f;
-                float x2 = cx + box * 0.27f, y2 = cy - box * 0.19f;
-                if (tClamp >= 0.98f)
-                {
-                    g.DrawLine(pen, x0, y0, x1, y1);
-                    g.DrawLine(pen, x1, y1, x2, y2);
-                }
-                else
-                {
-                    float p1 = Ease.Clamp01(tClamp / 0.45f);
-                    float p2 = Ease.Clamp01((tClamp - 0.4f) / 0.6f);
-                    if (p1 > 0f) g.DrawLine(pen, x0, y0, Ease.Lerp(x0, x1, p1), Ease.Lerp(y0, y1, p1));
-                    if (p2 > 0f) g.DrawLine(pen, x1, y1, Ease.Lerp(x1, x2, p2), Ease.Lerp(y1, y2, p2));
-                }
-            }
-            if (tClamp < 0.98f)
-                KitInk.StrokeRound(g, RectangleF.Inflate(tick, -0.75f * s, -0.75f * s), corner, Ink.A(hc ? fg : live ? KitInk.Sub : KitInk.Disabled, 1f - tClamp), 1.5f * s);
+            Color tickFill = live ? KitInk.Accent : hc ? bg : KitInk.Disabled;
+            if (tClamp > 0.02f && tClamp < 0.99f) tickFill = Ink.Mix(bg, tickFill, tClamp);
+            Color checkColor = live ? KitInk.OnAccent : hc ? fg : KitInk.Line;
+            Color boxBorder = Ink.A(hc ? fg : live ? KitInk.Sub : KitInk.Disabled, 1f - tClamp);
+            SkiaKit.DrawCheckBox(g, Width, Height, s, KitInk.Under(this), r, Radius(r, s), bg, fg, tick, corner, tClamp, tickFill, checkColor, boxBorder, hc, live, RingOn);
             KitInk.Draw(g, Text, Font, fg, new RectangleF(r.X + 9f * s + Math.Min(16f * s, r.Height - 8f * s) + 8f * s, r.Y, r.Width - (9f * s + Math.Min(16f * s, r.Height - 8f * s) + 23f * s), r.Height), ContentAlignment.MiddleLeft);
-            DrawRing(g, r, s);
         }
 
         protected override void Dispose(bool disposing) { if (disposing && checkPulse != null) checkPulse.Dispose(); base.Dispose(disposing); }
@@ -309,6 +300,7 @@ namespace Deskmate
         // Just before the menu opens: a chance to refresh Items and Selected
         public event Action Opening;
 
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public int Selected { get { return selected; } set { selected = value; Text = (value >= 0 && value < Items.Length ? Items[value] : "") + "  ▾"; } }
 
         public void Pick(int i)
@@ -357,9 +349,18 @@ namespace Deskmate
             g.Clear(Parent != null ? Parent.BackColor : KitInk.Window);
             var w = FindForm() as KitWindow;
             float s = w != null ? w.Ui : 1;
-            var card = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+            SkiaKit.DrawDeskPaperPattern(g, e.ClipRectangle, s);
             float rad = 13f * s;
-            KitInk.FillRound(g, card, rad, KitInk.Group);
+            if (Ink.Tactile)
+            {
+                var plate = new RectangleF(0.75f * s, 0.75f * s, Width - 3f * s, Height - 3.5f * s);
+                SkiaKit.DrawPlateBox(g, plate, rad, KitInk.Group, KitInk.InkEdge, 1.5f * s, shadow: true, offX: 1.5f * s, offY: 2.2f * s);
+            }
+            else
+            {
+                var card = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+                SkiaKit.DrawSquircleBox(g, card, rad, KitInk.Group);
+            }
             var pen = KitInk.PenOf(KitInk.Line, 1f);
             for (int i = 1; i < Controls.Count; i++)
             {
@@ -497,20 +498,47 @@ namespace Deskmate
             KitInk.Smooth(g);
 
             Color tile = EffectiveTile();
-            if (hovered && Enabled)
+            bool drawHover = hovered && Enabled;
+            RectangleF hoverRect = drawHover ? new RectangleF(5f * s, 3f * s, Width - 10f * s, Height - 6f * s) : RectangleF.Empty;
+            float area = StackField && Field != null ? Field.Top : Height;
+            bool drawWell = Glyph != '\0' && Glyph != MarkGlyph;
+            RectangleF wellRect = RectangleF.Empty;
+            Color wellBg = Color.Empty, wellEdge = Color.Empty, glyphInk = Enabled ? KitInk.Text : KitInk.DisabledText;
+            float wellEdgeW = 0f;
+            if (drawWell)
             {
-                float insetX = 5f * s, insetY = 3f * s;
-                var hr = new RectangleF(insetX, insetY, Width - insetX * 2f, Height - insetY * 2f);
-                KitInk.FillRound(g, hr, 9f * s, SurfaceColor());
+                float wellSize = 28f * s;
+                wellRect = new RectangleF((13 + Lead) * s, area > 80 * s ? 9 * s : (area - wellSize) / 2, wellSize, wellSize);
+                var sw = Field as KitSwitch;
+                if (Enabled && sw != null && sw.Enabled && sw.Checked)
+                {
+                    wellBg = Ink.HighContrast ? KitInk.Accent : Ink.Mix(KitInk.Group, tile, Ink.Tactile ? (Ink.Light ? 0.22f : 0.30f) : (Ink.Light ? 0.16f : 0.26f));
+                    wellEdge = Ink.HighContrast ? KitInk.Line : Ink.Tactile ? KitInk.InkEdge : Ink.Mix(KitInk.Line, tile, Ink.Light ? 0.32f : 0.42f);
+                    wellEdgeW = (Ink.Tactile ? 1.25f : 1f) * s;
+                    glyphInk = Ink.HighContrast ? KitInk.OnAccent : Ink.Light ? Ink.Mix(tile, Color.Black, 0.20f) : Ink.Mix(tile, Color.White, 0.26f);
+                }
+                else
+                {
+                    wellBg = !Ink.HighContrast && hovered && Enabled ? Ink.Mix(KitInk.Hover, tile, Ink.Light ? 0.08f : 0.14f) : KitInk.Hover;
+                    if (Ink.Tactile && !Ink.HighContrast) { wellEdge = Enabled ? KitInk.InkEdge : KitInk.Disabled; wellEdgeW = 1.15f * s; }
+                }
             }
+            SkiaKit.DrawRowChrome(g, Width, Height, s,
+                drawHover, hoverRect, drawHover ? SurfaceColor() : Color.Empty,
+                drawWell, wellRect, wellBg, wellEdge, wellEdgeW,
+                Divider, (Lead - 2) * s, Height * 0.3f, Height * 0.7f, Ink.Mix(KitInk.Line, KitInk.Sub, 0.45f));
 
             float right = Field != null && !StackField ? Field.Left - 12 * s : Width - 16 * s;
             float x = TextX(s);
             float textArea = StackField && Field != null ? Field.Top : Height;
-            if (Glyph != '\0') DrawGlyph(g, s, tile);
-            // Hairline between grip and icon
-            if (Divider)
-                g.DrawLine(KitInk.PenOf(Ink.Mix(KitInk.Line, KitInk.Sub, 0.45f), Math.Max(1f, s)), (Lead - 2) * s, Height * 0.3f, (Lead - 2) * s, Height * 0.7f);
+            if (Glyph == MarkGlyph)
+            {
+                float mSize = 24f * s;
+                var mBox = new RectangleF((14 + Lead) * s, area > 80 * s ? 9 * s : (area - mSize) / 2, mSize, mSize);
+                g.DrawIcon(KitWindow.AppIcon, Rectangle.Round(mBox));
+            }
+            else if (drawWell)
+                KitInk.Draw(g, Ink.Str(Glyph), Ink.Icons(14f * s), glyphInk, wellRect, ContentAlignment.MiddleCenter);
             Font f = Ink.Text(13f * s), d = Ink.Text(11.5f * s);
             bool two = Detail.Length > 0;
             // Keep default metrics, but allow larger Windows text to set both line boxes.
@@ -560,40 +588,6 @@ namespace Deskmate
         {
             return (int)Math.Ceiling(TitleHeight(Ink.Text(13f * s), textWidth, s)
                 + (Detail.Length == 0 ? 0 : DetailHeight(Ink.Text(11.5f * s), textWidth, s)));
-        }
-
-        void DrawGlyph(Graphics g, float s, Color tile)
-        {
-            float area = StackField && Field != null ? Field.Top : Height;
-            if (Glyph == MarkGlyph)
-            {
-                float mSize = 24f * s;
-                var mBox = new RectangleF((14 + Lead) * s, area > 80 * s ? 9 * s : (area - mSize) / 2, mSize, mSize);
-                g.DrawIcon(KitWindow.AppIcon, Rectangle.Round(mBox));
-                return;
-            }
-            float wellSize = 28f * s;
-            var well = new RectangleF((13 + Lead) * s, area > 80 * s ? 9 * s : (area - wellSize) / 2, wellSize, wellSize);
-            var sw = Field as KitSwitch;
-            bool activeOn = Enabled && sw != null && sw.Enabled && sw.Checked;
-            if (activeOn)
-            {
-                Color wellBg = Ink.HighContrast ? KitInk.Accent : Ink.Mix(KitInk.Group, tile, Ink.Light ? 0.16f : 0.26f);
-                Color wellEdge = Ink.HighContrast ? KitInk.Line : Ink.Mix(KitInk.Line, tile, Ink.Light ? 0.32f : 0.42f);
-                Color glyphInk = Ink.HighContrast ? KitInk.OnAccent : Ink.Light ? Ink.Mix(tile, Color.Black, 0.14f) : Ink.Mix(tile, Color.White, 0.24f);
-                KitInk.FillRound(g, well, 8f * s, wellBg);
-                KitInk.StrokeRound(g, well, 8f * s, wellEdge, 1f * s);
-                KitInk.Draw(g, Ink.Str(Glyph), Ink.Icons(14f * s), glyphInk, well, ContentAlignment.MiddleCenter);
-            }
-            else
-            {
-                Color wellBg = !Ink.HighContrast && hovered && Enabled
-                    ? Ink.Mix(KitInk.Hover, tile, Ink.Light ? 0.08f : 0.14f)
-                    : KitInk.Hover;
-                Color glyphInk = Enabled ? KitInk.Text : KitInk.DisabledText;
-                KitInk.FillRound(g, well, 8f * s, wellBg);
-                KitInk.Draw(g, Ink.Str(Glyph), Ink.Icons(14f * s), glyphInk, well, ContentAlignment.MiddleCenter);
-            }
         }
 
         // Small text on the title's baseline

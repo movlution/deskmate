@@ -96,9 +96,6 @@ namespace Deskmate
         bool fitMode = true;
         PointF pan = PointF.Empty;
 
-        Bitmap checkerBmp;
-        TextureBrush checkerBrush;
-
         bool initialSized;
         bool dragging;
         bool panning;
@@ -426,7 +423,6 @@ namespace Deskmate
             Func<float, int> u = v => (int)Math.Round(v * s);
             BackColor = KitInk.Window;
             Native.DarkFrame(Handle, !Ink.Light);
-            RebuildCheckerBrush();
 
             MinimumSize = new Size(u(760), u(520));
             var font = UiFont(12.5f);
@@ -625,37 +621,6 @@ namespace Deskmate
             }
         }
 
-        void RebuildCheckerBrush()
-        {
-            if (checkerBrush != null) { checkerBrush.Dispose(); checkerBrush = null; }
-            if (checkerBmp != null) { checkerBmp.Dispose(); checkerBmp = null; }
-            int sq = Math.Max(8, (int)Math.Round(10f * Ui));
-            int sz = sq * 2;
-            checkerBmp = new Bitmap(sz, sz, PixelFormat.Format32bppArgb);
-            Color c1 = Ink.Light ? Color.FromArgb(255, 242, 242, 245) : Color.FromArgb(255, 26, 26, 30);
-            Color c2 = Ink.Light ? Color.FromArgb(255, 230, 230, 236) : Color.FromArgb(255, 34, 34, 40);
-            using (var g = Graphics.FromImage(checkerBmp))
-            using (var b1 = new SolidBrush(c1))
-            using (var b2 = new SolidBrush(c2))
-            {
-                g.FillRectangle(b1, 0, 0, sq, sq);
-                g.FillRectangle(b1, sq, sq, sq, sq);
-                g.FillRectangle(b2, sq, 0, sq, sq);
-                g.FillRectangle(b2, 0, sq, sq, sq);
-            }
-            checkerBrush = new TextureBrush(checkerBmp, WrapMode.Tile);
-        }
-
-        // Selection and marquee outlines: flat-capped dashes, recoloured per stroke
-        readonly Pen dashPen = new Pen(Color.White, 1f) { DashStyle = DashStyle.Dash };
-
-        Pen Dash(Color c, float width)
-        {
-            dashPen.Color = c;
-            dashPen.Width = width;
-            return dashPen;
-        }
-
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
@@ -666,17 +631,19 @@ namespace Deskmate
             var vpRect = new RectangleF(viewport.X, viewport.Y, viewport.Width, viewport.Height);
             using (var vpPath = Ink.Round(vpRect, 10f * Ui))
             {
-                g.FillPath(KitInk.BrushOf(KitInk.Side), vpPath);
+                SkiaKit.DrawSquircleBox(g, vpRect, 10f * Ui, KitInk.Side);
 
                 var st = g.Save();
                 g.SetClip(vpPath, CombineMode.Intersect);
 
-                // Subtle checkerboard behind transparent/framed areas inside viewport
-                if (checkerBrush != null)
+                // Subtle checkerboard behind transparent/framed areas inside viewport via SkiaKit
+                var imgClip = RectangleF.Intersect(vpRect, canvas);
+                if (imgClip.Width > 0 && imgClip.Height > 0)
                 {
-                    var imgClip = RectangleF.Intersect(vpRect, canvas);
-                    if (imgClip.Width > 0 && imgClip.Height > 0)
-                        g.FillRectangle(checkerBrush, imgClip);
+                    int sq = Math.Max(8, (int)Math.Round(10f * Ui));
+                    Color c1 = Ink.Light ? Color.FromArgb(255, 242, 242, 245) : Color.FromArgb(255, 26, 26, 30);
+                    Color c2 = Ink.Light ? Color.FromArgb(255, 230, 230, 236) : Color.FromArgb(255, 34, 34, 40);
+                    SkiaKit.DrawCheckerboard(g, imgClip, sq, c1, c2);
                 }
 
                 g.InterpolationMode = scale < 1f ? InterpolationMode.HighQualityBilinear : (scale >= 2f ? InterpolationMode.NearestNeighbor : InterpolationMode.HighQualityBilinear);
@@ -700,7 +667,7 @@ namespace Deskmate
 
                 g.Restore(st);
 
-                g.DrawPath(KitInk.PenOf(KitInk.Line, 1f), vpPath);
+                SkiaKit.DrawSquircleBox(g, vpRect, 10f * Ui, Color.Empty, KitInk.Line, 1f);
             }
         }
 
@@ -757,33 +724,28 @@ namespace Deskmate
                 Color fillCol = redactMode.Selected == (int)RedactMode.Block
                     ? Color.FromArgb(140, inkColor.Value)
                     : Color.FromArgb(44, KitInk.Text);
-                g.FillRectangle(KitInk.BrushOf(fillCol), r);
-                g.DrawRectangle(Dash(KitInk.Text, 1.5f * Ui), r.X, r.Y, r.Width, r.Height);
+                SkiaKit.DrawDashedRect(g, r, KitInk.Text, 1.5f * Ui, 5f * Ui, 4f * Ui, fillCol);
             }
         }
 
         void PaintCropOverlay(Graphics g, Rectangle crop)
         {
             var r = ToScreen(crop);
-            using (var dim = new Region(canvas))
-            {
-                dim.Exclude(r);
-                g.FillRegion(KitInk.BrushOf(Color.FromArgb(150, 0, 0, 0)), dim);
-            }
+            SkiaKit.DrawDimCutout(g, canvas, r, Color.FromArgb(150, 0, 0, 0));
 
             // Rule-of-thirds gridlines
             if (r.Width > 24 && r.Height > 24)
             {
-                var grid = KitInk.PenOf(Color.FromArgb(110, 255, 255, 255), 1f);
+                var gc = Color.FromArgb(110, 255, 255, 255);
                 float x1 = r.X + r.Width / 3f, x2 = r.X + r.Width * 2f / 3f;
                 float y1 = r.Y + r.Height / 3f, y2 = r.Y + r.Height * 2f / 3f;
-                g.DrawLine(grid, x1, r.Y, x1, r.Bottom);
-                g.DrawLine(grid, x2, r.Y, x2, r.Bottom);
-                g.DrawLine(grid, r.X, y1, r.Right, y1);
-                g.DrawLine(grid, r.X, y2, r.Right, y2);
+                SkiaKit.DrawLine(g, gc, 1f, x1, r.Y, x1, r.Bottom);
+                SkiaKit.DrawLine(g, gc, 1f, x2, r.Y, x2, r.Bottom);
+                SkiaKit.DrawLine(g, gc, 1f, r.X, y1, r.Right, y1);
+                SkiaKit.DrawLine(g, gc, 1f, r.X, y2, r.Right, y2);
             }
 
-            g.DrawRectangle(KitInk.PenOf(Color.White, 1.5f * Ui), r.X, r.Y, r.Width, r.Height);
+            SkiaKit.DrawPlateBox(g, r, 0f, Color.Empty, Color.White, 1.5f * Ui);
 
             // 8 draggable handles
             var handles = GetRectHandles(r);
@@ -797,7 +759,7 @@ namespace Deskmate
             float px = Math.Max(viewport.X + 4, Math.Min(viewport.Right - pw - 4, r.X + 6f * Ui));
             float py = r.Y - ph - 6f * Ui >= viewport.Y + 4 ? r.Y - ph - 6f * Ui : r.Y + 6f * Ui;
             var pill = new RectangleF(px, py, pw, ph);
-            KitInk.FillRound(g, pill, ph / 2f, Color.FromArgb(205, 16, 16, 20));
+            SkiaKit.DrawSquircleBox(g, pill, ph / 2f, Color.FromArgb(205, 16, 16, 20));
             TextRenderer.DrawText(g, size, f, Rectangle.Round(pill), Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
         }
 
@@ -806,8 +768,8 @@ namespace Deskmate
             if (e.Kind == EditKind.Line || e.Kind == EditKind.Arrow)
             {
                 PointF sa = ToScreen(e.A), sb = ToScreen(e.B);
-                g.DrawLine(Dash(Color.FromArgb(140, 0, 0, 0), 3f * Ui), sa, sb);
-                g.DrawLine(Dash(Color.White, 1.5f * Ui), sa, sb);
+                SkiaKit.DrawDashedLine(g, sa, sb, Color.FromArgb(140, 0, 0, 0), 3f * Ui, 5f * Ui, 4f * Ui);
+                SkiaKit.DrawDashedLine(g, sa, sb, Color.White, 1.5f * Ui, 5f * Ui, 4f * Ui);
                 DrawHandles(g, new[] { sa, sb });
                 return;
             }
@@ -815,8 +777,8 @@ namespace Deskmate
             RectangleF imgBounds = GetEditBounds(e);
             if (imgBounds.Width < 1 && imgBounds.Height < 1) return;
             var r = ToScreen(imgBounds);
-            g.DrawRectangle(Dash(Color.FromArgb(130, 0, 0, 0), 2.5f * Ui), r.X, r.Y, r.Width, r.Height);
-            g.DrawRectangle(Dash(Color.White, 1.4f * Ui), r.X, r.Y, r.Width, r.Height);
+            SkiaKit.DrawDashedRect(g, r, Color.FromArgb(130, 0, 0, 0), 2.5f * Ui, 5f * Ui, 4f * Ui);
+            SkiaKit.DrawDashedRect(g, r, Color.White, 1.4f * Ui, 5f * Ui, 4f * Ui);
             var all = GetRectHandles(r);
             if (e.Kind == EditKind.Rect || e.Kind == EditKind.Ellipse || e.Kind == EditKind.Redact)
                 DrawHandles(g, all);
@@ -827,13 +789,11 @@ namespace Deskmate
         void DrawHandles(Graphics g, PointF[] pts)
         {
             float hs = 8f * Ui;
-            var fill = KitInk.BrushOf(Color.White);
-            var edge = KitInk.PenOf(Color.FromArgb(220, 24, 24, 30), 1.4f * Ui);
+            Color edge = Color.FromArgb(220, 24, 24, 30);
             for (int i = 0; i < pts.Length; i++)
             {
                 var hr = new RectangleF(pts[i].X - hs / 2f, pts[i].Y - hs / 2f, hs, hs);
-                g.FillEllipse(fill, hr);
-                g.DrawEllipse(edge, hr);
+                SkiaKit.DrawEllipseBox(g, hr, Color.White, edge, 1.4f * Ui);
             }
         }
 

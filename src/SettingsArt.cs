@@ -8,7 +8,7 @@ using System.IO;
 namespace Deskmate
 {
     // Illustrated Settings artwork (assets/settings): category icon tiles and hero banner scenes.
-    // Both atlases are embedded by build.cmd; cell order matches assets/settings/make_art.py IDS.
+    // Both atlases are embedded resources; cell order matches assets/settings/make_art.py IDS.
     // Scaled copies are cached per size, so paints only blit. A missing atlas falls back to glyph tiles.
     static class SettingsArt
     {

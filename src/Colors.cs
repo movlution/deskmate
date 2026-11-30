@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
@@ -188,6 +189,7 @@ namespace Deskmate
         // Name and hex per preset
         public string[][] Presets = new string[0][];
 
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public Color Value
         {
             get { return color; }
@@ -205,16 +207,13 @@ namespace Deskmate
         {
             base.OnClick(e);
             var m = new ContextMenuStrip();
+            var dots = new List<Image>();
+            Color dotBorder = Ink.HighContrast ? SystemColors.WindowText : Ink.A(KitInk.Text, 0.43f);
             foreach (var p in Presets)
             {
                 var c = ColorTranslator.FromHtml(p[1]);
-                var dot = new Bitmap(14, 14);
-                using (var g = Graphics.FromImage(dot))
-                {
-                    g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-                    using (var b = new SolidBrush(c)) g.FillEllipse(b, 1, 1, 12, 12);
-                    using (var pen = new Pen(Color.FromArgb(110, 128, 128, 128))) g.DrawEllipse(pen, 1, 1, 12, 12);
-                }
+                var dot = SkiaKit.CreateSwatchDotBitmap(c, dotBorder, 14);
+                dots.Add(dot);
                 m.Items.Add(new ToolStripMenuItem(Lang.T(p[0]), dot, delegate { Choose(c); }) { Checked = Island.HexOf(c) == Island.HexOf(color) });
             }
             if (m.Items.Count > 0) m.Items.Add(new ToolStripSeparator());
@@ -231,19 +230,24 @@ namespace Deskmate
                     if (dlg.ShowDialog(FindForm()) == DialogResult.OK) Choose(dlg.Color);
             });
             MenuLook.Apply(m);
-            m.Closed += delegate { BeginInvoke(new Action(m.Dispose)); };
+            m.Closed += delegate
+            {
+                BeginInvoke(new Action(delegate
+                {
+                    m.Dispose();
+                    foreach (var d in dots) d.Dispose();
+                }));
+            };
             m.Show(this, new Point(0, Height));
         }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
-            var g = e.Graphics;
-            KitInk.Smooth(g);
             float s = Height / 30f, r = 7 * s;
             float cx = 15 * s, cy = Height / 2f;
-            using (var b = new SolidBrush(color)) g.FillEllipse(b, cx - r, cy - r, r * 2, r * 2);
-            using (var pen = new Pen(Color.FromArgb(90, KitInk.Text), 1f)) g.DrawEllipse(pen, cx - r, cy - r, r * 2, r * 2);
+            Color rim = Ink.HighContrast ? SystemColors.WindowText : Ink.A(KitInk.Text, 0.35f);
+            SkiaKit.DrawEllipseBox(e.Graphics, new RectangleF(cx - r, cy - r, r * 2, r * 2), color, rim, 1f);
         }
     }
 }

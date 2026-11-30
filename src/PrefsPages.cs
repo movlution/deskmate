@@ -76,9 +76,32 @@ namespace Deskmate
                         break;
                     case "look":
                         cap(Lang.T("Gaya visual"));
+                        string stylePreset = island.StylePreset;
+                        int styleIdx = stylePreset == "calm" ? 1 : 0;
+                        Func<int, string> styleNote = i => i == 0
+                            ? Lang.T("Taktil: kertas hangat, outline tinta tegas, dan bayangan desk")
+                            : Lang.T("Kalem: bidang netral tenang dan kaca spasial");
+                        KitRow styleRow = null;
+                        var styleCards = new StylePresetPicker
+                        {
+                            SelectedIndex = styleIdx,
+                            Size = StylePresetPicker.SettingsSize(Ui)
+                        };
+                        ThemeCardPicker themeCards = null;
+                        KitRow patternRow = null;
+                        styleCards.Picked += i =>
+                        {
+                            island.SetStylePreset(i == 1 ? "calm" : "tactile");
+                            BeginInvoke(new Action(Relayout));
+                        };
+                        styleRow = Row(Lang.T("Gaya"), styleNote(styleIdx), styleCards);
+                        styleRow.Glyph = '\uE771';
+                        styleRow.Height = (int)(100 * Ui);
+                        add(styleRow);
+
                         string themeMode = island.ThemeMode();
                         int themeIdx = ThemeIndex(themeMode);
-                        var themeCards = new ThemeCardPicker
+                        themeCards = new ThemeCardPicker
                         {
                             SelectedIndex = themeIdx,
                             Size = ThemeCardPicker.SettingsSize(Ui)
@@ -160,6 +183,12 @@ namespace Deskmate
                         add(matRow);
 
                         add(Row(Lang.T("Sinkronkan wallpaper"), custom ? Lang.T("Warna sendiri sedang dipakai") : Lang.T("Kaca diwarnai wallpaper; gambar tidak ditampilkan"), Switch("wall.sync", false, null)));
+                        var patSw = Switch("look.pattern", true, null);
+                        patSw.Enabled = stylePreset == "tactile";
+                        patternRow = Row(Lang.T("Tekstur kertas"), stylePreset == "tactile" ? Lang.T("Pola titik halus di latar jendela bergaya Taktil") : Lang.T("Hanya aktif pada gaya Taktil"), patSw);
+                        patternRow.Glyph = '\uE80A';
+                        patternRow.Enabled = stylePreset == "tactile";
+                        add(patternRow);
 
                         cap(Lang.T("Kustomisasi"));
                         add(Row(Lang.T("Warna kustom"), Lang.T("Pilih warna latar, teks, dan aksen manual"), Switch("look.custom", false, on =>

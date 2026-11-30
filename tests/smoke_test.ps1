@@ -225,7 +225,7 @@ Describe "Smoke Test Suite: Process & CLI Argument Execution" {
         Assert-NotNull $binPath "Deskmate.exe binary path resolved"
 
         $pinfo = New-Object System.Diagnostics.ProcessStartInfo
-        $pinfo.FileName = $binPath
+        $pinfo.FileName = (Get-DeskmateExecutable $binPath)
         $pinfo.Arguments = "--notify"
         $pinfo.UseShellExecute = $false
         $pinfo.CreateNoWindow = $true

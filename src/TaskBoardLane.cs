@@ -26,8 +26,6 @@ namespace Deskmate
         TodoItem pressed;
         public bool CanMoveList;
         Rectangle dragThreshold;
-        // Dashed outline of a lifted card; the shared Kit pen must keep solid strokes
-        System.Drawing.Pen liftPen;
 
         public event Action<TodoItem> Edit;
         public event Action<TodoItem, Point> Menu;
@@ -90,7 +88,7 @@ namespace Deskmate
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { landingTimer.Dispose(); if (liftPen != null) liftPen.Dispose(); }
+            if (disposing) { landingTimer.Dispose(); }
             base.Dispose(disposing);
         }
 
@@ -159,18 +157,17 @@ namespace Deskmate
             float s = Ui;
             g.Clear(KitInk.Window);
             KitInk.Smooth(g);
-            var lane = new RectangleF(0, 0, Width - 1, Height - 1);
+            SkiaKit.DrawDeskPaperPattern(g, e.ClipRectangle, s);
+            bool tactile = Ink.Tactile && !Ink.HighContrast;
+            var lane = tactile ? new RectangleF(0.75f * s, 0.75f * s, Width - 3f * s, Height - 3.5f * s) : new RectangleF(0, 0, Width - 1, Height - 1);
             float laneR = Ink.RadiusCard * s;
-            Fill(g, lane, laneR, Surface);
-            // Header band: the lane's own surface with a breath of accent, clipped to the lane's corners
-            var outer = g.Save();
-            g.SetClip(KitInk.Shape(lane, laneR));
-            g.FillRectangle(KitInk.BrushOf(TaskInk.Wash(Surface, 0.07f)), 0, 0, Width, Band);
-            g.Restore(outer);
+            SkiaKit.DrawBandCard(g, lane, laneR, Surface, true, Band, TaskInk.Wash(Surface, tactile ? 0.14f : 0.07f),
+                tactile ? KitInk.InkEdge : Color.Empty, 1.2f * s, tactile ? KitInk.InkEdge : Color.Empty, 1.5f * s,
+                shadow: tactile, offX: 1.5f * s, offY: 2.2f * s);
             float settle = !Anim.Reduced && landingTimer.Enabled ? 1f - Math.Min(1f, landingAge.ElapsedMilliseconds / 260f) : 0f;
             var header = new RectangleF(8 * s, 6 * s, Width - 49 * s, 32 * s);
             if (pressedList || draggingList || (landedList && settle > 0))
-                Fill(g, header, TaskInk.RowRadius(8 * s, s), Ink.Mix(Surface, KitInk.Accent, pressedList || draggingList ? 0.24f : 0.26f * settle * settle));
+                SkiaKit.DrawSquircleBox(g, header, TaskInk.RowRadius(8 * s, s), Ink.Mix(Surface, KitInk.Accent, pressedList || draggingList ? 0.24f : 0.26f * settle * settle));
             if (CanMoveList)
                 KitInk.Draw(g, "\uE76F", Ink.Icons(12 * s), KitInk.Faint,
                     new RectangleF(12 * s, 4 * s, 15 * s, Band - 8 * s), ContentAlignment.MiddleCenter);
@@ -195,23 +192,19 @@ namespace Deskmate
                 {
                     if (held && !Anim.Reduced) r.Inflate(-s, -s);
                     float accent = lifted ? 0.11f : held ? 0.24f : 0.30f * settle * settle;
-                    Fill(g, r, cardR, Ink.Mix(Surface, KitInk.Accent, accent));
-                    if (lifted)
-                    {
-                        if (liftPen == null) liftPen = new System.Drawing.Pen(KitInk.Accent, s) { DashStyle = System.Drawing.Drawing2D.DashStyle.Dash };
-                        liftPen.Color = Ink.Mix(KitInk.Sub, KitInk.Accent, 0.42f);
-                        liftPen.Width = s;
-                        g.DrawPath(liftPen, KitInk.Shape(r, cardR));
-                    }
+                    SkiaKit.DrawPlateBox(g, r, cardR, Ink.Mix(Surface, KitInk.Accent, accent),
+                        lifted ? Ink.Mix(KitInk.Sub, KitInk.Accent, 0.42f) : Color.Empty, s, shadow: false,
+                        dashOn: lifted ? 4f * s : 0f, dashOff: lifted ? 3f * s : 0f);
                 }
-                else if (i == hover || (Focused && i == selected)) Fill(g, r, cardR, Ink.Mix(Surface, KitInk.Text, 0.07f));
-                var check = new RectangleF(r.Left + 5 * s, r.Top + 10 * s + TitleGrow / 2, 14 * s, 14 * s);
-                if (t.Done)
+                else if (i == hover || (Focused && i == selected))
+                    SkiaKit.DrawSquircleBox(g, r, cardR, Ink.Mix(Surface, KitInk.Text, 0.07f), tactile ? KitInk.Accent : Color.Empty, 1.3f * s);
+                else if (tactile)
                 {
-                    g.FillEllipse(KitInk.BrushOf(KitInk.Accent), check);
-                    TaskInk.CheckMark(g, check, KitInk.OnAccent, 1f, 1.5f * s);
+                    var cardPlate = new RectangleF(r.X, r.Y, Math.Max(4f, r.Width - 1.2f * s), Math.Max(4f, r.Height - 1.5f * s));
+                    SkiaKit.DrawPlateBox(g, cardPlate, cardR, Ink.Light ? Color.White : KitInk.Hover, KitInk.InkEdge, 1.15f * s, shadow: true, offX: 1f * s, offY: 1.4f * s);
                 }
-                else g.DrawEllipse(KitInk.PenOf(KitInk.Sub, 1.2f * s), check);
+                var check = new RectangleF(r.Left + 5 * s, r.Top + 10 * s + TitleGrow / 2, 14 * s, 14 * s);
+                SkiaKit.DrawCircleCheck(g, check, 1.2f * s, KitInk.Sub, t.Done ? 1f : 0f, KitInk.Accent, t.Done ? 1f : 0f, 1.5f * s, KitInk.OnAccent);
                 float left = r.Left + 29 * s + (string.IsNullOrEmpty(t.ParentId) ? 0 : 10 * s);
                 float width = r.Right - left - (t.Star ? 21 : 4) * s;
                 // Same due wording as the list view; overdue in the calm coral

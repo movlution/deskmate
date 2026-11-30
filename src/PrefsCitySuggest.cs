@@ -151,22 +151,24 @@ namespace Deskmate
             // path, so stroking the full rectangle would clip half the width and render
             // a smeared grey edge instead of a crisp line
             var card = new RectangleF(0.5f, 0.5f, Width - 1, Height - 1);
-            var path = KitInk.Shape(card, Ink.RadiusControl * ui);
-            g.FillPath(KitInk.BrushOf(KitInk.Window), path);
-            // Rows are clipped to the card, so a hover band cannot square off the corners
-            var old = g.Clip;
-            g.SetClip(path);
-            var f = Ink.Text(12.5f * ui);
-            for (int i = 0; i < items.Length; i++)
+            float rad = Ink.RadiusControl * ui;
+            SkiaKit.DrawSquircleBox(g, card, rad, KitInk.Window, KitInk.Line, 1f);
+            using (var path = Ink.Round(card, rad))
             {
-                var r = RowRect(i);
-                if (i == hot) KitInk.FillRound(g, r, 7 * ui, KitInk.Hover);
-                // Centred by the shared text helper, which also ellipsizes a long label
-                KitInk.Draw(g, items[i], f, KitInk.Text, new RectangleF(r.X + 10 * ui, r.Y, r.Width - 20 * ui, r.Height), ContentAlignment.MiddleLeft);
+                var old = g.Clip;
+                g.SetClip(path);
+                var f = Ink.Text(12.5f * ui);
+                for (int i = 0; i < items.Length; i++)
+                {
+                    var r = RowRect(i);
+                    if (i == hot) SkiaKit.DrawSquircleBox(g, r, 7 * ui, KitInk.Hover);
+                    // Centred by the shared text helper, which also ellipsizes a long label
+                    KitInk.Draw(g, items[i], f, KitInk.Text, new RectangleF(r.X + 10 * ui, r.Y, r.Width - 20 * ui, r.Height), ContentAlignment.MiddleLeft);
+                }
+                g.Clip = old;
+                old.Dispose();
             }
-            g.Clip = old;
-            old.Dispose();
-            KitInk.StrokeRound(g, card, Ink.RadiusControl * ui, KitInk.Line, 1f);
+            SkiaKit.DrawSquircleBox(g, card, rad, Color.Empty, Ink.Tactile && !Ink.HighContrast ? KitInk.InkEdge : KitInk.Line, (Ink.Tactile && !Ink.HighContrast ? 1.25f : 1f));
         }
 
         int RowAt(Point p)

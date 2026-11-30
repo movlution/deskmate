@@ -1,6 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
-using WinTimer = System.Windows.Forms.Timer;
+using WinTimer = Deskmate.Timer;
 
 namespace Deskmate
 {

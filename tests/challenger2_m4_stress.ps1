@@ -428,7 +428,7 @@ Describe "4. Tactile Offset Verification (r.Offset(0, 0.75f))" {
         $dockSheetSource = Get-Content (Join-Path $PSScriptRoot "..\src\DockSheet.cs") -Raw
 
         # 1. Clear button
-        Assert-True ($dockCalSource -match 'bool down = Down\("clear"\);\s*if \(down\) b\.Offset\(0, 0\.75f\);') "Clear button must have 0.75f offset when Down"
+        Assert-True ($dockCalSource -match 'bool down = live && Down\("clear"\);\s*if \(down\) b\.Offset\(0, 0\.75f\);') "Clear button must have 0.75f offset when Down"
 
         # 2. Delete notification item button
         Assert-True ($dockCalSource -match 'bool xdown = Down\(del\);\s*float xcy = x\.Y \+ 14 \+ \(xdown \? 0\.75f : 0\);') "Delete button x must have 0.75f offset when Down"
@@ -443,7 +443,7 @@ Describe "4. Tactile Offset Verification (r.Offset(0, 0.75f))" {
         Assert-True ($dockCalSource -match 'bool qdown = Down\("quiet"\);\s*if \(qdown\) b\.Offset\(0, 0\.75f\);') "Quiet toggle must have 0.75f offset when Down"
 
         # 6. GlassSheet.Button
-        Assert-True ($dockSheetSource -match 'bool down = Down\(id\);\s*if \(down\) r\.Offset\(0, 0\.75f\);') "GlassSheet.Button must have 0.75f offset when Down"
+        Assert-True ($dockSheetSource -match 'bool down = Down\(id\);(?:\s*var sq = Squish\(id, r, [^)]+\);)?\s*if \(down\) r\.Offset\(0, 0\.75f\);') "GlassSheet.Button must have 0.75f offset when Down"
     }
 }
 
@@ -632,7 +632,7 @@ Describe "6. Action Buttons Response ('clear', 'x', 'quiet') & Offscreen Hit Tes
     }
 
     It "Performs full offscreen rendering and tests end-to-end day cell click coordinate resolution" {
-        $inst = New-CalendarTestInstance
+        $inst = New-CalendarTestInstance -WithGraphics
         $cal = $inst.Calendar
 
         # Clear hits and draw month and foot

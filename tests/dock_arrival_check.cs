@@ -54,7 +54,8 @@ namespace Deskmate
 
             // The sheen is filled through a tilted strip: it must match filling the whole card, which is what it replaced
             const int w = 400, h = 300;
-            var brush = (LinearGradientBrush)type.GetField("sheen", Any).GetValue(arrival);
+            var sheenColor = (Color)type.GetField("sheenColor", Any).GetValue(arrival);
+            float peak = (float)type.GetField("sheenPeak", Any).GetValue(arrival);
             float bandW = (float)type.GetField("sheenW", Any).GetValue(arrival);
             float reach = (float)Math.Tan(14 * Math.PI / 180) * h;
             int worst = 0, differing = 0, sampled = 0, lit = 0;
@@ -73,11 +74,8 @@ namespace Deskmate
                     using (var g = Graphics.FromImage(whole))
                     {
                         g.SmoothingMode = SmoothingMode.AntiAlias;
-                        g.SetClip(clip);
-                        brush.ResetTransform();
-                        brush.RotateTransform(14f);
-                        brush.TranslateTransform(Ease.Lerp(-bandW * 1.05f, w + reach + 4f, Ease.InOutCubic(t)), 0, MatrixOrder.Append);
-                        g.FillRectangle(brush, 0, 0, w, h);
+                        float x = Ease.Lerp(-bandW * 1.05f, w + reach + 4f, Ease.InOutCubic(t));
+                        SkiaKit.DrawArrivalSheen(g, clip, w, h, sheenColor, peak, bandW, x, 14f, false, null);
                     }
                     for (int y = 0; y < h; y += 2)
                         // Column 0 is the image border, where the strip's antialiased edge differs by a few levels

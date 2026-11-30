@@ -4,9 +4,12 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Net;
+using System.Net.Http;
+using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Text;
-using System.Web.Script.Serialization;
+using System.Text.Json;
+using System.Threading;
 using Microsoft.Win32;
 
 namespace Deskmate
@@ -93,10 +96,20 @@ namespace Deskmate
 
         public static bool FakeHome { get { return TestMode || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DESKMATE_HOME")); } }
 
-        // Test copies run beside the real island
+        static int StableHash32(string s)
+        {
+            unchecked
+            {
+                uint h = 2166136261u;
+                for (int i = 0; i < s.Length; i++) h = (h ^ s[i]) * 16777619u;
+                return (int)(h & 0x7fffffff);
+            }
+        }
+
+        // Test copies run beside the real island; deterministic across .NET 8 processes
         public static string MutexName
         {
-            get { return TestMode ? @"Local\DeskmateIsland-" + (Dir.ToLowerInvariant().GetHashCode() & 0x7fffffff) : @"Local\DeskmateIsland"; }
+            get { return TestMode ? @"Local\DeskmateIsland-" + StableHash32(Dir.ToLowerInvariant()) : @"Local\DeskmateIsland"; }
         }
 
         readonly Dictionary<string, string> values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -236,6 +249,20 @@ namespace Deskmate
         {
             Set(key, !GetBool(key, fallback));
             Save();
+        }
+    }
+
+    static class AppExe
+    {
+        // Safe for .NET 10 PublishSingleFile where Assembly.Location is empty.
+        public static string Path
+        {
+            get
+            {
+                string p = Environment.ProcessPath;
+                if (!string.IsNullOrEmpty(p)) return p;
+                return System.Windows.Forms.Application.ExecutablePath;
+            }
         }
     }
 
@@ -413,18 +440,54 @@ namespace Deskmate
         public static float Lerp(float a, float b, float t) { return a + (b - a) * t; }
     }
 
-    // Loose JSON access over JavaScriptSerializer output
+    // Loose JSON access over System.Text.Json
     static class Json
     {
+        static readonly JsonSerializerOptions StjOpts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true, IncludeFields = true };
+
         public static object Parse(string text)
         {
             if (string.IsNullOrEmpty(text)) return null;
-            return new JavaScriptSerializer { MaxJsonLength = 16 * 1024 * 1024 }.DeserializeObject(text);
+            try { using (var doc = JsonDocument.Parse(text)) return Unpack(doc.RootElement); }
+            catch (JsonException ex) { throw new ArgumentException(ex.Message, ex); }
         }
 
         public static string Encode(object value)
         {
-            return new JavaScriptSerializer { MaxJsonLength = 16 * 1024 * 1024 }.Serialize(value);
+            return JsonSerializer.Serialize(value, StjOpts);
+        }
+
+        public static T Decode<T>(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return default(T);
+            return JsonSerializer.Deserialize<T>(text, StjOpts);
+        }
+
+        static object Unpack(JsonElement el)
+        {
+            switch (el.ValueKind)
+            {
+                case JsonValueKind.Object:
+                    var dict = new Dictionary<string, object>();
+                    foreach (var p in el.EnumerateObject()) dict[p.Name] = Unpack(p.Value);
+                    return dict;
+                case JsonValueKind.Array:
+                    var list = new List<object>();
+                    foreach (var item in el.EnumerateArray()) list.Add(Unpack(item));
+                    return list.ToArray();
+                case JsonValueKind.String:
+                    return el.GetString();
+                case JsonValueKind.Number:
+                    if (el.TryGetInt32(out int i32)) return i32;
+                    if (el.TryGetInt64(out long i64)) return i64;
+                    return el.GetDouble();
+                case JsonValueKind.True:
+                    return true;
+                case JsonValueKind.False:
+                    return false;
+                default:
+                    return null;
+            }
         }
 
         // Sorted keys: same request, same text
@@ -536,54 +599,69 @@ namespace Deskmate
 
     static class Web
     {
-        static Web()
+        static readonly HttpClient FollowClient = NewClient(true);
+        static readonly HttpClient RawClient = NewClient(false);
+
+        static HttpClient NewClient(bool autoRedirect)
         {
-            // TLS 1.2+ only, same as Fetch
-            try { ServicePointManager.SecurityProtocol = (SecurityProtocolType)(3072 | 12288); }
-            catch (Exception) { ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072; }
+            var handler = new SocketsHttpHandler
+            {
+                AllowAutoRedirect = autoRedirect,
+                // Gzip only: zlib deflate headers vary across servers
+                AutomaticDecompression = DecompressionMethods.GZip,
+                PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+                SslOptions = new System.Net.Security.SslClientAuthenticationOptions
+                {
+                    EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13
+                }
+            };
+            return new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
+        }
+
+        internal static HttpResponseMessage SendMessage(HttpRequestMessage req, int timeoutMs, bool followRedirects = true, HttpCompletionOption completion = HttpCompletionOption.ResponseContentRead)
+        {
+            if (!req.Headers.Contains("User-Agent"))
+                req.Headers.TryAddWithoutValidation("User-Agent", "Deskmate/" + Island.AppVersion + " (+https://github.com/movlution/deskmate)");
+            var client = followRedirects ? FollowClient : RawClient;
+            using (var cts = timeoutMs > 0 ? new CancellationTokenSource(timeoutMs) : null)
+            {
+                CancellationToken token = cts != null ? cts.Token : CancellationToken.None;
+                return client.Send(req, completion, token);
+            }
         }
 
         // Status 0: no response at all
         public static WebResult Send(string method, string url, Dictionary<string, string> headers, string body, int timeoutMs, bool followRedirects = true)
         {
             var result = new WebResult();
-            var req = (HttpWebRequest)WebRequest.Create(url);
-            req.Method = method;
-            req.AllowAutoRedirect = followRedirects;
-            req.Timeout = timeoutMs;
-            req.ReadWriteTimeout = timeoutMs;
-            req.UserAgent = "Deskmate/" + Island.AppVersion + " (+https://github.com/movlution/deskmate)";
-            if (headers != null)
-                foreach (var h in headers)
-                {
-                    if (h.Key == "Content-Type") req.ContentType = h.Value;
-                    else req.Headers[h.Key] = h.Value;
-                }
             try
             {
-                if (body != null)
+                using (var req = new HttpRequestMessage(new HttpMethod(method), url))
                 {
-                    var bytes = Encoding.UTF8.GetBytes(body);
-                    if (req.ContentType == null) req.ContentType = "application/json";
-                    req.ContentLength = bytes.Length;
-                    using (var s = req.GetRequestStream()) s.Write(bytes, 0, bytes.Length);
-                }
-                using (var resp = (HttpWebResponse)req.GetResponse())
-                {
-                    result.Status = (int)resp.StatusCode;
-                    result.Location = resp.Headers[HttpResponseHeader.Location];
-                    using (var sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8)) result.Body = sr.ReadToEnd();
+                    string contentType = null;
+                    if (headers != null)
+                    {
+                        foreach (var h in headers)
+                        {
+                            if (string.Equals(h.Key, "Content-Type", StringComparison.OrdinalIgnoreCase)) contentType = h.Value;
+                            else req.Headers.TryAddWithoutValidation(h.Key, h.Value);
+                        }
+                    }
+                    if (body != null)
+                    {
+                        var bytes = Encoding.UTF8.GetBytes(body);
+                        req.Content = new ByteArrayContent(bytes);
+                        req.Content.Headers.TryAddWithoutValidation("Content-Type", contentType ?? "application/json");
+                    }
+                    using (var resp = SendMessage(req, timeoutMs, followRedirects, HttpCompletionOption.ResponseContentRead))
+                    {
+                        result.Status = (int)resp.StatusCode;
+                        if (resp.Headers.Location != null) result.Location = resp.Headers.Location.OriginalString;
+                        result.Body = resp.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+                    }
                 }
             }
-            catch (WebException ex)
-            {
-                var http = ex.Response as HttpWebResponse;
-                if (http == null) { result.Status = 0; result.Body = ex.Message; return result; }
-                result.Status = (int)http.StatusCode;
-                try { using (var sr = new StreamReader(http.GetResponseStream(), Encoding.UTF8)) result.Body = sr.ReadToEnd(); }
-                catch (Exception) { }
-            }
-            // Dropped mid-body and the like: treat as no response
+            // Dropped mid-body, timeout, or unreachable: treat as no response
             catch (Exception ex) { result.Status = 0; result.Body = ex.Message; }
             return result;
         }

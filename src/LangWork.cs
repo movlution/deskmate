@@ -44,6 +44,9 @@ namespace Deskmate
             AddOnce(en, "Catatan dipulihkan", "Note restored");
             AddOnce(en, "Tanpa judul", "Untitled");
             AddOnce(en, "{0} (salinan)", "{0} (copy)");
+            AddOnce(en, "Belum ada tugas", "No tasks yet");
+            AddOnce(en, "Tambah tugas", "Add task");
+            AddOnce(en, "Edit…", "Edit…");
         }
     }
 }

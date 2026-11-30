@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Globalization;
@@ -19,6 +20,7 @@ namespace Deskmate
                 bool focused, invalid;
                 float uiScale = 1f;
 
+                [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
                 public bool Invalid
                 {
                     get { return invalid; }
@@ -75,9 +77,9 @@ namespace Deskmate
                     g.Clear(KitInk.Window);
                     var r = new RectangleF(0.75f, 0.75f, Width - 1.5f, Height - 1.5f);
                     float rad = Math.Min(10f * uiScale, r.Height / 2f);
-                    KitInk.FillRound(g, r, rad, KitInk.Group);
-                    Color border = invalid ? Ink.Base.Negative : focused ? KitInk.Accent : KitInk.Line;
-                    KitInk.StrokeRound(g, r, rad, border, focused ? 1.6f : 1f);
+                    Color rest = Ink.Tactile && !Ink.HighContrast ? KitInk.InkEdge : KitInk.Line;
+                    Color border = invalid ? Ink.Base.Negative : focused ? KitInk.Accent : rest;
+                    SkiaKit.DrawSquircleBox(g, r, rad, KitInk.Group, border, (focused ? 1.65f : Ink.Tactile && !Ink.HighContrast ? 1.25f : 1f) * uiScale);
                 }
             }
 
@@ -151,25 +153,33 @@ namespace Deskmate
                         bg = isPressed ? KitInk.Deepen(KitInk.Accent, KitInk.OnAccent, 0.22f)
                                        : isHovered ? KitInk.Deepen(KitInk.Accent, KitInk.OnAccent, 0.1f)
                                        : KitInk.Accent;
+                        if (Ink.Tactile && !Ink.HighContrast) border = KitInk.InkEdge;
                         fg = KitInk.OnAccent;
                     }
                     else
                     {
                         bg = isPressed ? KitInk.Hover : isHovered ? KitInk.Hover : KitInk.Group;
-                        border = KitInk.Line;
+                        border = Ink.Tactile && !Ink.HighContrast ? KitInk.InkEdge : KitInk.Line;
                         fg = isHovered ? KitInk.Text : (Subtle ? KitInk.Sub : KitInk.Text);
                     }
 
                     float rad = Radius > 0 ? Math.Min(Radius * s, r.Height / 2f) : r.Height / 2f;
-                    KitInk.FillRound(g, r, rad, bg);
-                    if (border != Color.Empty)
-                        KitInk.StrokeRound(g, r, rad, border, 1f);
-                    KitInk.Draw(g, Text, Font, fg, r, ContentAlignment.MiddleCenter);
+                    if (Ink.Tactile && !Ink.HighContrast)
+                    {
+                        if (!Enabled) border = KitInk.Disabled;
+                        SkiaKit.DrawTactilePlate(g, r, rad, bg, s, Enabled && isPressed ? 1f : 0f, border, (Enabled ? 1.25f : 1f), shadow: Enabled && (Radius > 0 || Active));
+                        KitInk.Draw(g, Text, Font, fg, r, ContentAlignment.MiddleCenter);
+                    }
+                    else
+                    {
+                        SkiaKit.DrawSquircleBox(g, r, rad, bg, border, border != Color.Empty ? 1f : 0f);
+                        KitInk.Draw(g, Text, Font, fg, r, ContentAlignment.MiddleCenter);
+                    }
                     if (ringOn)
                     {
                         var ring = new RectangleF(1f, 1f, Width - 2f, Height - 2f);
                         float rrad = Radius > 0 ? Math.Min(Radius * s + 2f, ring.Height / 2f) : ring.Height / 2f;
-                        KitInk.StrokeRound(g, ring, rrad, KitInk.Accent, 1.6f);
+                        SkiaKit.DrawSquircleBox(g, ring, rrad, Color.Empty, KitInk.Accent, 1.6f);
                     }
                 }
             }

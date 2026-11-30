@@ -19,17 +19,12 @@ namespace Deskmate
         public bool Shadow; // legibility on see-through glass
         readonly SolidBrush brush = new SolidBrush(Color.White);
         readonly Pen pen = new Pen(Color.White, 1f);
-        readonly StringFormat line, wrap;
+        readonly StringFormat line, wrap, emojiLine;
         readonly ImageAttributes imageAttr = new ImageAttributes();
         readonly ColorMatrix matrix = new ColorMatrix();
-        // One path reset per shape
-        readonly GraphicsPath shape = new GraphicsPath();
-        // Gradients remapped per use, never rebuilt
-        readonly LinearGradientBrush glow, lip, split;
-        readonly Blend glowBlend = new Blend(3), lipBlend = new Blend(4), splitBlend = new Blend(4);
-        readonly Color[] pair = new Color[2];
         // Widths per font, cleared when G changes
         readonly Dictionary<Font, Dictionary<string, float>> widths = new Dictionary<Font, Dictionary<string, float>>(new Ink.SameFont());
+        readonly Dictionary<long, Font> emojiFonts = new Dictionary<long, Font>();
         Graphics widthsFor;
         int widthCount;
 
@@ -39,11 +34,10 @@ namespace Deskmate
             pen.Dispose();
             line.Dispose();
             wrap.Dispose();
+            emojiLine.Dispose();
+            foreach (var ef in emojiFonts.Values) ef.Dispose();
+            emojiFonts.Clear();
             imageAttr.Dispose();
-            shape.Dispose();
-            glow.Dispose();
-            lip.Dispose();
-            split.Dispose();
         }
 
         public Painter()
@@ -55,21 +49,12 @@ namespace Deskmate
             line.FormatFlags |= StringFormatFlags.NoWrap | StringFormatFlags.MeasureTrailingSpaces;
             line.Trimming = StringTrimming.EllipsisCharacter;
             line.LineAlignment = StringAlignment.Center;
+            emojiLine = (StringFormat)line.Clone();
+            emojiLine.Alignment = StringAlignment.Near;
+            emojiLine.Trimming = StringTrimming.None;
             wrap = (StringFormat)StringFormat.GenericTypographic.Clone();
             wrap.FormatFlags |= StringFormatFlags.LineLimit;
             wrap.Trimming = StringTrimming.EllipsisCharacter;
-            var unit = new RectangleF(0, 0, Ink.GradientSpan, Ink.GradientSpan);
-            glow = new LinearGradientBrush(unit, Color.White, Color.White, LinearGradientMode.Horizontal) { WrapMode = WrapMode.TileFlipXY };
-            lip = new LinearGradientBrush(unit, Color.White, Color.White, LinearGradientMode.Horizontal) { WrapMode = WrapMode.TileFlipXY };
-            split = new LinearGradientBrush(unit, Color.White, Color.White, LinearGradientMode.Horizontal) { WrapMode = WrapMode.TileFlipXY };
-            glowBlend.Positions = new[] { 0f, 0.45f, 1f };
-            glowBlend.Factors = new[] { 0f, 1f, 1f };
-            glow.Blend = glowBlend;
-            lipBlend.Positions = new[] { 0f, 0.3f, 0.7f, 1f };
-            lipBlend.Factors = new[] { 1f, 0f, 0f, 1f };
-            lip.Blend = lipBlend;
-            splitBlend.Positions = new[] { 0f, 0.5f, 0.51f, 1f };
-            splitBlend.Factors = new[] { 0f, 0f, 1f, 1f };
         }
 
         public Brush B(Color c) { brush.Color = Ink.A(c, Alpha); return brush; }
@@ -83,84 +68,104 @@ namespace Deskmate
 
         public void FillRound(RectangleF r, float radius, Color c)
         {
-            shape.Reset();
-            Ink.AddRound(shape, r, radius);
-            G.FillPath(B(c), shape);
+            SkiaKit.DrawSquircleBox(G, r, radius, Ink.A(c, Alpha));
         }
 
-        public void FillRound(RectangleF r, float radius, Brush b)
+        public void FillRoundSplit(RectangleF r, float radius, float at, Color left, Color right)
         {
-            shape.Reset();
-            Ink.AddRound(shape, r, radius);
-            G.FillPath(b, shape);
+            SkiaKit.DrawSquircleSplit(G, r, radius, at, Ink.A(left, Alpha), Ink.A(right, Alpha));
+        }
+
+        public void FillRoundLinear(RectangleF r, float radius, PointF p0, PointF p1, Color[] colors, float[] positions = null)
+        {
+            var scaled = new Color[colors.Length];
+            for (int i = 0; i < colors.Length; i++) scaled[i] = Ink.A(colors[i], Alpha);
+            SkiaKit.DrawLinearGradientRect(G, r, p0, p1, scaled, positions, radius);
         }
 
         public void StrokeRound(RectangleF r, float radius, Color c, float width)
         {
-            shape.Reset();
-            Ink.AddRound(shape, r, radius);
-            G.DrawPath(P(c, width), shape);
+            SkiaKit.DrawSquircleBox(G, r, radius, Color.Empty, Ink.A(c, Alpha), width);
         }
 
-        public void Circle(float cx, float cy, float r, Color c) { G.FillEllipse(B(c), cx - r, cy - r, r * 2, r * 2); }
-
-        static void MapV(LinearGradientBrush b, float y, float h)
+        public void StrokeRoundLinear(RectangleF r, float radius, PointF p0, PointF p1, Color[] colors, float[] positions, float width)
         {
-            b.ResetTransform();
-            b.TranslateTransform(0, y);
-            b.ScaleTransform(1, Math.Max(0.01f, h) / Ink.GradientSpan);
-            b.RotateTransform(90);
+            using (var gp = Ink.Round(r, radius))
+            {
+                var scaled = new Color[colors.Length];
+                for (int i = 0; i < colors.Length; i++) scaled[i] = Ink.A(colors[i], Alpha);
+                SkiaKit.DrawLinearStrokePath(G, gp, p0, p1, scaled, positions, width);
+            }
         }
 
-        static void MapH(LinearGradientBrush b, float x, float w)
+        public void Circle(float cx, float cy, float r, Color c)
         {
-            b.ResetTransform();
-            b.TranslateTransform(x, 0);
-            b.ScaleTransform(Math.Max(0.01f, w) / Ink.GradientSpan, 1);
+            SkiaKit.DrawEllipseBox(G, new RectangleF(cx - r, cy - r, r * 2, r * 2), Ink.A(c, Alpha));
         }
 
-        // Module: fill, top inner light, faint lip
+        public void DrawLine(Color c, float width, float x1, float y1, float x2, float y2)
+        {
+            SkiaKit.DrawLine(G, Ink.A(c, Alpha), width, x1, y1, x2, y2);
+        }
+
+        public void DrawLines(Color c, float width, PointF[] pts, bool closed = false)
+        {
+            SkiaKit.DrawLines(G, Ink.A(c, Alpha), width, pts, closed);
+        }
+
+        public void FillPolygon(Color c, PointF[] pts)
+        {
+            SkiaKit.DrawLines(G, Color.Empty, 0f, pts, true, Ink.A(c, Alpha));
+        }
+
+        public void DrawArcRing(RectangleF rect, Color trackColor, float trackW, Color arcColor, float arcW, float startDeg, float sweepDeg)
+        {
+            SkiaKit.DrawArcRing(G, rect, Ink.A(trackColor, Alpha), trackW, Ink.A(arcColor, Alpha), arcW, startDeg, sweepDeg);
+        }
+
+        // Module: fill, top inner light, faint lip via SkiaSharp
         public void Module(RectangleF r, float radius, Color fill)
         {
-            shape.Reset();
-            Ink.AddRound(shape, r, radius);
-            if (!T.IsDark)
-            {
-                // Paper: the fill alone, one clean warm tone step; no gradient, no lip
-                brush.Color = Ink.A(fill, Alpha);
-                G.FillPath(brush, shape);
-                return;
-            }
-            pair[0] = Ink.A(Ink.Over(T.Highlight, fill), Alpha);
-            pair[1] = Ink.A(fill, Alpha);
-            glow.LinearColors = pair;
-            MapV(glow, r.Y, r.Height);
-            G.FillPath(glow, shape);
-            if (T.Lip.A == 0) return;
-            float e = Ink.CornerExtent(Math.Min(radius, Math.Min(r.Width, r.Height) / 2)), w = r.Width - 2 * e;
-            if (w < 8) return;
-            pair[0] = Ink.A(T.Lip, Alpha);
-            pair[1] = Color.FromArgb(0, T.Lip);
-            lip.LinearColors = pair;
-            MapH(lip, r.X + e, w);
-            G.FillRectangle(lip, r.X + e, r.Bottom - 1.4f, w, 0.9f);
+            SkiaKit.DrawModuleCard(G, r, radius, fill, T.IsDark, T.Highlight, T.Lip, Ink.Tactile && !Ink.HighContrast, KitInk.InkEdge, Alpha);
         }
 
-        // Hard colour step at x, no clip
-        public Brush Split(float x, float w, float at, Color left, Color right)
+        public void SplitText(string s, Font f, float at, Color left, Color right, float x, float cy, float maxWidth, StringAlignment align)
         {
-            if (at <= x + 0.05f) return B(right);
-            if (at >= x + w - 0.05f) return B(left);
-            float e = Math.Min(0.02f, 0.9f / Math.Max(1, w));
-            float f = Math.Max(0.001f, Math.Min(0.998f - e, (at - x) / w));
-            splitBlend.Positions[1] = f;
-            splitBlend.Positions[2] = f + e;
-            split.Blend = splitBlend;
-            pair[0] = Ink.A(left, Alpha);
-            pair[1] = Ink.A(right, Alpha);
-            split.LinearColors = pair;
-            MapH(split, x, w);
-            return split;
+            if (string.IsNullOrEmpty(s) || maxWidth < 4) return;
+            var box = LineBox(f, x, cy, maxWidth, align);
+            if (at > box.X)
+            {
+                var st = G.Save();
+                G.SetClip(new RectangleF(box.X - 4, box.Y - 4, at - box.X + 4, box.Height + 8), CombineMode.Intersect);
+                Text(s, f, left, x, cy, maxWidth, align);
+                G.Restore(st);
+            }
+            if (at < box.Right)
+            {
+                var st = G.Save();
+                G.SetClip(new RectangleF(at, box.Y - 4, box.Right - at + 4, box.Height + 8), CombineMode.Intersect);
+                Text(s, f, right, x, cy, maxWidth, align);
+                G.Restore(st);
+            }
+        }
+
+        public void SplitIcon(char glyph, float px, float at, Color left, Color right, float cx, float cy)
+        {
+            var box = new RectangleF(cx - px - 4, cy - px - 4, px * 2 + 8, px * 2 + 8);
+            if (at > box.X)
+            {
+                var st = G.Save();
+                G.SetClip(new RectangleF(box.X, box.Y, at - box.X, box.Height), CombineMode.Intersect);
+                Icon(glyph, px, left, cx, cy);
+                G.Restore(st);
+            }
+            if (at < box.Right)
+            {
+                var st = G.Save();
+                G.SetClip(new RectangleF(at, box.Y, box.Right - at, box.Height), CombineMode.Intersect);
+                Icon(glyph, px, right, cx, cy);
+                G.Restore(st);
+            }
         }
 
         public float Measure(string s, Font f)
@@ -244,6 +249,18 @@ namespace Deskmate
             return end - start;
         }
 
+        Font EmojiFontFor(Font f)
+        {
+            long key = ((long)BitConverter.SingleToInt32Bits(f.Size) << 8) | (uint)f.Unit;
+            Font cached;
+            if (!emojiFonts.TryGetValue(key, out cached))
+            {
+                cached = new Font("Segoe UI Emoji", f.Size, FontStyle.Regular, f.Unit);
+                emojiFonts[key] = cached;
+            }
+            return cached;
+        }
+
         public void NotifText(string s, Font f, Color c, float x, float cy, float maxWidth, StringAlignment align)
         {
             if (string.IsNullOrEmpty(s) || maxWidth < 4) return;
@@ -252,11 +269,9 @@ namespace Deskmate
                 if (NotifEmoji(s, i)) { hasEmoji = true; break; }
             if (!hasEmoji) { Text(s, f, c, x, cy, maxWidth, align); return; }
 
-            using (var emoji = new Font("Segoe UI Emoji", f.Size, FontStyle.Regular, f.Unit))
-            using (var fmt = (StringFormat)line.Clone())
+            var emoji = EmojiFontFor(f);
+            var fmt = emojiLine;
             {
-                fmt.Alignment = StringAlignment.Near;
-                fmt.Trimming = StringTrimming.None;
                 var runs = new List<string>();
                 var faces = new List<Font>();
                 for (int i = 0; i < s.Length;)
@@ -356,24 +371,22 @@ namespace Deskmate
             wrap.LineAlignment = StringAlignment.Near;
         }
 
-        public void Icon(char glyph, float px, Color c, float cx, float cy) { Icon(glyph, px, B(c), cx, cy); }
-
-        public void Icon(char glyph, float px, Brush b, float cx, float cy)
+        public void Icon(char glyph, float px, Color c, float cx, float cy)
         {
             line.Alignment = StringAlignment.Center;
             var n = Ink.IconNudge(glyph, px);
-            G.DrawString(Ink.Str(glyph), Ink.Icons(px), b, new RectangleF(cx - px + n.X + HalfPx, cy - px + n.Y + HalfPx, px * 2, px * 2), line);
+            G.DrawString(Ink.Str(glyph), Ink.Icons(px), B(c), new RectangleF(cx - px + n.X + HalfPx, cy - px + n.Y + HalfPx, px * 2, px * 2), line);
         }
 
-        // Cached vector symbol at cx, cy
+        // Cached vector symbol at cx, cy via SkiaSharp
         public void Symbol(Sym kind, float cx, float cy, float size, Color c)
         {
             float stroke;
             var path = Ink.SymbolPath(kind, size, out stroke);
+            var st = G.Save();
             G.TranslateTransform(cx, cy);
-            if (stroke > 0) G.DrawPath(P(c, stroke), path);
-            else G.FillPath(B(c), path);
-            G.TranslateTransform(-cx, -cy);
+            SkiaKit.DrawPathFillStroke(G, path, stroke > 0 ? Color.Empty : Ink.A(c, Alpha), stroke > 0 ? Ink.A(c, Alpha) : Color.Empty, stroke);
+            G.Restore(st);
         }
 
         // A 1:1 blit in device coordinates with the same opacity as vector ink.
@@ -390,48 +403,23 @@ namespace Deskmate
 
         public void Image(Image img, RectangleF r, float radius)
         {
-            matrix.Matrix33 = Alpha;
-            imageAttr.SetColorMatrix(matrix);
-            shape.Reset();
-            Ink.AddRound(shape, r, radius);
-            using (var tb = new TextureBrush(img, new Rectangle(0, 0, img.Width, img.Height), imageAttr))
-            {
-                tb.WrapMode = WrapMode.Clamp;
-                tb.TranslateTransform(r.X, r.Y);
-                tb.ScaleTransform(r.Width / img.Width, r.Height / img.Height);
-                G.FillPath(tb, shape);
-            }
+            SkiaKit.DrawSquircleImage(G, img, r, radius, Alpha);
         }
 
-        // Orbit: track plus comet-tail arc
+        // Orbit: track plus comet-tail arc via SkiaSharp
         public void Orbit(float cx, float cy, float r, float phase, Color c)
         {
-            var rect = new RectangleF(cx - r, cy - r, r * 2, r * 2);
-            G.DrawEllipse(P(Ink.A(c, 0.22f), 1.8f), rect);
-            float start = phase * 360f - 90;
-            for (int i = 0; i < 6; i++)
-            {
-                float a = 1f - i / 6f;
-                G.DrawArc(P(Ink.A(c, a), 2.2f), rect, start - i * 14, 16);
-            }
+            SkiaKit.DrawOrbit(G, cx, cy, r, phase, c, Alpha);
         }
 
         public void Check(float cx, float cy, float s, Color c, float progress)
         {
-            var a = new PointF(cx - s * 0.42f, cy + s * 0.02f);
-            var b = new PointF(cx - s * 0.12f, cy + s * 0.32f);
-            var d = new PointF(cx + s * 0.46f, cy - s * 0.32f);
-            float p1 = Ease.Clamp01(progress / 0.4f), p2 = Ease.Clamp01((progress - 0.4f) / 0.6f);
-            var pen = P(c, s * 0.16f);
-            G.DrawLine(pen, a, new PointF(a.X + (b.X - a.X) * p1, a.Y + (b.Y - a.Y) * p1));
-            if (p2 > 0) G.DrawLine(pen, b, new PointF(b.X + (d.X - b.X) * p2, b.Y + (d.Y - b.Y) * p2));
+            SkiaKit.DrawCheckStroke(G, cx, cy, s, Ink.A(c, Alpha), progress);
         }
 
         public void Cross(float cx, float cy, float s, Color c)
         {
-            var pen = P(c, s * 0.15f);
-            G.DrawLine(pen, cx - s * 0.36f, cy - s * 0.36f, cx + s * 0.36f, cy + s * 0.36f);
-            G.DrawLine(pen, cx + s * 0.36f, cy - s * 0.36f, cx - s * 0.36f, cy + s * 0.36f);
+            SkiaKit.DrawCrossStroke(G, cx, cy, s, Ink.A(c, Alpha));
         }
 
         // Legacy sizes mapped onto the symbols
@@ -443,12 +431,8 @@ namespace Deskmate
 
         public void Battery(float x, float cy, float level, Color c, bool charging)
         {
-            var body = new RectangleF(x, cy - 7f, 28, 14);
-            StrokeRound(body, 4f, Ink.A(c, 0.55f), 1.4f);
-            FillRound(new RectangleF(body.Right + 1.6f, cy - 2.6f, 2.2f, 5.2f), 1f, Ink.A(c, 0.55f));
-            float w = Math.Max(2f, (body.Width - 5) * Ease.Clamp01(level));
-            FillRound(new RectangleF(body.X + 2.5f, body.Y + 2.5f, w, body.Height - 5), 2f, c);
-            if (charging) Icon(Ink.IcoBolt, 10f, T.Bg, body.X + body.Width / 2, cy);
+            SkiaKit.DrawBatteryBody(G, x, cy, level, c, Alpha);
+            if (charging) Icon(Ink.IcoBolt, 10f, T.Bg, x + 14f, cy);
         }
     }
 

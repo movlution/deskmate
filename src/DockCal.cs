@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -13,11 +14,13 @@ namespace Deskmate
         // Notifications and calendar card (Win+N)
         sealed class CalendarSheet : GlassSheet
         {
-            readonly System.Windows.Forms.Timer refresh = new System.Windows.Forms.Timer { Interval = 1000 };
+            readonly Timer refresh = new Timer { Interval = 1000 };
             int month, rows, first;
             string pressedId;
             DateTime? _selectedDay;
+            [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
             public DateTime? selectedDay { get { return _selectedDay; } set { _selectedDay = value; } }
+            [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
             public DateTime? SelectedDay { get { return _selectedDay; } set { _selectedDay = value; } }
             float notifH, EventAreaH;
 
@@ -26,6 +29,7 @@ namespace Deskmate
             public CalendarSheet(Island isle, DockWindow dock) : base(isle, dock, "cal", "Deskmate Calendar")
             {
                 W = 360;
+                isle.ControlActs();
                 refresh.Tick += delegate { Render(); };
             }
 

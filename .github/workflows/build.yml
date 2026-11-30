@@ -14,18 +14,61 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7
-      - name: Build Deskmate.exe from source
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build Deskmate.exe from source (.NET 10 LTS)
         shell: cmd
         run: build.cmd
       - name: Smoke test
-        shell: powershell
+        shell: pwsh
         run: .\tests\run_e2e.ps1 -TestFile .\tests\smoke_test.ps1
       - name: Feature regression checks
-        shell: powershell
+        shell: pwsh
         run: .\tests\run_feature_checks.ps1
+      - name: Adversarial suites
+        shell: pwsh
+        run: |
+          $suites = @(
+            '.\tests\adversarial\run_adversarial.ps1',
+            '.\tests\adversarial\adversarial_m1.ps1',
+            '.\tests\adversarial\adversarial_m2.ps1',
+            '.\tests\adversarial\adversarial_m3_interactive.ps1'
+          )
+          foreach ($s in $suites) {
+            Write-Host "=== Running $s ===" -ForegroundColor Cyan
+            .\tests\run_e2e.ps1 -TestFile $s
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - name: Challenger stress tests
+        shell: pwsh
+        run: |
+          $scripts = @(
+            '.\tests\challenger1_empirical_stress.ps1',
+            '.\tests\challenger1_m4_stress.ps1',
+            '.\tests\challenger2_m3_stress.ps1',
+            '.\tests\challenger2_m4_stress.ps1',
+            '.\tests\challenger2_empirical_stress.ps1'
+          )
+          foreach ($script in $scripts) {
+            Write-Host "=== Running $script ===" -ForegroundColor Cyan
+            $tmp = Join-Path $env:TEMP ("dm-ci-" + [Guid]::NewGuid().ToString("N"))
+            New-Item -ItemType Directory -Path $tmp -Force | Out-Null
+            try {
+              $env:DESKMATE_DIR = $tmp
+              $env:DESKMATE_DOCK_DRY = '1'
+              pwsh -NoProfile -NonInteractive -STA -ExecutionPolicy Bypass -File $script
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            } finally {
+              Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+            }
+          }
+      - name: Full E2E suite (Tier 1-4)
+        shell: pwsh
+        run: .\tests\run_e2e.ps1
       - name: Install Inno Setup
         shell: pwsh
         run: |

@@ -37,10 +37,17 @@ Describe "Multi-Display Dock & Subsystem Integration Suite" {
         )
         $s = [System.Runtime.Serialization.FormatterServices]::GetUninitializedObject([System.Windows.Forms.Screen])
         $nonPublicFlags = [System.Reflection.BindingFlags]'NonPublic,Instance'
-        [System.Windows.Forms.Screen].GetField("bounds", $nonPublicFlags).SetValue($s, [System.Drawing.Rectangle]::new($X, $Y, $Width, $Height))
-        [System.Windows.Forms.Screen].GetField("workingArea", $nonPublicFlags).SetValue($s, [System.Drawing.Rectangle]::new($X, $Y, $Width, $WorkHeight))
-        [System.Windows.Forms.Screen].GetField("primary", $nonPublicFlags).SetValue($s, $Primary)
-        [System.Windows.Forms.Screen].GetField("deviceName", $nonPublicFlags).SetValue($s, $DeviceName)
+        $screenType = [System.Windows.Forms.Screen]
+        $setScreen = {
+            param([string]$a, [string]$b, $val)
+            $f = $screenType.GetField($a, $nonPublicFlags)
+            if (-not $f) { $f = $screenType.GetField($b, $nonPublicFlags) }
+            $f.SetValue($s, $val)
+        }
+        & $setScreen "_bounds" "bounds" ([System.Drawing.Rectangle]::new($X, $Y, $Width, $Height))
+        & $setScreen "_workingArea" "workingArea" ([System.Drawing.Rectangle]::new($X, $Y, $Width, $WorkHeight))
+        & $setScreen "_primary" "primary" $Primary
+        & $setScreen "_deviceName" "deviceName" $DeviceName
         return $s
     }
 

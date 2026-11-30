@@ -261,6 +261,8 @@ namespace Deskmate
             en.Add("Sambungkan Claude Code, Codex, Antigravity, atau Copilot CLI di Pengaturan › Agen Coding. Belum terpasang? Pilih Cara pasang.", "Connect Claude Code, Codex, Antigravity, or Copilot CLI in Settings › Coding Agents. Not installed yet? Choose How to install.");
             en.Add("Tugas dari Kulia, Notion, Todoist, atau iCal masuk ke tab Kerja; pesan dikelompokkan per pengirim. Sambungkan di Pengaturan › Tugas & Kalender.", "Tasks from Kulia, Notion, Todoist, or iCal land in the Work tab; messages are grouped by sender. Connect them in Settings › Tasks & Calendar.");
             en.Add("Seret berkas ke island, lalu lepas di Taruh di rak untuk menyimpan, atau di Ubah format untuk mengonversi.", "Drag a file onto the island, then drop it on Put on shelf to keep it, or on Convert to convert it.");
+            en.Add("Konfirmasi", "Confirm");
+            en.Add("Ya", "Yes");
         }
     }
 }

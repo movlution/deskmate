@@ -89,7 +89,7 @@ namespace Deskmate
                 using (var wg = Graphics.FromImage(bmp))
                 {
                     wg.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-                    wg.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
+                    wg.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
                     wg.ScaleTransform(scale, scale);
                     g = wg;
                     p.G = wg;

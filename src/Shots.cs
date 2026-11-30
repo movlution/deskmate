@@ -25,7 +25,7 @@ namespace Deskmate
         const float ShotThumbH = 48, ShotThumbW = 85;
         const char IcoShelf = '';
         Shot shot;
-        System.Windows.Forms.Timer shotFind;
+        Timer shotFind;
 
         bool ShotsOn { get { return settings.GetBool("shots", true); } }
 
@@ -76,7 +76,7 @@ namespace Deskmate
             });
             if (shotFind == null)
             {
-                shotFind = new System.Windows.Forms.Timer { Interval = 1200 };
+                shotFind = new Timer { Interval = 1200 };
                 shotFind.Tick += delegate { shotFind.Stop(); FindSavedShot(); };
             }
             shotFind.Stop();

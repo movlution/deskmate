@@ -278,13 +278,11 @@ namespace Deskmate
         // Deskmate's face: a dark disc, two eyes
         static void DrawFace(Graphics g, RectangleF r, float look)
         {
-            g.FillEllipse(KitInk.BrushOf(Tone.Night), r);
-            // Rim keeps it apart from a dark window
-            g.DrawEllipse(KitInk.PenOf(KitInk.Line, 1f), r);
+            SkiaKit.DrawEllipseBox(g, r, Tone.Night, KitInk.Line, 1f);
             float d = r.Width, ew = d * 0.15f, eh = d * 0.27f, gap = d * 0.2f;
             float cx = r.X + d / 2 + look * d * 0.08f, cy = r.Y + d / 2;
-            KitInk.FillRound(g, new RectangleF(cx - gap / 2 - ew, cy - eh / 2, ew, eh), ew / 2, Tone.Ivory);
-            KitInk.FillRound(g, new RectangleF(cx + gap / 2, cy - eh / 2, ew, eh), ew / 2, Tone.Ivory);
+            SkiaKit.DrawSquircleBox(g, new RectangleF(cx - gap / 2 - ew, cy - eh / 2, ew, eh), ew / 2, Tone.Ivory);
+            SkiaKit.DrawSquircleBox(g, new RectangleF(cx + gap / 2, cy - eh / 2, ew, eh), ew / 2, Tone.Ivory);
         }
 
         // Rounded box, each corner its own radius; one path reused per paint thread, never disposed

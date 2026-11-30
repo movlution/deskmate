@@ -57,29 +57,73 @@ namespace Deskmate
                 new[] { "Untuk pengembang", "ms-settings:developers", "pengembang developer dev" },
             };
 
-            public static List<AppEntry> Find(string query, int max)
+            sealed class IndexedPage
             {
-                string q = query.Trim().ToLowerInvariant();
-                var ranked = new List<KeyValuePair<int, AppEntry>>();
-                if (q.Length == 0) return new List<AppEntry>();
-                foreach (var page in Pages)
+                public AppEntry Entry;
+                public string LowerName;
+                public string Words;
+            }
+
+            static IndexedPage[] cache;
+            static bool cacheEn;
+
+            public static void Prewarm() { EnsureCache(); }
+
+            static IndexedPage[] EnsureCache()
+            {
+                if (cache != null && cacheEn == Lang.English) return cache;
+                var built = new IndexedPage[Pages.Length];
+                string ownExe = System.Windows.Forms.Application.ExecutablePath;
+                string winTarget = ShellApp.AppsFolderOf(SettingsApp);
+                string winSub = Lang.T("Pengaturan Windows");
+                for (int i = 0; i < Pages.Length; i++)
                 {
-                    string name = Lang.T(page[0]), lower = name.ToLowerInvariant(), words = " " + page[2] + " " + page[0].ToLowerInvariant();
-                    // Name first, then a word that starts with it, then anywhere
-                    int rank = lower.StartsWith(q, StringComparison.Ordinal) ? 0 : words.Contains(" " + q) ? 1 : lower.Contains(q) || words.Contains(q) ? 2 : -1;
-                    if (rank < 0) continue;
+                    var page = Pages[i];
+                    string name = Lang.T(page[0]);
                     bool own = page[1] == DeskmatePrefs;
-                    ranked.Add(new KeyValuePair<int, AppEntry>(rank, new AppEntry
+                    var entry = new AppEntry
                     {
                         Name = name,
                         Uri = page[1],
-                        Sub = own ? "Deskmate" : Lang.T("Pengaturan Windows"),
-                        Target = own ? System.Windows.Forms.Application.ExecutablePath : ShellApp.AppsFolderOf(SettingsApp),
-                    }));
+                        Sub = own ? "Deskmate" : winSub,
+                        Target = own ? ownExe : winTarget,
+                    };
+                    StartSearch.Index(entry);
+                    built[i] = new IndexedPage
+                    {
+                        Entry = entry,
+                        LowerName = name.ToLowerInvariant(),
+                        Words = " " + page[2] + " " + page[0].ToLowerInvariant()
+                    };
                 }
-                ranked.Sort((a, b) => a.Key != b.Key ? a.Key.CompareTo(b.Key) : string.Compare(a.Value.Name, b.Value.Name, StringComparison.CurrentCultureIgnoreCase));
+                cache = built;
+                cacheEn = Lang.English;
+                return built;
+            }
+
+            public static List<AppEntry> Find(string query, int max)
+            {
+                string q = query.Trim().ToLowerInvariant();
                 var list = new List<AppEntry>();
-                foreach (var r in ranked) { if (list.Count >= max) break; list.Add(r.Value); }
+                if (q.Length == 0) return list;
+                var pages = EnsureCache();
+                var ranked = new List<KeyValuePair<int, AppEntry>>(max + 4);
+                string spQ = " " + q;
+                for (int i = 0; i < pages.Length; i++)
+                {
+                    var p = pages[i];
+                    // Name prefix first, then a keyword/word that starts with it, then anywhere
+                    int rank = p.LowerName.StartsWith(q, StringComparison.Ordinal) ? 0
+                        : p.Words.IndexOf(spQ, StringComparison.Ordinal) >= 0 ? 1
+                        : (p.LowerName.IndexOf(q, StringComparison.Ordinal) >= 0 || p.Words.IndexOf(q, StringComparison.Ordinal) >= 0) ? 2 : -1;
+                    if (rank < 0) continue;
+                    ranked.Add(new KeyValuePair<int, AppEntry>(rank, p.Entry));
+                }
+                ranked.Sort(delegate (KeyValuePair<int, AppEntry> a, KeyValuePair<int, AppEntry> b)
+                {
+                    return a.Key != b.Key ? a.Key.CompareTo(b.Key) : string.Compare(a.Value.Name, b.Value.Name, StringComparison.OrdinalIgnoreCase);
+                });
+                for (int i = 0; i < ranked.Count && list.Count < max; i++) list.Add(ranked[i].Value);
                 return list;
             }
         }

@@ -8,7 +8,7 @@ using System.Drawing.Text;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Microsoft.Win32;
-using WinTimer = System.Windows.Forms.Timer;
+using WinTimer = Deskmate.Timer;
 
 namespace Deskmate
 {
@@ -56,6 +56,7 @@ namespace Deskmate
 
         // Dragged slider; survives hit rebuilds
         string dragId;
+        PointF dragDownAt;
 
         bool Hover(string id) { return hoverId == id; }
 
@@ -241,6 +242,19 @@ namespace Deskmate
             mouse = new PointF(e.X / scale, e.Y / scale);
             if (current == View.Mini && MiniClickEnabled) return;
             if (prompterSizing != 0) { SizePrompterTo(Control.MousePosition); return; }
+            if (dragId == null && pressedId != null && e.Button == MouseButtons.Left && Math.Abs(mouse.X - dragDownAt.X) >= 4f)
+            {
+                string sliderId = pressedId == "ctlMute" ? "ctlVol"
+                    : pressedId.StartsWith("mixMute", StringComparison.Ordinal) ? "mix" + pressedId.Substring(7)
+                    : null;
+                var sh = HitById(sliderId);
+                if (sh != null && sh.Drag != null)
+                {
+                    dragId = sliderId;
+                    pressedId = sliderId;
+                    Capture = true;
+                }
+            }
             if (dragId != null)
             {
                 var dh = HitById(dragId);
@@ -314,6 +328,7 @@ namespace Deskmate
                 pressedBubble = View.Idle;
                 pressedCompactBounds = RectangleF.Empty;
                 pressedId = null;
+                dragId = null;
             }
         }
 
@@ -356,6 +371,7 @@ namespace Deskmate
                         try { Render(DateTime.UtcNow); } catch (Exception) { } finally { AbortHitFrame(); }
                     }
                 }
+                dragDownAt = pt;
                 pressedId = HitAt(pt);
                 var h = HitById(pressedId);
                 if (h != null && h.Drag != null) { dragId = pressedId; Capture = true; h.Drag(Fraction(h, pt)); }
@@ -457,6 +473,7 @@ namespace Deskmate
                 return;
             }
             if (current == View.Approve) return;
+            if (muted && e.Delta > 0) { muted = false; volume.SetMute(false); }
             vol = Ease.Clamp01(vol + e.Delta / 120f * 0.04f);
             volBar.Target = vol;
             volume.Set(vol);

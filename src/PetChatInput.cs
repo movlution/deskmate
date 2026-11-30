@@ -31,12 +31,11 @@ namespace Deskmate
                     if (fill || !Ghost)
                     {
                         KitInk.ButtonColors(live, hovered || pressed, out bg, out ink);
-                        KitInk.FillRound(g, r, Radius(r, s), bg);
-                        KitInk.ControlEdge(g, r, Radius(r, s), live ? SystemColors.WindowText : ink);
+                        SkiaKit.DrawSquircleBox(g, r, Radius(r, s), bg, live ? SystemColors.WindowText : ink, 1f);
                     }
                 }
                 else if (fill)
-                    KitInk.FillRound(g, r, Radius(r, s), pressed ? KitInk.Tint(0.22f) : hovered ? KitInk.Tint(0.17f) : KitInk.Line);
+                    SkiaKit.DrawSquircleBox(g, r, Radius(r, s), pressed ? KitInk.Tint(0.22f) : hovered ? KitInk.Tint(0.17f) : KitInk.Line);
                 if (pressed && live) r.Offset(0, 0.75f * s);
                 if (Pixels != null)
                 {
@@ -426,16 +425,14 @@ namespace Deskmate
                 {
                     KitInk.Draw(g, Text, Ink.Semi(Px(13.5f)), fore,
                         new RectangleF(Px(16), 0, closeBtn.Left - Px(16) - Px(8), headerH), ContentAlignment.MiddleLeft);
-                    g.FillRectangle(KitInk.BrushOf(rim), 0, headerH - Math.Max(1, Px(1)), winW, Math.Max(1, Px(1)));
+                    SkiaKit.DrawLine(g, rim, Math.Max(1, Px(1)), 0, headerH - Math.Max(1, Px(1)) * 0.5f, winW, headerH - Math.Max(1, Px(1)) * 0.5f);
                 }
 
                 // Composer well: quiet at rest, accent edge while typing
                 float radius = Math.Min(field.Height * 0.35f, Px(Ink.RadiusControl));
-                KitInk.FillRound(g, field, radius, fieldBg);
                 bool focused = box.Focused;
                 float edge = Math.Max(1f, scale * (focused ? 1.25f : 1f));
-                var er = RectangleF.Inflate(field, -edge / 2, -edge / 2);
-                KitInk.StrokeRound(g, er, radius - edge / 2, focused ? fieldFocus : fieldRim, edge);
+                SkiaKit.DrawSquircleBox(g, field, radius, fieldBg, focused ? fieldFocus : fieldRim, edge);
 
                 if (counterOn)
                 {
@@ -448,8 +445,8 @@ namespace Deskmate
                     KitInk.Draw(g, Lang.T("Enter kirim · Esc tutup"), Ink.Text(Px(11f)), dim, hintRect, ContentAlignment.MiddleRight);
 
                 float inset = Math.Max(0.75f, 0.85f * scale);
-                KitInk.StrokeRound(g, new RectangleF(inset, inset, ClientSize.Width - 2 * inset, ClientSize.Height - 2 * inset),
-                    Math.Max(0, Px(Ink.RadiusCard) - inset), rim, Math.Max(1f, scale));
+                SkiaKit.DrawSquircleBox(g, new RectangleF(inset, inset, ClientSize.Width - 2 * inset, ClientSize.Height - 2 * inset),
+                    Math.Max(0, Px(Ink.RadiusCard) - inset), Color.Empty, rim, Math.Max(1f, scale));
             }
 
             protected override CreateParams CreateParams

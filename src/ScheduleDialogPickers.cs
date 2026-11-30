@@ -30,9 +30,9 @@ namespace Deskmate
                     shownMonth = new DateTime(selected.Year, selected.Month, 1);
                     this.onPick = onPick;
                     SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
-                    fTitle = new Font(Ink.MenuFamily, 13f * s, FontStyle.Bold, GraphicsUnit.Pixel);
-                    fDay = new Font(Ink.MenuFamily, 11f * s, GraphicsUnit.Pixel);
-                    fNum = new Font(Ink.MenuFamily, 12f * s, GraphicsUnit.Pixel);
+                    fTitle = Ink.MakeUiFont(13f * s, FontStyle.Bold, GraphicsUnit.Pixel);
+                    fDay = Ink.MakeUiFont(11f * s, FontStyle.Regular, GraphicsUnit.Pixel);
+                    fNum = Ink.MakeUiFont(12f * s, FontStyle.Regular, GraphicsUnit.Pixel);
                     Size = new Size((int)Math.Ceiling((Pad * 2 + 7 * CellW) * s), (int)Math.Ceiling(266f * s));
                 }
 
@@ -102,8 +102,8 @@ namespace Deskmate
                     var ci = Fmt.Id;
                     var prev = PrevRect();
                     var next = NextRect();
-                    if (hotCell == -2) KitInk.FillRound(g, prev, 7 * s, KitInk.Hover);
-                    if (hotCell == -3) KitInk.FillRound(g, next, 7 * s, KitInk.Hover);
+                    if (hotCell == -2) SkiaKit.DrawSquircleBox(g, prev, 7 * s, KitInk.Hover);
+                    if (hotCell == -3) SkiaKit.DrawSquircleBox(g, next, 7 * s, KitInk.Hover);
                     KitInk.Draw(g, "‹", fTitle, KitInk.Text, prev, ContentAlignment.MiddleCenter);
                     KitInk.Draw(g, "›", fTitle, KitInk.Text, next, ContentAlignment.MiddleCenter);
                     var titleRect = new RectangleF(prev.Right + 4 * s, 8 * s, next.Left - prev.Right - 8 * s, 28 * s);
@@ -127,22 +127,18 @@ namespace Deskmate
                         bool isSel = day == selected;
                         bool isToday = day == today;
                         bool inMonth = day.Month == shownMonth.Month;
-                        if (isSel)
-                            g.FillEllipse(KitInk.BrushOf(KitInk.Accent), pill);
-                        else if (hotCell == i)
-                            g.FillEllipse(KitInk.BrushOf(KitInk.Hover), pill);
-                        if (isToday && !isSel)
-                            g.DrawEllipse(KitInk.PenOf(KitInk.Accent, 1.4f), pill);
+                        if (isSel || hotCell == i || isToday)
+                            SkiaKit.DrawEllipseBox(g, pill, isSel ? KitInk.Accent : hotCell == i ? KitInk.Hover : Color.Empty,
+                                isToday && !isSel ? KitInk.Accent : Color.Empty, 1.4f);
                         Color fg = isSel ? KitInk.OnAccent : isToday ? KitInk.Accent : inMonth ? KitInk.Text : KitInk.Faint;
                         KitInk.Draw(g, day.Day.ToString(CultureInfo.InvariantCulture), fNum, fg, pill, ContentAlignment.MiddleCenter);
                     }
 
                     var tr = TodayRect();
-                    KitInk.FillRound(g, tr, tr.Height / 2f, hotCell == -4 ? KitInk.Hover : KitInk.Group);
-                    KitInk.StrokeRound(g, tr, tr.Height / 2f, KitInk.Line, 1f);
+                    SkiaKit.DrawSquircleBox(g, tr, tr.Height / 2f, hotCell == -4 ? KitInk.Hover : KitInk.Group, KitInk.Line, 1f);
                     KitInk.Draw(g, Lang.T("Hari ini"), fDay, KitInk.Accent, tr, ContentAlignment.MiddleCenter);
 
-                    g.DrawRectangle(KitInk.PenOf(KitInk.Line, 1f), 0, 0, Width - 1, Height - 1);
+                    SkiaKit.DrawSquircleBox(g, new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f), 0f, Color.Empty, KitInk.Line, 1f);
                 }
 
                 protected override void Dispose(bool disposing)
@@ -180,8 +176,8 @@ namespace Deskmate
                     this.headerTitle = headerTitle;
                     this.onPick = onPick;
                     SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
-                    fHead = new Font(Ink.MenuFamily, 12f * s, FontStyle.Bold, GraphicsUnit.Pixel);
-                    fCell = new Font(Ink.MenuFamily, 11.5f * s, GraphicsUnit.Pixel);
+                    fHead = Ink.MakeUiFont(12f * s, FontStyle.Bold, GraphicsUnit.Pixel);
+                    fCell = Ink.MakeUiFont(11.5f * s, FontStyle.Regular, GraphicsUnit.Pixel);
                     // Same separator as the cell labels: Fmt.Clock is "H.mm" without am/pm
                     string sample = Fmt.Clock(DateTime.Today.AddMinutes(15));
                     string sep = sample.Substring(sample.Length - 3, 1);
@@ -243,8 +239,8 @@ namespace Deskmate
                     var qr = QuarterRect();
                     KitInk.Draw(g, headerTitle, fHead, KitInk.Text, new RectangleF(Pad * s, 8 * s, qr.Left - Pad * s - 4 * s, 22 * s), ContentAlignment.MiddleLeft);
 
-                    KitInk.FillRound(g, qr, qr.Height / 2f, fineQuarter ? KitInk.Accent : (hotIndex == -2 ? KitInk.Hover : KitInk.Group));
-                    if (!fineQuarter) KitInk.StrokeRound(g, qr, qr.Height / 2f, KitInk.Line, 1f);
+                    SkiaKit.DrawSquircleBox(g, qr, qr.Height / 2f, fineQuarter ? KitInk.Accent : (hotIndex == -2 ? KitInk.Hover : KitInk.Group),
+                        !fineQuarter ? KitInk.Line : Color.Empty, 1f);
                     KitInk.Draw(g, quarterLabel, fCell, fineQuarter ? KitInk.OnAccent : KitInk.Sub, qr, ContentAlignment.MiddleCenter);
 
                     var midnight = DateTime.Today;
@@ -257,9 +253,7 @@ namespace Deskmate
                         bool dimmed = minHighlightAfter >= 0 && mins <= minHighlightAfter;
                         Color bg = isSel ? KitInk.Accent : isHot ? KitInk.Hover : dimmed ? KitInk.Window : KitInk.Group;
                         Color fg = isSel ? KitInk.OnAccent : dimmed && !isHot ? KitInk.Faint : KitInk.Text;
-                        KitInk.FillRound(g, r, 6 * s, bg);
-                        if (!isSel && !dimmed)
-                            KitInk.StrokeRound(g, r, 6 * s, KitInk.Line, 1f);
+                        SkiaKit.DrawSquircleBox(g, r, 6 * s, bg, !isSel && !dimmed ? KitInk.Line : Color.Empty, 1f);
                         string lbl = Fmt.Hm(midnight.AddMinutes(mins));
                         KitInk.Draw(g, lbl, fCell, fg, r, ContentAlignment.MiddleCenter);
                     }
@@ -268,12 +262,11 @@ namespace Deskmate
                     {
                         var er = EndDayRect();
                         bool selEnd = selectedMinutes == 23 * 60 + 59;
-                        KitInk.FillRound(g, er, 6 * s, selEnd ? KitInk.Accent : hotIndex == -3 ? KitInk.Hover : KitInk.Group);
-                        if (!selEnd) KitInk.StrokeRound(g, er, 6 * s, KitInk.Line, 1f);
+                        SkiaKit.DrawSquircleBox(g, er, 6 * s, selEnd ? KitInk.Accent : hotIndex == -3 ? KitInk.Hover : KitInk.Group, !selEnd ? KitInk.Line : Color.Empty, 1f);
                         KitInk.Draw(g, Fmt.Hm(midnight.AddMinutes(23 * 60 + 59)), fCell, selEnd ? KitInk.OnAccent : KitInk.Sub, er, ContentAlignment.MiddleCenter);
                     }
 
-                    g.DrawRectangle(KitInk.PenOf(KitInk.Line, 1f), 0, 0, Width - 1, Height - 1);
+                    SkiaKit.DrawSquircleBox(g, new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f), 0f, Color.Empty, KitInk.Line, 1f);
                 }
 
                 protected override void Dispose(bool disposing)

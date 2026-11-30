@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Web.Script.Serialization;
 using Microsoft.Win32;
 
 namespace Deskmate
@@ -126,7 +125,7 @@ namespace Deskmate
             {
                 if (File.Exists(path))
                 {
-                    var b = new JavaScriptSerializer().Deserialize<Backup>(File.ReadAllText(path));
+                    var b = Json.Decode<Backup>(File.ReadAllText(path));
                     if (b != null && b.Apps != null) return b;
                 }
             }
@@ -139,7 +138,7 @@ namespace Deskmate
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             string tmp = path + ".tmp";
-            File.WriteAllText(tmp, new JavaScriptSerializer().Serialize(b));
+            File.WriteAllText(tmp, Json.Encode(b));
             if (File.Exists(path)) File.Replace(tmp, path, null);
             else File.Move(tmp, path);
         }

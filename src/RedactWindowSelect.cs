@@ -320,7 +320,7 @@ namespace Deskmate
             string txt = string.IsNullOrEmpty(e.TextValue) ? " " : e.TextValue;
             using (var bmp = new Bitmap(1, 1, PixelFormat.Format32bppArgb))
             using (var g = Graphics.FromImage(bmp))
-            using (var f = new Font(Ink.MenuFamily, fs, FontStyle.Bold, GraphicsUnit.Pixel))
+            using (var f = Ink.MakeUiFont(fs, FontStyle.Bold, GraphicsUnit.Pixel))
             {
                 var sz = g.MeasureString(txt, f, PointF.Empty, StringFormat.GenericTypographic);
                 float padX = e.Filled ? fs * 0.45f : fs * 0.15f;

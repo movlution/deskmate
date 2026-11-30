@@ -186,7 +186,7 @@ namespace Deskmate
                     job = pending.Dequeue();
                 }
                 // Dropped or reconfigured meanwhile: no request
-                if (!job.Src.Gone && Thread.VolatileRead(ref job.Src.Version) == job.Version)
+                if (!job.Src.Gone && Volatile.Read(ref job.Src.Version) == job.Version)
                 {
                     try { job.Result = job.Src.Fetch(job.Snap, DateTime.UtcNow); }
                     catch (Exception ex) { job.Result = SourceResult.Fail(Lang.T("Gagal memuat"), ex.GetType().Name, false); }

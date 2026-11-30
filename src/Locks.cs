@@ -13,14 +13,62 @@ namespace Deskmate
         [DllImport("user32.dll")] static extern IntPtr GetKeyboardLayout(uint thread);
         [DllImport("user32.dll")] static extern int GetKeyboardLayoutList(int n, IntPtr[] list);
 
-        System.Windows.Forms.Timer locksTimer;
+        Timer locksTimer, locksSoon;
         bool capsOn, numOn, scrollOn, locksRead, capsPref = true;
+
+        // Keystrokes arrive as raw input, so lock keys, the input language and Alt+Tab are read
+        // when a key moves instead of polled 8 and 16 times a second while nothing happens.
+        bool rawKeys;
+        IntPtr rawBuf;
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct RawInputDevice { public ushort UsagePage, Usage; public uint Flags; public IntPtr Target; }
+        [DllImport("user32.dll", SetLastError = true)] static extern bool RegisterRawInputDevices(RawInputDevice[] devices, uint count, uint size);
+        [DllImport("user32.dll")] static extern uint GetRawInputData(IntPtr input, uint command, IntPtr data, ref uint size, uint headerSize);
 
         void StartLocks()
         {
-            locksTimer = new System.Windows.Forms.Timer { Interval = 120 };
+            locksTimer = new Timer { Interval = 120 };
             locksTimer.Tick += delegate { ReadLocks(); };
+            locksSoon = new Timer { Interval = 60 };
+            locksSoon.Tick += delegate { locksSoon.Stop(); ReadLocks(); };
+            rawKeys = WatchKeys();
+            // Only a fallback now: the on-screen keyboard, or a language picked with the mouse
+            if (rawKeys) locksTimer.Interval = 1500;
             locksTimer.Start();
+        }
+
+        bool WatchKeys()
+        {
+            try
+            {
+                // RIDEV_INPUTSINK: keystrokes while another window has focus too
+                var keyboard = new RawInputDevice { UsagePage = 1, Usage = 6, Flags = 0x100, Target = Handle };
+                if (!RegisterRawInputDevices(new[] { keyboard }, 1, (uint)Marshal.SizeOf(typeof(RawInputDevice))))
+                {
+                    Log.Write("raw keys: " + Marshal.GetLastWin32Error());
+                    return false;
+                }
+                if (rawBuf == IntPtr.Zero) rawBuf = Marshal.AllocHGlobal(64);
+                return true;
+            }
+            catch (Exception ex) { Log.Write("raw keys: " + ex.Message); return false; }
+        }
+
+        // WM_INPUT. Reads only the key and whether it went up; nothing about what was typed is kept.
+        void OnRawKey(IntPtr input)
+        {
+            if (rawBuf == IntPtr.Zero || IsDisposed) return;
+            int header = 8 + 2 * IntPtr.Size;
+            uint size = 64;
+            if (GetRawInputData(input, 0x10000003, rawBuf, ref size, (uint)header) == uint.MaxValue) return;
+            if (Marshal.ReadInt32(rawBuf) != 1) return; // RIM_TYPEKEYBOARD
+            int flags = Marshal.ReadInt16(rawBuf, header + 2) & 0xFFFF;
+            int vk = Marshal.ReadInt16(rawBuf, header + 6) & 0xFFFF;
+            bool up = (flags & 1) != 0;
+            // Lock state and the layout settle in the front app a moment after the key
+            if (up) { locksSoon.Stop(); locksSoon.Start(); }
+            OnSwitchKey(vk, up);
         }
 
         static bool Toggled(int vk) { return (GetKeyState(vk) & 1) != 0; }

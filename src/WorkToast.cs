@@ -42,8 +42,7 @@ namespace Deskmate
         public Size Measure(int maxWidth)
         {
             float s = Ui;
-            var flags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine;
-            int w = TextRenderer.MeasureText(message, Ink.Text(13f * s), new Size(int.MaxValue, 1000), flags).Width + (int)(40 * s);
+            int w = KitInk.MeasureWidth(message, Ink.Text(13f * s)) + (int)(40 * s);
             if (action.Length > 0) w += ActionWidth() + (int)(Ink.Sp8 * s);
             w += (int)(30 * s);
             return new Size(Math.Max((int)(220 * s), Math.Min(maxWidth, w)), (int)(44 * s));
@@ -52,7 +51,7 @@ namespace Deskmate
         int ActionWidth()
         {
             float s = Ui;
-            return TextRenderer.MeasureText(action, Ink.Semi(13f * s), new Size(int.MaxValue, 1000), TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width + (int)(Ink.Sp24 * s);
+            return KitInk.MeasureWidth(action, Ink.Semi(13f * s)) + (int)(Ink.Sp16 * s);
         }
 
         public event Action Placing;
@@ -182,35 +181,38 @@ namespace Deskmate
             var pill = new RectangleF(1, 1 + rise, Width - 2.5f, Height - 2.5f);
             float radius = Ink.RadiusControl * s + 2 * s;
 
-            // Inverse surface on paper, a lifted tone at night: readable over rows and text
             Color surface = Ink.Light ? KitInk.Text : Ink.Mix(KitInk.Group, KitInk.Text, 0.17f);
             Color ink = Ink.Light ? KitInk.Window : KitInk.Text;
             Color accent = Ink.Light ? Ink.Mix(KitInk.Accent, Color.White, 0.55f) : KitInk.Accent;
-            KitInk.FillRound(g, pill, radius, Ink.Mix(under, surface, a));
 
             var close = CloseRect(); close.Offset(0, rise);
             var act = ActionRect(); act.Offset(0, rise);
             float textRight = act.IsEmpty ? close.Left : act.Left;
-            KitInk.Draw(g, message, Ink.Text(13f * s), Ink.Mix(under, ink, a),
-                new RectangleF(pill.X + 18 * s, pill.Y, Math.Max(10, textRight - pill.X - 22 * s), pill.Height), ContentAlignment.MiddleLeft);
-
             float slotR = Ink.RadiusControl * s - 2 * s;
-            if (!act.IsEmpty)
-            {
-                if (hotAction || pressAction)
-                    KitInk.FillRound(g, act, slotR, Ink.Mix(under, Ink.Mix(surface, ink, pressAction ? 0.18f : 0.11f), a));
-                KitInk.Draw(g, action, Ink.Semi(13f * s), Ink.Mix(under, accent, a), act, ContentAlignment.MiddleCenter);
-            }
-            if (hotClose) KitInk.FillRound(g, close, slotR, Ink.Mix(under, Ink.Mix(surface, ink, 0.11f), a));
-            KitInk.Draw(g, "", Ink.Icons(11f * s), Ink.Mix(under, Ink.Mix(surface, ink, 0.7f), a), close, ContentAlignment.MiddleCenter);
-
-            // Remaining time as a hairline along the bottom, so the undo window is visible
+            bool drawAct = !act.IsEmpty && (hotAction || pressAction);
+            Color actCol = drawAct ? Ink.Mix(under, Ink.Mix(surface, ink, pressAction ? 0.18f : 0.11f), a) : Color.Empty;
+            Color closeCol = hotClose ? Ink.Mix(under, Ink.Mix(surface, ink, 0.11f), a) : Color.Empty;
+            bool drawBar = false;
+            RectangleF bar = RectangleF.Empty;
+            Color barCol = Color.Empty;
             if (!leaving && onAction != null && !Anim.Reduced)
             {
                 float left = Math.Max(0f, Math.Min(1f, unchecked(deadline - Environment.TickCount) / (float)LifeMs));
                 float w = (pill.Width - 2 * radius) * left;
-                if (w > 1) g.FillRectangle(KitInk.BrushOf(Ink.Mix(under, Ink.Mix(surface, accent, 0.6f), a)), pill.X + radius, pill.Bottom - 2.5f * s, w, 1.5f * s);
+                if (w > 1)
+                {
+                    drawBar = true;
+                    bar = new RectangleF(pill.X + radius, pill.Bottom - 2.5f * s, w, 1.5f * s);
+                    barCol = Ink.Mix(under, Ink.Mix(surface, accent, 0.6f), a);
+                }
             }
+            SkiaKit.DrawToastChrome(g, Width, Height, pill, radius, Ink.Mix(under, surface, a), drawAct, act, actCol, hotClose, close, closeCol, slotR, drawBar, bar, barCol);
+
+            KitInk.Draw(g, message, Ink.Text(13f * s), Ink.Mix(under, ink, a),
+                new RectangleF(pill.X + 18 * s, pill.Y, Math.Max(10, textRight - pill.X - 22 * s), pill.Height), ContentAlignment.MiddleLeft);
+            if (!act.IsEmpty)
+                KitInk.Draw(g, action, Ink.Semi(13f * s), Ink.Mix(under, accent, a), act, ContentAlignment.MiddleCenter);
+            KitInk.Draw(g, "\uE711", Ink.Icons(11f * s), Ink.Mix(under, Ink.Mix(surface, ink, 0.7f), a), close, ContentAlignment.MiddleCenter);
         }
     }
 }

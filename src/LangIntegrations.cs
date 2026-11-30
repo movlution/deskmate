@@ -247,6 +247,15 @@ namespace Deskmate
             en.Add("Riwayat clipboard", "Clipboard history");
             en.Add("Mulai bersama Windows", "Start with Windows");
             en.Add("Istirahat fokus (menit)", "Focus break (minutes)");
+            en.Add("Gagal membuka browser", "Couldn't open browser");
+            en.Add("Gagal menukar token Google", "Couldn't exchange Google token");
+            en.Add("Login dibatalkan", "Sign-in cancelled");
+            en.Add("Token Google tidak lengkap", "Incomplete Google token");
+            en.Add("Waktu masuk habis", "Sign-in timed out");
+            en.Add("Google Calendar dilepas", "Google Calendar disconnected");
+            en.Add("Token Google ditolak", "Google token rejected");
+            en.Add("Google Workspace tersambung", "Google Workspace connected");
+            en.Add("Masuk lewat browser untuk sinkron Calendar, Tasks & Catatan Drive", "Sign in via browser to sync Calendar, Tasks & Drive Notes");
         }
     }
 }

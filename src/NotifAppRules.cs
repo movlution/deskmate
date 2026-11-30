@@ -29,8 +29,7 @@ namespace Deskmate
                     string raw = settings.Get(NotifAppRulesKey, "");
                     if (raw.Length > 0)
                     {
-                        var saved = new System.Web.Script.Serialization.JavaScriptSerializer()
-                            .Deserialize<Dictionary<string, NotifAppRule>>(raw);
+                        var saved = Json.Decode<Dictionary<string, NotifAppRule>>(raw);
                         if (saved != null)
                             foreach (var pair in saved)
                                 if (!string.IsNullOrWhiteSpace(pair.Key) && pair.Value != null)

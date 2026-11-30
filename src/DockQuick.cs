@@ -36,7 +36,7 @@ namespace Deskmate
 
         sealed class QuickSheet : GlassSheet
         {
-            readonly System.Windows.Forms.Timer refresh = new System.Windows.Forms.Timer { Interval = 400 };
+            readonly Timer refresh = new Timer { Interval = 400 };
             RectangleF volRect, brightRect;
             // Wi-Fi list, inside the same card
             bool wifiView, scanning;
@@ -62,6 +62,7 @@ namespace Deskmate
             public QuickSheet(Island isle, DockWindow dock) : base(isle, dock, "quick", "Deskmate Quick")
             {
                 W = 360;
+                isle.ControlActs();
                 // Radios change on other threads
                 refresh.Tick += delegate { Render(); };
                 btScanner.Updated += delegate (List<BtDevice> list, bool scan, string code)
@@ -550,7 +551,7 @@ namespace Deskmate
 
             void DelayAction(int ms, Action a)
             {
-                var t = new System.Windows.Forms.Timer { Interval = ms };
+                var t = new Timer { Interval = ms };
                 t.Tick += delegate
                 {
                     t.Stop();
@@ -576,6 +577,12 @@ namespace Deskmate
             {
                 int i;
                 return id != null && id.StartsWith(tag, StringComparison.Ordinal) && int.TryParse(id.Substring(tag.Length), out i) ? i : -1;
+            }
+
+            protected override string DragTarget(string id, PointF from, PointF at)
+            {
+                if (!wifiView && !btView && id == "mute" && Math.Abs(at.X - from.X) >= 4f) return "vol";
+                return null;
             }
 
             protected override bool Drag(string id, PointF at)
@@ -621,7 +628,7 @@ namespace Deskmate
                 if (btView) { firstBt -= Math.Sign(delta); return; }
                 float step = delta > 0 ? 0.02f : -0.02f;
                 if (id == "bright" && HasBright) isle.setBright(Ease.Clamp01(isle.brightLevel / 100f + step * 2));
-                else isle.setVol(Ease.Clamp01(isle.vol + step));
+                else if (id == "vol" || id == "mute") isle.setVol(Ease.Clamp01(isle.vol + step));
             }
 
             protected override void Clicked(string id, MouseButtons button)

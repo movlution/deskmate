@@ -267,8 +267,9 @@ namespace Deskmate
         void PaintWell(Graphics g, RectangleF well, bool focused)
         {
             if (well.Width <= 0) return;
-            KitInk.FillRound(g, well, 12 * Ui, KitInk.Group);
-            KitInk.StrokeRound(g, well, 12 * Ui, focused ? KitInk.Focus : KitInk.Line, 1.2f);
+            float s = Ui;
+            Color edge = focused ? KitInk.Focus : Ink.Tactile && !Ink.HighContrast ? KitInk.InkEdge : KitInk.Line;
+            SkiaKit.DrawSquircleBox(g, well, 12 * s, KitInk.Group, edge, (focused ? 1.6f : Ink.Tactile && !Ink.HighContrast ? 1.3f : 1.2f) * s);
         }
 
         void Submit()

@@ -26,14 +26,14 @@ namespace Deskmate
     {
         public event Action<NetState, NetState> Changed;
         readonly object sync = new object();
-        Timer debounce;
+        System.Threading.Timer debounce;
         NetState last;
 
         public NetState Current { get { return last ?? new NetState(); } }
 
         public void Start()
         {
-            debounce = new Timer(delegate { Check(); }, null, Timeout.Infinite, Timeout.Infinite);
+            debounce = new System.Threading.Timer(delegate { Check(); }, null, Timeout.Infinite, Timeout.Infinite);
             ThreadPool.QueueUserWorkItem(delegate { InitAsync(); });
         }
 
@@ -247,7 +247,7 @@ namespace Deskmate
             }
         }
 
-        static readonly string SelfPath = System.Reflection.Assembly.GetEntryAssembly().Location;
+        static readonly string SelfPath = AppExe.Path;
 
         static string Friendly(string key)
         {

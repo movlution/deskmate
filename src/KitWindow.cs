@@ -31,10 +31,10 @@ namespace Deskmate
             lock (openWindows) openWindows.Add(new WeakReference(this));
         }
 
-        protected override void OnClosed(EventArgs e)
+        protected override void OnFormClosed(FormClosedEventArgs e)
         {
             StopFade();
-            base.OnClosed(e);
+            base.OnFormClosed(e);
             lock (openWindows)
             {
                 for (int i = openWindows.Count - 1; i >= 0; i--)
@@ -193,7 +193,7 @@ namespace Deskmate
         public virtual void Relayout() { }
 
         // Reading text follows the Windows text size on top of the window DPI
-        public Font UiFont(float px) { return new Font(Ink.MenuFamily, px * Ui * Ink.TextScale, GraphicsUnit.Pixel); }
+        public Font UiFont(float px) { return Ink.MakeUiFont(px * Ui * Ink.TextScale, FontStyle.Regular, GraphicsUnit.Pixel); }
 
         protected Size MaxClientArea()
         {

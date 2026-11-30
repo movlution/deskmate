@@ -208,8 +208,8 @@ namespace Deskmate
                 var box = Glyph(r);
                 if (Held.Count == 0)
                 {
-                    using (var pen = new Pen(Ink.A(ink, (hot ? 0.75f : 0.5f) * Ease.Clamp01(s.Show)), 1.4f) { DashPattern = new[] { 3f, 2.5f } })
-                    using (var path = Ink.Round(box, box.Width * 0.28f)) g.DrawPath(pen, path);
+                    using (var path = Ink.Round(box, box.Width * 0.28f))
+                        g.DrawPath(KitInk.DashPenOf(Ink.A(ink, (hot ? 0.75f : 0.5f) * Ease.Clamp01(s.Show)), 1.4f, 3f, 2.5f), path);
                     p.Icon(IcoShelf, 15 * u, ink, cx, cy);
                     return;
                 }

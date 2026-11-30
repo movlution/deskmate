@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -24,17 +25,21 @@ namespace Deskmate
         // Calm surfaces from the tinted tones: canvas, navigation, cards, separators, hover.
         // High Contrast: the system palette, separators in WindowText so edges stay visible.
         public static Color Window { get { return O(Bg); } }
-        public static Color Side { get { return HC ? SystemColors.Window : O(Ink.Mix(Bg, Color.Black, Ink.Light ? 0.035f : 0.055f)); } }
-        public static Color Group { get { return HC ? SystemColors.Window : O(Ink.Light ? Ink.Mix(Bg, Color.White, 0.85f) : Ink.Mix(Bg, Ink.Base.Text, 0.07f)); } }
-        public static Color Line { get { return HC ? SystemColors.WindowText : O(Ink.Light ? Ink.Mix(Bg, Color.Black, 0.10f) : Ink.Mix(Bg, Ink.Base.Text, 0.12f)); } }
-        public static Color Hover { get { return HC ? SystemColors.Window : O(Ink.Light ? Ink.Mix(Bg, Color.Black, 0.06f) : Ink.Mix(Bg, Ink.Base.Text, 0.09f)); } }
+        public static Color Side { get { return HC ? SystemColors.Window : Ink.Tactile ? O(Ink.Light ? Color.FromArgb(255, 0xE5, 0xDD, 0xF0) : Color.FromArgb(255, 0x15, 0x12, 0x1D)) : O(Ink.Mix(Bg, Color.Black, Ink.Light ? 0.035f : 0.055f)); } }
+        public static Color Group { get { return HC ? SystemColors.Window : Ink.Tactile ? (Canvas.HasValue ? O(Ink.Light ? Ink.Mix(Bg, Color.White, 0.88f) : Ink.Mix(Bg, Ink.Base.Text, 0.08f)) : O(Ink.Light ? Color.FromArgb(255, 0xFF, 0xFD, 0xF8) : Color.FromArgb(255, 0x26, 0x21, 0x33))) : O(Ink.Light ? Ink.Mix(Bg, Color.White, 0.85f) : Ink.Mix(Bg, Ink.Base.Text, 0.07f)); } }
+        public static Color Line { get { return HC ? SystemColors.WindowText : Ink.Tactile ? O(Ink.Light ? Ink.Mix(Bg, Tone.TactilePlumInk, 0.11f) : Ink.Mix(Bg, Ink.Base.Text, 0.13f)) : O(Ink.Light ? Ink.Mix(Bg, Color.Black, 0.10f) : Ink.Mix(Bg, Ink.Base.Text, 0.12f)); } }
+        public static Color Hover { get { return HC ? SystemColors.Window : Ink.Tactile ? O(Ink.Light ? Ink.Mix(Bg, Color.White, 0.55f) : Ink.Mix(Bg, Ink.Base.Text, 0.11f)) : O(Ink.Light ? Ink.Mix(Bg, Color.Black, 0.06f) : Ink.Mix(Bg, Ink.Base.Text, 0.09f)); } }
         // Selected segment, lifted above its track
-        public static Color Raised { get { return HC ? SystemColors.Highlight : Ink.Light ? Color.White : O(Ink.Mix(Bg, Ink.Base.Text, 0.22f)); } }
+        public static Color Raised { get { return HC ? SystemColors.Highlight : Ink.Light ? Color.White : O(Ink.Tactile ? Color.FromArgb(255, 0x43, 0x3B, 0x59) : Ink.Mix(Bg, Ink.Base.Text, 0.22f)); } }
         public static Color Text { get { return HC ? SystemColors.WindowText : O(Ink.Base.Text); } }
         // Light Sub sits above Faint so secondary text keeps hierarchy and >= 4.5:1 on Line
-        public static Color Sub { get { return HC ? SystemColors.WindowText : O(Ink.Mix(Bg, Ink.Base.Text, Ink.Light ? 0.74f : 0.72f)); } }
-        // 0.69 light / 0.66 dark guarantee >= 4.5:1 across Window, Side, Group, Hover, and Line
-        public static Color Faint { get { return HC ? SystemColors.WindowText : O(Ink.Mix(Bg, Ink.Base.Text, Ink.Light ? 0.69f : 0.66f)); } }
+        public static Color Sub { get { return HC ? SystemColors.WindowText : O(Ink.Mix(Bg, Ink.Base.Text, Ink.Tactile ? (Ink.Light ? 0.80f : 0.76f) : (Ink.Light ? 0.74f : 0.72f))); } }
+        // 0.74 tactile light / 0.69 calm light / 0.66 dark guarantee >= 4.5:1 across Window, Side, Group, Hover, and Line
+        public static Color Faint { get { return HC ? SystemColors.WindowText : O(Ink.Mix(Bg, Ink.Base.Text, Ink.Tactile ? (Ink.Light ? 0.74f : 0.68f) : (Ink.Light ? 0.69f : 0.66f))); } }
+        // Tactile crisp ink border and hard offset shadow (0 blur); falls back to Line in Calm
+        public static Color InkEdge { get { return HC ? SystemColors.WindowText : Ink.Tactile ? (Ink.Light ? Tone.TactilePlumInk : Color.FromArgb(255, 0x52, 0x48, 0x6E)) : Line; } }
+        public static Color HardShadow { get { return HC ? Color.Transparent : Ink.Light ? Tone.TactilePlumInk : Color.FromArgb(255, 0x0E, 0x0B, 0x14); } }
+        public static Color CardTint(Color tile, float amount) { return HC ? Window : Ink.Mix(Group, tile, Ink.Tactile ? (Ink.Light ? amount * 1.45f : amount * 1.25f) : amount); }
         // Labels of disabled controls: Faint (still >= 4.5:1), but GrayText in High Contrast so
         // a disabled row never reads as enabled. Tertiary text that is not disabled stays Faint.
         public static Color DisabledText { get { return HC ? SystemColors.GrayText : Faint; } }
@@ -59,15 +64,13 @@ namespace Deskmate
             ink = !enabled ? SystemColors.GrayText : highlighted ? SystemColors.HighlightText : SystemColors.ControlText;
         }
 
-        internal static void ControlEdge(Graphics g, RectangleF r, float radius, Color ink)
-        {
-            StrokeRound(g, RectangleF.Inflate(r, -0.5f, -0.5f), Math.Max(0, radius - 0.5f), ink, 1f);
-        }
-
         // One brush, pen and path per UI thread: Kit paints allocate nothing
         [ThreadStatic] static SolidBrush brush;
         [ThreadStatic] static Pen pen;
         [ThreadStatic] static GraphicsPath shape;
+        [ThreadStatic] static Pen dashPen;
+        [ThreadStatic] static float[] dashPattern;
+        [ThreadStatic] static float dashOnLast, dashOffLast;
 
         public static SolidBrush BrushOf(Color c)
         {
@@ -89,25 +92,20 @@ namespace Deskmate
             return shape;
         }
 
-        public static void FillRound(Graphics g, RectangleF r, float radius, Color c) { g.FillPath(BrushOf(c), Shape(r, radius)); }
-        public static void StrokeRound(Graphics g, RectangleF r, float radius, Color c, float width) { g.DrawPath(PenOf(c, width), Shape(r, radius)); }
-
-        // Elevation 1: contact shadow plus a short falloff below, never a halo
-        public static void Lift(Graphics g, RectangleF r, float radius, float s)
+        public static Pen DashPenOf(Color c, float width, float on, float off)
         {
-            var ink = Ink.Light ? Color.FromArgb(255, 0x2A, 0x20, 0x38) : Color.Black;
-            int a = Ink.Light ? 26 : 90;
-            FillRound(g, new RectangleF(r.X - 0.5f * s, r.Y + 1.5f * s, r.Width + s, r.Height + 0.5f * s), radius + 0.5f * s, Color.FromArgb(a / 2, ink));
-            FillRound(g, new RectangleF(r.X, r.Y + 0.75f * s, r.Width, r.Height), radius, Color.FromArgb(a, ink));
-        }
-
-        // Keyboard focus: 2px ring in Focus with a hairline of the surface inside it,
-        // so the ring reads against the canvas and against whatever fill it hugs
-        public static void FocusRing(Graphics g, RectangleF ring, float radius, Color surface, float s)
-        {
-            float inset = 1.5f * s;
-            StrokeRound(g, RectangleF.Inflate(ring, -inset, -inset), Math.Max(0, radius - inset), surface, 1.25f * s);
-            StrokeRound(g, ring, radius, Focus, 2f * s);
+            var p = dashPen;
+            if (p == null) dashPen = p = new Pen(c, Math.Max(0.1f, width)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+            else { p.Color = c; p.Width = Math.Max(0.1f, width); }
+            var pat = dashPattern;
+            if (pat == null) dashPattern = pat = new float[2];
+            if (pat[0] != on || pat[1] != off || dashOnLast != on || dashOffLast != off)
+            {
+                pat[0] = on; pat[1] = off;
+                dashOnLast = on; dashOffLast = off;
+                p.DashPattern = pat;
+            }
+            return p;
         }
 
         // First opaque colour behind a control
@@ -132,7 +130,26 @@ namespace Deskmate
 
         static StringFormat glyphFormat;
 
+        const TextFormatFlags MeasureSingleFlags = TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
+
+        public static int MeasureWidth(string s, Font f)
+        {
+            if (string.IsNullOrEmpty(s)) return 0;
+            return TextRenderer.MeasureText(s, f, new Size(int.MaxValue, 1000), MeasureSingleFlags).Width;
+        }
+
+        public static int MeasureWidth(Graphics g, string s, Font f)
+        {
+            if (string.IsNullOrEmpty(s)) return 0;
+            return TextRenderer.MeasureText(g, s, f, new Size(int.MaxValue, 1000), MeasureSingleFlags).Width;
+        }
+
         public static void Draw(Graphics g, string s, Font f, Color c, RectangleF r, ContentAlignment align)
+        {
+            Draw(g, s, f, c, Color.Empty, r, align);
+        }
+
+        public static void Draw(Graphics g, string s, Font f, Color c, Color back, RectangleF r, ContentAlignment align)
         {
             // Lone icon glyph: centre its ink, not its line box
             if (s != null && s.Length == 1 && align == ContentAlignment.MiddleCenter && f.Name == Ink.IconFamily)
@@ -154,7 +171,8 @@ namespace Deskmate
             if (align == ContentAlignment.MiddleCenter) flags |= TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter;
             else if (align == ContentAlignment.MiddleRight) flags |= TextFormatFlags.Right | TextFormatFlags.VerticalCenter;
             else flags |= TextFormatFlags.VerticalCenter;
-            TextRenderer.DrawText(g, s, f, Rectangle.Round(r), c, flags);
+            if (back.IsEmpty) TextRenderer.DrawText(g, s, f, Rectangle.Round(r), c, flags);
+            else TextRenderer.DrawText(g, s, f, Rectangle.Round(r), c, back, flags);
         }
 
         // Line box for reading text: the 100 % design height, or the measured font plus air at a larger Windows text size
@@ -175,6 +193,11 @@ namespace Deskmate
         // Reading text that wraps inside r; Middle* centres the wrapped block, ellipsis only once r is full
         public static void DrawWrap(Graphics g, string s, Font f, Color c, RectangleF r, ContentAlignment align)
         {
+            DrawWrap(g, s, f, c, Color.Empty, r, align);
+        }
+
+        public static void DrawWrap(Graphics g, string s, Font f, Color c, Color back, RectangleF r, ContentAlignment align)
+        {
             if (string.IsNullOrEmpty(s)) return;
             var flags = WrapFlags | TextFormatFlags.EndEllipsis;
             if (align == ContentAlignment.MiddleCenter || align == ContentAlignment.TopCenter) flags |= TextFormatFlags.HorizontalCenter;
@@ -185,7 +208,8 @@ namespace Deskmate
                 int h = Math.Min(box.Height, WrapH(s, f, box.Width));
                 box = new Rectangle(box.X, box.Y + (box.Height - h) / 2, box.Width, h);
             }
-            TextRenderer.DrawText(g, s, f, box, c, flags);
+            if (back.IsEmpty) TextRenderer.DrawText(g, s, f, box, c, flags);
+            else TextRenderer.DrawText(g, s, f, box, c, back, flags);
         }
     }
 
@@ -257,7 +281,7 @@ namespace Deskmate
             if (!Focused || !ShowFocusCues || KitInk.ByMouse) return;
             float s = Ui, grow = 2.5f * s;
             var ring = Inside(RectangleF.Inflate(r, grow, grow), Width, Height);
-            KitInk.FocusRing(g, ring, Math.Min(radius + grow, ring.Height / 2), KitInk.Under(this), s);
+            SkiaKit.DrawFocusRing(g, ring, Math.Min(radius + grow, ring.Height / 2), KitInk.Under(this), s);
         }
 
         // Rings stay whole inside the control
@@ -267,7 +291,7 @@ namespace Deskmate
             return RectangleF.FromLTRB(x0, y0, Math.Max(x0 + 1, x1), Math.Max(y0 + 1, y1));
         }
 
-        protected void Fill(Graphics g, RectangleF r, float radius, Color c) { KitInk.FillRound(g, r, radius, c); }
+        protected void Fill(Graphics g, RectangleF r, float radius, Color c) { SkiaKit.DrawSquircleBox(g, r, radius, c); }
     }
 
     // Timers only request frames. Late frames sample the current time, not the next step.
@@ -612,8 +636,6 @@ namespace Deskmate
                 Color hoverBg = k > 0.5f ? KitInk.Deepen(trackBg, KitInk.OnAccent, 0.08f) : Ink.Mix(trackBg, KitInk.Text, 0.07f);
                 trackBg = Ink.Mix(trackBg, hoverBg, ht);
             }
-            KitInk.FillRound(g, track, track.Height / 2, trackBg);
-            if (hc) KitInk.ControlEdge(g, track, track.Height / 2, live ? SystemColors.WindowText : trackInk);
 
             float r = (8f + 0.55f * ht * (live ? 1f : 0f)) * s;
             // Allow subtle spring overshoot on position, clamped inside the track pill
@@ -632,14 +654,10 @@ namespace Deskmate
             var dot = RectangleF.FromLTRB(x0, cy - r, Math.Max(x0 + r * 2, x1), cy + r);
             Color restKnob = Ink.Mix(KitInk.Sub, Ink.Mix(KitInk.Sub, KitInk.Text, 0.35f), ht);
             Color knobColor = hc ? trackInk : live ? Ink.Mix(restKnob, KitInk.OnAccent, k) : KitInk.Disabled;
-            if (live && !hc) KitInk.Lift(g, dot, r, s * (0.6f + 0.15f * ht));
-            KitInk.FillRound(g, dot, r, knobColor);
-
-            if (Focused && ShowFocusCues && !KitInk.ByMouse)
-            {
-                var ring = KitControl.Inside(RectangleF.Inflate(track, 2.5f * s, 2.5f * s), Width, Height);
-                KitInk.FocusRing(g, ring, ring.Height / 2, under, Math.Max(1f, s));
-            }
+            bool drawEdge = hc || Ink.Tactile;
+            Color trackEdge = hc ? (live ? SystemColors.WindowText : trackInk) : (live ? KitInk.InkEdge : KitInk.Disabled);
+            bool focus = Focused && ShowFocusCues && !KitInk.ByMouse;
+            SkiaKit.DrawSwitch(g, Width, Height, s, under, track, trackBg, trackEdge, drawEdge, knobColor, dot, r, ht, live, hc, focus);
         }
 
         protected override void Dispose(bool disposing) { if (disposing && pulse != null) pulse.Dispose(); base.Dispose(disposing); }
@@ -678,6 +696,7 @@ namespace Deskmate
             return more;
         }
 
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public int Selected
         {
             get { return selected; }
@@ -780,27 +799,28 @@ namespace Deskmate
             bool hc = Ink.HighContrast;
             Color track = KitInk.Line, normal = KitInk.Sub;
             if (hc) KitInk.ButtonColors(Enabled, false, out track, out normal);
-            Fill(g, box, radius, track);
-            if (hc) KitInk.ControlEdge(g, box, radius, normal);
             if (glide < 0) { glide = selected; glideSpring.Snap(selected); }
-            if (selected >= 0 && selected < Items.Length)
+            bool hasThumb = selected >= 0 && selected < Items.Length;
+            RectangleF thumb = RectangleF.Empty;
+            float thumbRadius = 0f;
+            if (hasThumb)
             {
                 float w = (Width - 1f) / Items.Length;
                 float clampedGlide = hc ? selected : Math.Max(-0.04f, Math.Min(Items.Length - 0.96f, glide));
                 float pressShrink = (Enabled && pressedAt == selected && !Anim.Reduced) ? 0.75f * s : 0f;
-                var thumb = new RectangleF(clampedGlide * w + inset + pressShrink, inset + pressShrink * 0.5f, w - 2 * (inset + pressShrink), Height - 1 - 2 * (inset + pressShrink * 0.5f));
-                float thumbRadius = Math.Max(2f, radius - inset);
-                if (Enabled && !hc) KitInk.Lift(g, thumb, thumbRadius, s);
-                Fill(g, thumb, thumbRadius, Enabled ? KitInk.Raised : hc ? track : KitInk.Group);
-                if (hc) KitInk.ControlEdge(g, thumb, thumbRadius, Enabled ? SystemColors.WindowText : normal);
+                thumb = new RectangleF(clampedGlide * w + inset + pressShrink, inset + pressShrink * 0.5f, w - 2 * (inset + pressShrink), Height - 1 - 2 * (inset + pressShrink * 0.5f));
+                thumbRadius = Math.Max(2f, radius - inset);
             }
+            Color trackEdge = hc ? normal : (Enabled ? KitInk.InkEdge : KitInk.Disabled);
+            Color thumbBg = Enabled ? KitInk.Raised : hc ? track : KitInk.Group;
+            Color thumbEdge = hc ? (Enabled ? SystemColors.WindowText : normal) : (Enabled ? KitInk.InkEdge : KitInk.Disabled);
+            SkiaKit.DrawSegmented(g, Width, Height, s, KitInk.Under(this), box, radius, track, trackEdge, hasThumb, thumb, thumbRadius, thumbBg, thumbEdge, Enabled && !hc, hc, Focused && ShowFocusCues && !KitInk.ByMouse);
             Font f = Ink.Text(12.5f * s), fs = Ink.Semi(12.5f * s);
             for (int i = 0; i < Items.Length; i++)
                 KitInk.Draw(g, Items[i], i == selected ? fs : f,
                     hc ? (Enabled && i == selected ? KitInk.OnAccent : normal)
                        : (!Enabled ? KitInk.DisabledText : i == selected || i == hot ? KitInk.Text : KitInk.Sub),
                     Cell(i), ContentAlignment.MiddleCenter);
-            Ring(g, box, radius);
         }
 
         protected override void Dispose(bool disposing) { if (disposing && pulse != null) pulse.Dispose(); base.Dispose(disposing); }

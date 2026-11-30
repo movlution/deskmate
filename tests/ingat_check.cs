@@ -1337,6 +1337,11 @@ namespace Deskmate
         static void TestLiveServiceAndMcp()
         {
             string exe = typeof(IngatCheck).Assembly.Location;
+            if (exe.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+            {
+                string host = Path.ChangeExtension(exe, ".exe");
+                if (File.Exists(host)) exe = host;
+            }
             if (!File.Exists(exe)) return;
 
             var settings = new Settings();

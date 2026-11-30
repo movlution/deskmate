@@ -1,0 +1,758 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Deskmate — Promo</title>
+<style>
+  html,body{margin:0;background:#000;overflow:hidden}
+  canvas{display:block;width:100vw;height:56.25vw;max-height:100vh;max-width:177.78vh;margin:auto}
+</style>
+</head>
+<body>
+<canvas id="c" width="1920" height="1080"></canvas>
+<script>
+// Deskmate promo — deterministic timeline: draw(t) renders frame at t seconds.
+const W = 1920, H = 1080, DUR = 49;
+const C = document.getElementById('c'), x = C.getContext('2d');
+const P = { ink:'#0E0C13', ivory:'#F5F2EC', acc:'#AE9DEB', accD:'#6650B8', mint:'#80D0A8', coral:'#F0A090', amber:'#E5C070', plum:'#240B2E' };
+const F = '"Segoe UI Variable Display","Segoe UI",sans-serif';
+const G = 'Bahnschrift,"Segoe UI",sans-serif';
+const M = 'Consolas,monospace';
+
+// ---------- math
+const cl = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const seg = (t, a, b) => cl((t - a) / (b - a));
+const eo = t => 1 - Math.pow(1 - t, 3);
+const eio = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+const back = t => { const c1 = 1.9, c3 = c1 + 1; return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2); };
+const spr = u => u <= 0 ? 0 : u >= 2 ? 1 : 1 - Math.exp(-5 * u) * Math.cos(9 * u);
+const rnd = i => { const s = Math.sin(i * 12.9898 + 78.233) * 43758.5453; return s - Math.floor(s); };
+const fade = (t, a, b, fi = .35, fo = .2) => seg(t, a, a + fi) * (1 - seg(t, b - fo, b));
+const beat = t => Math.exp(-((t % .5)) * 9);
+
+// ---------- drawing helpers
+function rr(X, Y, w, h, r) { r = Math.max(0, Math.min(r, h / 2, w / 2)); x.beginPath(); x.roundRect(X, Y, w, h, r); }
+function txt(s, X, Y, o = {}) {
+  const { font = F, size = 32, weight = 600, color = P.ivory, align = 'left', base = 'alphabetic', ls = 0, alpha = 1 } = o;
+  x.save(); x.globalAlpha *= alpha; x.font = `${weight} ${size}px ${font}`; x.fillStyle = color;
+  x.textAlign = align; x.textBaseline = base; x.letterSpacing = ls + 'px'; x.fillText(s, X, Y); x.restore();
+}
+function tw(s, size, weight = 600, font = F, ls = 0) { x.save(); x.font = `${weight} ${size}px ${font}`; x.letterSpacing = ls + 'px'; const w = x.measureText(s).width; x.restore(); return w; }
+function wrap(s, maxW, size, weight = 500) {
+  const words = s.split(' '), out = []; let line = '';
+  for (const w of words) { const tst = line ? line + ' ' + w : w; if (tw(tst, size, weight) > maxW && line) { out.push(line); line = w; } else line = tst; }
+  if (line) out.push(line); return out;
+}
+function blob(cx, cy, r, c) { const g = x.createRadialGradient(cx, cy, 0, cx, cy, r); g.addColorStop(0, c); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(cx - r, cy - r, 2 * r, 2 * r); }
+function alphaC(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
+
+const icon = new Image();
+window.ready = new Promise(res => { icon.onload = () => document.fonts.ready.then(res); icon.onerror = res; });
+icon.src = 'icon.png';
+
+// ---------- timeline data
+const LEVELS = [
+  [9,  'LEVEL 1', 'Musik & lirik',     'Lagu yang sedang diputar, lengkap dengan lirik yang ikut bernyanyi.'],
+  [15, 'LEVEL 2', 'Agen coding',       'Pantau Claude Code, Codex, dan Copilot. Izinkan perintah dengan satu klik.'],
+  [21, 'LEVEL 3', 'Dikte',             'Tahan Ctrl kanan, bicara, lepas. Teksmu langsung tertulis.'],
+  [26, 'LEVEL 4', 'Rak & ubah format', 'Seret berkas ke island. PDF jadi Word dalam sekejap.'],
+  [32, 'LEVEL 5', 'Dock & pet',        'Dock kaca dengan teman piksel yang mengingatkanmu minum.'],
+  [38, 'BOSS',    'Mode fokus',        '25 menit fokus penuh. Notifikasi menunggu sampai kamu selesai.'],
+];
+const XP = [
+  [7.9, 100, 'Island terbuka', 1010, 120],
+  [12.6, 250, 'Lirik sinkron', 1300, 300],
+  [19.4, 300, 'COMBO x3', 1440, 330],
+  [24.3, 200, 'Teks ditempel', 1500, 470],
+  [30.9, 300, 'Format diubah', 1200, 280],
+  [35.4, 150, 'Pet senang', 1215, 830],
+  [41.0, 1000, 'QUEST SELESAI', 960, 230],
+];
+const TOTAL = XP.reduce((s, e) => s + e[1], 0);
+const CLICKS = [7.8, 19.3, 26.5, 28.4, 29.5, 35.3];
+const EVENTS = [
+  ['sparkle', 0.6], ['tick', 1.2], ['tick', 1.3], ['tick', 1.4], ['tick', 1.5], ['tick', 1.6], ['tick', 1.7], ['tick', 1.8], ['tick', 1.9],
+  ['start', 4.2], ['whoosh', 4.5], ['pop', 7.4], ['pop', 8.3],
+  ...LEVELS.map(l => ['whoosh', l[0]]),
+  ...XP.filter(e => e[1] < 1000).map(e => ['coin', e[0]]),
+  ...CLICKS.map(c => ['click', c]),
+  ['pop', 18.3], ['combo', 19.4], ['pop', 20.6], ['blip', 24.2], ['pop', 27.4], ['drop', 28.4], ['pop', 30.9],
+  ['pop', 32.3], ['jump', 35.3], ['pop', 36.2], ['fanfare', 41.0], ['sparkle', 43.6], ['start', 46.2],
+];
+
+// ---------- island geometry (spring between keyframes)
+const IK = [[0, 190, 34], [7.4, 380, 58], [8.3, 860, 280], [14.8, 860, 300], [20.6, 660, 100], [25.8, 380, 58], [27.4, 820, 250], [31.6, 380, 58], [37.8, 580, 160]];
+function islandGeo(t) {
+  let i = 0; while (i + 1 < IK.length && IK[i + 1][0] <= t) i++;
+  const k = IK[i], p = i ? IK[i - 1] : k, u = i ? spr((t - k[0]) * 2.4) : 1;
+  const w = lerp(p[1], k[1], u), h = lerp(p[2], k[2], u);
+  return { X: W / 2 - w / 2, Y: 16, w, h, r: h < 70 ? h / 2 : lerp(h / 2, 40, cl((h - 70) / 40)) };
+}
+
+// ---------- cursor path
+const CK = [
+  [5.4, 1520, 960], [6.8, 1500, 880], [7.75, 1010, 70], [8.6, 1220, 380], [14.4, 1320, 640], [18.7, 1320, 640], [19.25, 1172, 430],
+  [20.3, 1420, 760], [25.9, 1300, 760], [26.45, 1238, 690], [28.3, 1160, 165], [29.25, 662, 172], [30.2, 860, 540],
+  [33.4, 1480, 760], [35.15, 1218, 935], [36.4, 1480, 760], [37.9, 1560, 840],
+];
+function cursorPos(t) {
+  if (t <= CK[0][0]) return [CK[0][1], CK[0][2]];
+  for (let i = 0; i + 1 < CK.length; i++) {
+    const a = CK[i], b = CK[i + 1];
+    if (t <= b[0]) { const u = eio(seg(t, a[0], b[0])); return [lerp(a[1], b[1], u), lerp(a[2], b[2], u) - Math.sin(u * Math.PI) * 40]; }
+  }
+  const l = CK[CK.length - 1]; return [l[1], l[2]];
+}
+const isDown = t => CLICKS.some(c => t >= c && t < c + .12) || (t >= 26.5 && t < 28.4);
+
+function drawCursor(t) {
+  const a = fade(t, 5.4, 38.2, .4, .3); if (a <= 0) return;
+  const [X, Y] = cursorPos(t);
+  x.save(); x.globalAlpha = a;
+  for (const c of CLICKS) { const d = t - c; if (d > 0 && d < .5) { x.beginPath(); x.arc(X, Y, 10 + d * 90, 0, 7); x.strokeStyle = alphaC(P.acc, (1 - d / .5) * .9); x.lineWidth = 4; x.stroke(); } }
+  x.translate(X, Y); const s = isDown(t) ? 1.18 : 1.3; x.scale(s, s);
+  x.beginPath(); x.moveTo(0, 0); x.lineTo(0, 22); x.lineTo(5.5, 17); x.lineTo(9.5, 26); x.lineTo(13, 24.5); x.lineTo(9, 16); x.lineTo(16, 16); x.closePath();
+  x.fillStyle = '#fff'; x.shadowColor = 'rgba(0,0,0,.45)'; x.shadowBlur = 8; x.shadowOffsetY = 2; x.fill();
+  x.shadowColor = 'transparent'; x.strokeStyle = '#141018'; x.lineWidth = 1.5; x.lineJoin = 'round'; x.stroke();
+  x.restore();
+}
+
+// ---------- eyes (the island's face)
+function blinkAt(t) { const p = (t + .3) % 2.9; return cl(1 - Math.abs(p - 2.75) / .09); }
+function eyes(cx, cy, s, { look = 0, lookY = 0, blink = 0, happy = false, col = P.ivory } = {}) {
+  for (const d of [-1, 1]) {
+    const ex = cx + d * s * 1.15 + look * s * .35, ey = cy + lookY * s * .25;
+    x.fillStyle = col; x.strokeStyle = col;
+    if (happy) { x.lineWidth = s * .34; x.lineCap = 'round'; x.beginPath(); x.arc(ex, ey + s * .35, s * .52, Math.PI * 1.15, Math.PI * 1.85); x.stroke(); }
+    else { x.beginPath(); x.ellipse(ex, ey, s * .42, Math.max(1, s * .62 * (1 - blink * .9)), 0, 0, 7); x.fill(); }
+  }
+}
+
+// ---------- background
+function wallpaper(t) {
+  const g = x.createLinearGradient(0, 0, W, H); g.addColorStop(0, '#2B1538'); g.addColorStop(.55, '#382150'); g.addColorStop(1, '#1B2636');
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+  blob(W * .18 + Math.sin(t * .3) * 80, H * .78, 620, 'rgba(174,157,235,0.25)');
+  blob(W * .84, H * .28 + Math.cos(t * .25) * 60, 520, 'rgba(128,208,168,0.15)');
+  blob(W * .58, H * 1.0, 700, 'rgba(240,160,144,0.11)');
+  x.save(); x.globalAlpha = .045; x.strokeStyle = '#fff'; x.lineWidth = 1; x.beginPath();
+  const off = (t * 12) % 64;
+  for (let i = -64; i < W + 64; i += 64) { x.moveTo(i + off, 0); x.lineTo(i + off, H); }
+  for (let j = -64; j < H + 64; j += 64) { x.moveTo(0, j + off); x.lineTo(W, j + off); }
+  x.stroke(); x.restore();
+  // floating sparkles
+  for (let i = 0; i < 40; i++) {
+    const sx = rnd(i) * W, sy = (rnd(i + 99) * H - t * (10 + rnd(i + 7) * 30)) % H, yy = sy < 0 ? sy + H : sy;
+    const a = .15 + .35 * (.5 + .5 * Math.sin(t * 2 + i));
+    x.fillStyle = `rgba(245,242,236,${a * .5})`; x.fillRect(sx, yy, 3, 3);
+  }
+}
+function stars(t, n = 90) {
+  for (let i = 0; i < n; i++) {
+    const sx = rnd(i * 3) * W, sy = rnd(i * 5 + 1) * H, tw_ = .5 + .5 * Math.sin(t * (1 + rnd(i) * 3) + i);
+    const s = 1 + rnd(i * 7) * 3;
+    x.fillStyle = `rgba(245,242,236,${.15 + tw_ * .55})`; x.fillRect(sx, sy, s, s);
+    if (s > 3.4) { x.fillRect(sx - 4, sy + s / 2 - .5, s + 8, 1); x.fillRect(sx + s / 2 - .5, sy - 4, 1, s + 8); }
+  }
+}
+
+// ---------- island contents
+function contentCompact(t, g, a, label) {
+  x.save(); x.globalAlpha *= a;
+  const [cx] = cursorPos(t);
+  eyes(g.X + 46, g.Y + g.h / 2, 9, { look: cl((cx - W / 2) / 600, -1, 1), blink: blinkAt(t), lookY: t > 36 && t < 37.8 ? 1 : 0 });
+  txt(label, g.X + g.w - 34, g.Y + g.h / 2 + 1, { size: 24, weight: 600, align: 'right', base: 'middle', font: G, ls: 1 });
+  x.restore();
+}
+function contentMini(t, g, a) {
+  x.save(); x.globalAlpha *= a;
+  const [cx] = cursorPos(t);
+  eyes(W / 2, g.Y + g.h / 2, 7, { look: cl((cx - W / 2) / 500, -1, 1), blink: blinkAt(t) });
+  x.restore();
+}
+const LYR = ['Semua yang kamu butuh,', 'ada di tepi layar.', 'Satu sentuhan saja,', 'harimu jadi ringan.', 'Musik, tugas, dan pesan,', 'menari bersamamu.'];
+function contentMusic(t, g, a) {
+  x.save(); x.globalAlpha *= a;
+  const ax = g.X + 36, ay = g.Y + 36, as = 208, b = beat(t);
+  // album art
+  x.save(); rr(ax, ay, as, as, 28); x.clip();
+  const ag = x.createLinearGradient(ax, ay, ax + as, ay + as); ag.addColorStop(0, '#4A1F5C'); ag.addColorStop(1, P.accD);
+  x.fillStyle = ag; x.fillRect(ax, ay, as, as);
+  x.fillStyle = alphaC(P.mint, .9); x.beginPath(); x.arc(ax + as * .68, ay + as * .38, 46 + b * 6, 0, 7); x.fill();
+  x.fillStyle = alphaC(P.ivory, .85); x.beginPath(); x.arc(ax + as * .34, ay + as * .7, 30, 0, 7); x.fill();
+  x.fillStyle = alphaC(P.coral, .8); x.fillRect(ax, ay + as * .82, as, as * .18);
+  x.restore();
+  const tx = ax + as + 34;
+  txt('Senja di Tepi Layar', tx, g.Y + 82, { size: 36, weight: 700 });
+  txt('Deskmate FM', tx, g.Y + 118, { size: 24, weight: 500, color: alphaC(P.ivory, .6) });
+  // visualizer
+  for (let i = 0; i < 5; i++) {
+    const hh = 12 + 30 * Math.abs(Math.sin(t * (5 + i * 1.7) + i)) * (.5 + .5 * b);
+    rr(g.X + g.w - 60 - i * 16, g.Y + 70 - hh / 2, 9, hh, 5); x.fillStyle = P.mint; x.fill();
+  }
+  // lyrics
+  const lt = t - 9.1, li = cl(Math.floor(lt / 1.4), 0, LYR.length - 1), lp = eo(seg(lt - li * 1.4, 0, .35));
+  x.save(); rr(tx - 4, g.Y + 144, g.w - (tx - g.X) - 30, 82, 8); x.clip();
+  if (lt > 0) {
+    txt(LYR[li], tx, g.Y + 176 + (1 - lp) * 40, { size: 32, weight: 700, color: P.ivory, alpha: lp });
+    if (li > 0) txt(LYR[li - 1], tx, g.Y + 176 - lp * 40, { size: 32, weight: 700, alpha: (1 - lp) * .4 });
+    if (li + 1 < LYR.length) txt(LYR[li + 1], tx, g.Y + 214 + (1 - lp) * 30, { size: 26, weight: 600, alpha: .35 * lp });
+  } else txt(LYR[0], tx, g.Y + 176, { size: 32, weight: 700, alpha: .5 });
+  x.restore();
+  // progress
+  const py = g.Y + g.h - 40, pw = g.w - (tx - g.X) - 140, pp = .22 + seg(t, 8.3, 14.9) * .5;
+  rr(tx, py, pw, 8, 4); x.fillStyle = alphaC(P.ivory, .15); x.fill();
+  rr(tx, py, pw * pp, 8, 4); x.fillStyle = P.acc; x.fill();
+  x.beginPath(); x.arc(tx + pw * pp, py + 4, 9 + b * 2, 0, 7); x.fillStyle = P.ivory; x.fill();
+  const sec = Math.floor(52 + (t - 8.3) * 1); txt(`${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`, tx + pw + 24, py + 10, { size: 22, font: G, color: alphaC(P.ivory, .6) });
+  x.restore();
+}
+function floatingNotes(t) {
+  const a = fade(t, 9.2, 14.8, .4, .4); if (a <= 0) return;
+  for (let i = 0; i < 10; i++) {
+    const st = 9 + i * .55, d = t - st; if (d < 0 || d > 2.4) continue;
+    const sx = W / 2 + (rnd(i) - .5) * 760, sy = 300 + d * 70, k = Math.sin(d / 2.4 * Math.PI);
+    txt(i % 2 ? '♪' : '♫', sx + Math.sin(d * 3 + i) * 18, sy, { size: 34 + rnd(i + 3) * 18, color: [P.mint, P.acc, P.coral][i % 3], alpha: a * k * .9, weight: 400, font: '"Segoe UI Symbol",sans-serif' });
+  }
+}
+const TODO = [['Baca struktur proyek', 15.9], ['Tulis tes island', 17.0], ['Jalankan npm test', 20.0]];
+function contentAgent(t, g, a) {
+  x.save(); x.globalAlpha *= a;
+  const X = g.X + 40, done = t >= 19.6;
+  // agent avatar
+  rr(X, g.Y + 34, 56, 56, 16); x.fillStyle = '#D97757'; x.fill();
+  x.save(); x.translate(X + 28, g.Y + 62); x.rotate(t * (done ? 0 : 1.4));
+  x.fillStyle = P.ivory; for (let i = 0; i < 8; i++) { x.rotate(Math.PI / 4); rr(-2.5, -18, 5, 13, 3); x.fill(); } x.restore();
+  txt('Claude Code', X + 76, g.Y + 60, { size: 32, weight: 700 });
+  txt('deskmate · island-tests', X + 76, g.Y + 88, { size: 21, weight: 500, color: alphaC(P.ivory, .55), font: M });
+  // status chip
+  const st = done ? 'selesai' : (t >= 18.3 ? 'menunggu izin' : 'bekerja' + '.'.repeat(1 + Math.floor(t * 3) % 3));
+  const col = done ? P.mint : t >= 18.3 ? P.coral : P.amber, cw = done ? 150 : t >= 18.3 ? 230 : 160;
+  rr(g.X + g.w - 40 - cw, g.Y + 40, cw, 44, 22); x.fillStyle = alphaC(col, .18); x.fill();
+  x.beginPath(); x.arc(g.X + g.w - 40 - cw + 24, g.Y + 62, 7, 0, 7); x.fillStyle = col; x.fill();
+  txt(st, g.X + g.w - 40 - cw + 42, g.Y + 63, { size: 22, weight: 600, color: col, base: 'middle' });
+  // plan bar
+  const segs = [15.8, 16.6, 17.4, 18.1, 20.0], sy = g.Y + 124, sw = (g.w - 80 - 4 * 10) / 5;
+  let n = 0;
+  segs.forEach((s, i) => {
+    const p = eo(seg(t, s, s + .4)); if (t >= s + .2) n++;
+    rr(X + i * (sw + 10), sy, sw, 12, 6); x.fillStyle = alphaC(P.ivory, .12); x.fill();
+    if (p > 0) { rr(X + i * (sw + 10), sy, sw * p, 12, 6); x.fillStyle = done && i === 4 ? P.mint : P.acc; x.fill(); }
+  });
+  // todos
+  TODO.forEach(([s, tt], i) => {
+    const yy = g.Y + 176 + i * 38, ok = t >= tt, p = eo(seg(t, tt, tt + .3));
+    rr(X, yy - 13, 24, 24, 7); x.fillStyle = ok ? P.mint : 'transparent'; x.strokeStyle = alphaC(P.ivory, .4); x.lineWidth = 2; x.fill(); if (!ok) x.stroke();
+    if (ok) { x.strokeStyle = P.ink; x.lineWidth = 3.5; x.lineCap = 'round'; x.beginPath(); x.moveTo(X + 6, yy); x.lineTo(X + 6 + 4 * Math.min(1, p * 2), yy + 5 * Math.min(1, p * 2)); if (p > .5) x.lineTo(X + 10 + 8 * (p - .5) * 2, yy + 5 - 12 * (p - .5) * 2); x.stroke(); }
+    txt(s, X + 40, yy + 9, { size: 25, weight: 500, color: alphaC(P.ivory, ok ? .55 : .95) });
+  });
+  txt(`Rencana ${Math.min(n, 5)}/5`, g.X + g.w - 40, g.Y + 214, { size: 22, weight: 600, align: 'right', font: G, color: alphaC(P.ivory, .6), ls: 1 });
+  x.restore();
+}
+function permissionCard(t) {
+  const a = seg(t, 18.3, 18.6) * (1 - seg(t, 19.55, 19.85)); if (a <= 0) return;
+  const s = t < 19.55 ? back(seg(t, 18.3, 18.75)) : 1 - eio(seg(t, 19.55, 19.85)) * .15;
+  const cw = 640, ch = 170, cx = W / 2 - cw / 2, cy = 336;
+  x.save(); x.globalAlpha = a; x.translate(W / 2, cy); x.scale(s, s); x.translate(-W / 2, -cy);
+  x.shadowColor = 'rgba(0,0,0,.5)'; x.shadowBlur = 40; x.shadowOffsetY = 14; rr(cx, cy, cw, ch, 34); x.fillStyle = P.ink; x.fill(); x.shadowColor = 'transparent';
+  x.strokeStyle = alphaC(P.coral, .5); x.lineWidth = 2; x.stroke();
+  txt('Izinkan perintah ini?', cx + 34, cy + 52, { size: 28, weight: 700 });
+  rr(cx + 34, cy + 76, 280, 54, 14); x.fillStyle = alphaC(P.ivory, .08); x.fill();
+  txt('$ npm test', cx + 54, cy + 112, { size: 26, font: M, color: P.mint, weight: 500 });
+  const press = t >= 19.3 && t < 19.5 ? .92 : 1;
+  rr(cx + 340, cy + 76, 120, 54, 27); x.fillStyle = alphaC(P.ivory, .1); x.fill();
+  txt('Tolak', cx + 400, cy + 104, { size: 24, weight: 600, align: 'center', base: 'middle' });
+  x.save(); x.translate(cx + 545, cy + 103); x.scale(press, press);
+  rr(-75, -27, 150, 54, 27); x.fillStyle = t >= 19.3 ? P.mint : P.acc; x.fill();
+  txt('Izinkan', 0, 1, { size: 24, weight: 700, align: 'center', base: 'middle', color: P.ink }); x.restore();
+  x.restore();
+}
+function contentDikte(t, g, a) {
+  x.save(); x.globalAlpha *= a;
+  const rec = t < 24.1, cy = g.Y + g.h / 2;
+  if (rec) {
+    const pulse = .6 + .4 * Math.sin(t * 8);
+    x.fillStyle = alphaC('#FF5D5D', .25 * pulse); x.beginPath(); x.arc(g.X + 54, cy, 22, 0, 7); x.fill();
+    x.fillStyle = '#FF5D5D'; x.beginPath(); x.arc(g.X + 54, cy, 12, 0, 7); x.fill();
+    const bx = g.X + 100, bw = g.w - 230, n = 38, talk = t > 21.7;
+    for (let i = 0; i < n; i++) {
+      const env = talk ? (.35 + .65 * Math.abs(Math.sin(t * 2.3 + i * .21)) * Math.abs(Math.sin(t * 7.1 + i * .9))) : .08;
+      const hh = 6 + 52 * env;
+      rr(bx + i * (bw / n), cy - hh / 2, bw / n - 5, hh, 3); x.fillStyle = alphaC(P.ivory, .55 + .45 * env); x.fill();
+    }
+    const s = Math.max(0, Math.floor(t - 21.6));
+    txt(`0:0${s}`, g.X + g.w - 40, cy + 1, { size: 30, font: G, weight: 600, align: 'right', base: 'middle' });
+  } else {
+    const p = eo(seg(t, 24.1, 24.5));
+    x.fillStyle = P.mint; x.beginPath(); x.arc(g.X + 54, cy, 18 * p, 0, 7); x.fill();
+    x.strokeStyle = P.ink; x.lineWidth = 4; x.lineCap = 'round'; x.beginPath(); x.moveTo(g.X + 46, cy); x.lineTo(g.X + 52, cy + 6); x.lineTo(g.X + 63, cy - 6); if (p > .6) x.stroke();
+    txt('Ditempel ke Chat', g.X + 94, cy + 1, { size: 30, weight: 700, base: 'middle', alpha: p });
+    txt('14 kata', g.X + g.w - 40, cy + 1, { size: 26, font: G, align: 'right', base: 'middle', color: alphaC(P.ivory, .55), alpha: p });
+  }
+  x.restore();
+}
+const DTEXT = 'Halo tim, rapat hari ini pindah ke jam tiga ya. Sampai ketemu nanti!';
+function chatWindow(t) {
+  const a = fade(t, 21.2, 26.1, .4, .35); if (a <= 0) return;
+  const X = 560, Y = 400, w = 800, h = 300, s = .94 + .06 * eo(seg(t, 21.2, 21.7));
+  x.save(); x.globalAlpha = a; x.translate(W / 2, Y + h / 2); x.scale(s, s); x.translate(-W / 2, -(Y + h / 2));
+  x.shadowColor = 'rgba(0,0,0,.35)'; x.shadowBlur = 50; x.shadowOffsetY = 20; rr(X, Y, w, h, 22); x.fillStyle = '#F5F2EC'; x.fill(); x.shadowColor = 'transparent';
+  rr(X, Y, w, 64, 22); x.fillStyle = '#E9E4DA'; x.fill(); x.fillRect(X, Y + 40, w, 24);
+  rr(X + 26, Y + 16, 32, 32, 10); x.fillStyle = P.accD; x.fill();
+  txt('Chat · Tim Kampus', X + 74, Y + 40, { size: 22, weight: 700, color: '#211C2A' });
+  ['#F0A090', '#E5C070', '#80D0A8'].forEach((c, i) => { x.fillStyle = c; x.beginPath(); x.arc(X + w - 90 + i * 26, Y + 32, 8, 0, 7); x.fill(); });
+  rr(X + 30, Y + 94, w - 60, 170, 16); x.fillStyle = '#FFFFFF'; x.fill(); x.strokeStyle = 'rgba(33,28,42,.12)'; x.lineWidth = 2; x.stroke();
+  const p = seg(t, 24.1, 24.9), lines = wrap(DTEXT, w - 110, 32, 600);
+  x.save(); x.beginPath(); x.rect(X + 50, Y + 100, (w - 100) * eo(p) + 4, 160); x.clip();
+  lines.forEach((l, i) => txt(l, X + 54, Y + 150 + i * 46, { size: 32, weight: 600, color: '#211C2A' }));
+  x.restore();
+  if (p <= 0 && Math.floor(t * 2) % 2) { x.fillStyle = '#211C2A'; x.fillRect(X + 54, Y + 122, 3, 36); }
+  x.restore();
+}
+function keycap(t) {
+  const a = fade(t, 21.3, 24.6, .3, .3); if (a <= 0) return;
+  const down = t > 21.6 && t < 24.0, X = 1460, Y = 760 + (down ? 8 : 0);
+  x.save(); x.globalAlpha = a;
+  rr(X, 768, 260, 110, 22); x.fillStyle = 'rgba(14,12,19,.55)'; x.fill();
+  rr(X, Y, 260, 100, 22); x.fillStyle = down ? P.acc : P.ivory; x.fill();
+  txt('Ctrl', X + 28, Y + 50, { size: 34, weight: 700, color: P.ink });
+  txt('kanan', X + 28, Y + 80, { size: 22, weight: 600, color: alphaC(P.ink, .6) });
+  txt(down ? 'TAHAN' : 'LEPAS', X + 230, Y + 64, { size: 22, weight: 700, font: G, ls: 3, align: 'right', color: P.ink });
+  x.restore();
+}
+// --- shelf / converter
+function fileIcon(X, Y, s, label, col = P.coral, ext = 'PDF') {
+  x.save(); x.translate(X, Y); x.scale(s, s);
+  x.shadowColor = 'rgba(0,0,0,.35)'; x.shadowBlur = 20; x.shadowOffsetY = 8;
+  x.beginPath(); x.moveTo(-40, -52); x.lineTo(18, -52); x.lineTo(40, -30); x.lineTo(40, 52); x.lineTo(-40, 52); x.closePath(); x.fillStyle = P.ivory; x.fill(); x.shadowColor = 'transparent';
+  x.beginPath(); x.moveTo(18, -52); x.lineTo(18, -30); x.lineTo(40, -30); x.closePath(); x.fillStyle = '#D9D2C6'; x.fill();
+  rr(-30, 8, 60, 28, 6); x.fillStyle = col; x.fill();
+  txt(ext, 0, 23, { size: 18, weight: 800, align: 'center', base: 'middle', color: P.ink, font: G });
+  if (label) txt(label, 0, 84, { size: 22, weight: 600, align: 'center' });
+  x.restore();
+}
+function dragFile(t) {
+  if (t < 25.9 || t > 28.8) return;
+  const a = fade(t, 25.9, 28.8, .3, .01);
+  let X = 1240, Y = 690, s = 1;
+  if (t >= 26.5) { const [cx, cy] = cursorPos(Math.min(t, 28.4)); X = cx - 4; Y = cy + 10; s = 1 + .08 * Math.sin(t * 9); }
+  if (t >= 28.4) { const p = eo(seg(t, 28.4, 28.75)); Y -= p * 60; s *= 1 - p; }
+  x.save(); x.globalAlpha = a; x.translate(X, Y); x.rotate(t >= 26.5 && t < 28.4 ? Math.sin(t * 5) * .08 : 0); fileIcon(0, 0, s, t < 26.5 ? 'laporan.pdf' : ''); x.restore();
+}
+const FMTS = ['DOCX', 'TXT', 'PNG', 'JPG'];
+function contentShelf(t, g, a) {
+  x.save(); x.globalAlpha *= a;
+  if (t < 28.6) {
+    const zw = (g.w - 90) / 2, zh = g.h - 70, hot = t > 27.75;
+    [['Taruh di rak', '▤', false], ['Ubah format', '⇄', hot]].forEach(([lb, ic, h], i) => {
+      const zx = g.X + 30 + i * (zw + 30), zy = g.Y + 35;
+      rr(zx, zy, zw, zh, 24); x.fillStyle = h ? alphaC(P.acc, .22) : alphaC(P.ivory, .05); x.fill();
+      x.setLineDash([12, 10]); x.lineDashOffset = -t * 30; x.strokeStyle = h ? P.acc : alphaC(P.ivory, .3); x.lineWidth = 3; x.stroke(); x.setLineDash([]);
+      txt(ic, zx + zw / 2, zy + zh / 2 - 18, { size: 46, align: 'center', base: 'middle', color: h ? P.acc : alphaC(P.ivory, .7), font: '"Segoe UI Symbol",sans-serif', weight: 400 });
+      txt(lb, zx + zw / 2, zy + zh / 2 + 40, { size: 28, weight: 700, align: 'center', base: 'middle' });
+    });
+  } else {
+    const p = eo(seg(t, 28.6, 29.0));
+    x.globalAlpha *= p;
+    fileIcon(g.X + 72, g.Y + 80, .62, '', P.coral);
+    txt('laporan.pdf', g.X + 124, g.Y + 74, { size: 30, weight: 700 });
+    txt('Ubah ke…', g.X + 124, g.Y + 108, { size: 22, weight: 500, color: alphaC(P.ivory, .55) });
+    FMTS.forEach((f, i) => {
+      const cx = g.X + 40 + i * 180, cy = g.Y + 145, sel = t >= 29.5, me = sel && i === 0;
+      const ap = eo(seg(t, 28.7 + i * .08, 29.0 + i * .08));
+      x.save(); x.globalAlpha *= ap * (sel && !me ? .4 : 1);
+      rr(cx, cy + (1 - ap) * 20, 160, 56, 28); x.fillStyle = me ? P.acc : alphaC(P.ivory, .1); x.fill();
+      txt(f, cx + 80, cy + 29 + (1 - ap) * 20, { size: 24, weight: 700, font: G, ls: 2, align: 'center', base: 'middle', color: me ? P.ink : P.ivory });
+      x.restore();
+    });
+    const pr = seg(t, 29.6, 30.8);
+    if (pr > 0) {
+      const by = g.Y + g.h - 32;
+      rr(g.X + 40, by, g.w - 80, 10, 5); x.fillStyle = alphaC(P.ivory, .12); x.fill();
+      rr(g.X + 40, by, (g.w - 80) * eio(pr), 10, 5); x.fillStyle = pr >= 1 ? P.mint : P.acc; x.fill();
+    }
+    if (t >= 30.85) {
+      const q = back(seg(t, 30.85, 31.25));
+      rr(g.X + g.w - 290, g.Y + 50, 250, 60, 30); x.fillStyle = alphaC(P.mint, .2 * q); x.fill();
+      txt('✓ laporan.docx', g.X + g.w - 165, g.Y + 81, { size: 24, weight: 700, align: 'center', base: 'middle', color: P.mint, alpha: cl(q) });
+    }
+  }
+  x.restore();
+}
+// --- dock + pet
+const CAT_BODY = [
+  '..........#...#.',
+  '..........##.##.',
+  '..........#####.',
+  '..........#e#e#.',
+  '#.........####pp',
+  '.#..###########.',
+  '.##############.',
+  '..############..',
+  '..############..',
+];
+const LEGS = [['..##.##....##.##', '..#...#....#...#'], ['...##.##..##.##.', '...#...#..#...#.']];
+function cat(X, Y, frame, blink, ps = 7) {
+  const rows = CAT_BODY.concat(LEGS[frame]);
+  rows.forEach((r, j) => [...r].forEach((c, i) => {
+    if (c === '.') return;
+    x.fillStyle = c === 'e' ? (blink ? '#E8A867' : '#2A1E18') : c === 'p' ? '#F3A6A0' : (j > 5 && j < 9 && i > 4 && i < 9 ? '#F2C08A' : '#E8A867');
+    x.fillRect(X + i * ps, Y + j * ps, ps, ps);
+  }));
+}
+function dock(t) {
+  const a = fade(t, 32.2, 38.3, .5, .4); if (a <= 0) return null;
+  const up = eo(seg(t, 32.2, 32.8)) * (1 - eio(seg(t, 37.9, 38.3)));
+  const w = 760, h = 92, X = W / 2 - w / 2, Y = H - 120 + (1 - up) * 160;
+  x.save(); x.globalAlpha = a;
+  x.shadowColor = 'rgba(0,0,0,.35)'; x.shadowBlur = 40; x.shadowOffsetY = 10;
+  rr(X, Y, w, h, 30); x.fillStyle = 'rgba(28,26,34,.62)'; x.fill(); x.shadowColor = 'transparent';
+  x.strokeStyle = 'rgba(245,242,236,.16)'; x.lineWidth = 1.5; x.stroke();
+  const icons = ['deskmate', 'folder', 'web', 'music', 'chat', 'code', 'settings'];
+  icons.forEach((k, i) => {
+    const ix = X + 28 + i * 86, iy = Y + 14, s = 64, hov = 0;
+    drawAppIcon(k, ix, iy - hov, s, t);
+    if (i === 3 || i === 0) { x.fillStyle = alphaC(P.ivory, .7); x.beginPath(); x.arc(ix + s / 2, iy + s + 8, 3, 0, 7); x.fill(); }
+  });
+  txt('14:32', X + w - 30, Y + h / 2 + 1, { size: 26, weight: 600, font: G, align: 'right', base: 'middle' });
+  x.restore();
+  return { X, Y, w, h, a };
+}
+function drawAppIcon(k, X, Y, s, t) {
+  if (k === 'deskmate') { x.save(); rr(X, Y, s, s, 16); x.clip(); x.drawImage(icon, X - s * .06, Y - s * .06, s * 1.12, s * 1.12); x.restore(); return; }
+  const bg = { folder: '#E5C070', web: '#AE9DEB', music: '#80D0A8', chat: '#F0A090', code: '#2D2638', settings: '#5B5470' }[k];
+  rr(X, Y, s, s, 16); x.fillStyle = bg; x.fill();
+  const cx = X + s / 2, cy = Y + s / 2; x.fillStyle = P.ink; x.strokeStyle = P.ink; x.lineWidth = 4; x.lineCap = 'round';
+  if (k === 'folder') { rr(cx - 18, cy - 12, 36, 26, 5); x.fillStyle = 'rgba(14,12,19,.75)'; x.fill(); rr(cx - 18, cy - 17, 16, 8, 3); x.fill(); }
+  if (k === 'web') { x.beginPath(); x.arc(cx, cy, 16, 0, 7); x.stroke(); x.beginPath(); x.ellipse(cx, cy, 7, 16, 0, 0, 7); x.stroke(); x.beginPath(); x.moveTo(cx - 16, cy); x.lineTo(cx + 16, cy); x.stroke(); }
+  if (k === 'music') { x.beginPath(); x.arc(cx - 6, cy + 10, 7, 0, 7); x.fill(); x.fillRect(cx - 1, cy - 16, 4, 26); x.fillRect(cx - 1, cy - 16, 14, 5); }
+  if (k === 'chat') { rr(cx - 18, cy - 14, 36, 24, 10); x.fill(); x.beginPath(); x.moveTo(cx - 8, cy + 8); x.lineTo(cx - 12, cy + 17); x.lineTo(cx + 2, cy + 8); x.fill(); }
+  if (k === 'code') txt('</>', cx, cy + 2, { size: 24, weight: 700, font: M, align: 'center', base: 'middle', color: P.mint });
+  if (k === 'settings') { x.save(); x.translate(cx, cy); x.rotate(t * .8); x.fillStyle = P.ivory; for (let i = 0; i < 6; i++) { x.rotate(Math.PI / 3); x.fillRect(-4, -18, 8, 10); } x.beginPath(); x.arc(0, 0, 12, 0, 7); x.fill(); x.fillStyle = '#5B5470'; x.beginPath(); x.arc(0, 0, 5, 0, 7); x.fill(); x.restore(); }
+}
+function pet(t, d) {
+  if (!d) return;
+  const ps = 7, cw = 16 * ps, chh = 11 * ps;
+  const walk = t >= 32.8 && t < 35.2;
+  const px = lerp(W / 2 - 360, 1218 - cw / 2, seg(t, 32.8, 35.2));
+  let py = d.Y - chh + 2;
+  const jt = seg(t, 35.3, 35.9); if (jt > 0 && jt < 1) py -= Math.sin(jt * Math.PI) * 90;
+  const frame = walk ? Math.floor(t / .14) % 2 : 0;
+  x.save(); x.globalAlpha = d.a;
+  x.fillStyle = 'rgba(0,0,0,.25)'; x.beginPath(); x.ellipse(px + cw / 2, d.Y + 2, cw * .4 * (1 - (jt > 0 && jt < 1 ? Math.sin(jt * Math.PI) * .4 : 0)), 5, 0, 0, 7); x.fill();
+  cat(px, py, frame, blinkAt(t) > .5, ps);
+  // heart
+  const hd = t - 35.35; if (hd > 0 && hd < 1.2) { txt('♥', px + cw / 2 + 10, py - 20 - hd * 60, { size: 44, color: P.coral, align: 'center', alpha: 1 - hd / 1.2, font: '"Segoe UI Symbol",sans-serif', weight: 400 }); }
+  // speech bubble
+  const ba = fade(t, 36.2, 37.9, .25, .25);
+  if (ba > 0) {
+    const s = back(seg(t, 36.2, 36.55)), bx = px + cw / 2, by = py - 40;
+    x.save(); x.globalAlpha *= ba; x.translate(bx, by); x.scale(s, s);
+    rr(-190, -78, 380, 70, 35); x.fillStyle = P.ivory; x.fill();
+    x.beginPath(); x.moveTo(-14, -10); x.lineTo(0, 10); x.lineTo(14, -10); x.fill();
+    txt('Minum air dulu, yuk! 💧', 0, -42, { size: 26, weight: 700, align: 'center', base: 'middle', color: P.ink });
+    x.restore();
+  }
+  x.restore();
+}
+// --- focus / boss
+function contentFocus(t, g, a) {
+  x.save(); x.globalAlpha *= a;
+  const win = t >= 41.0, cy = g.Y + g.h / 2;
+  if (!win) {
+    const rem = Math.ceil(1500 * (1 - seg(t, 38.7, 41.0)));
+    txt('FOKUS', g.X + 44, g.Y + 58, { size: 24, weight: 700, font: G, ls: 6, color: P.acc });
+    txt('notifikasi ditahan', g.X + 44, g.Y + 92, { size: 22, weight: 500, color: alphaC(P.ivory, .55) });
+    txt(`${String(Math.floor(rem / 60)).padStart(2, '0')}:${String(rem % 60).padStart(2, '0')}`, g.X + g.w - 44, cy + 10, { size: 88, weight: 600, font: G, align: 'right', base: 'middle' });
+    if (t > 38.7) { const k = Math.floor((t - 38.7) * 2) % 2; rr(g.X + 44, g.Y + 112, 96, 30, 15); x.fillStyle = alphaC(P.amber, .2); x.fill(); txt('▶▶ x600', g.X + 92, g.Y + 128, { size: 18, weight: 700, font: G, align: 'center', base: 'middle', color: P.amber, alpha: .7 + .3 * k }); }
+  } else {
+    const p = back(seg(t, 41.0, 41.4));
+    eyes(g.X + 100, cy, 16 * cl(p, 0, 1.2), { happy: true, col: P.mint });
+    txt('Fokus selesai!', g.X + 180, cy - 12, { size: 38, weight: 700, alpha: cl(p) });
+    txt('4 pesan dari 2 orang menunggu', g.X + 180, cy + 28, { size: 22, weight: 500, color: alphaC(P.ivory, .6), alpha: cl(p) });
+  }
+  x.restore();
+}
+function lightLine(t, g) {
+  let p = 0, col = P.mint;
+  if (t >= 38.7 && t < 41.6) p = seg(t, 38.7, 41.0);
+  else if (t >= 29.6 && t < 31.3) { p = seg(t, 29.6, 30.8); col = P.acc; }
+  if (t >= 41.0) p = 1 - seg(t, 41.2, 41.8);
+  if (p <= 0) return;
+  const cx = W / 2, y = g.Y + g.h - 1.5, half = (g.w / 2 - g.r) * p;
+  x.save(); x.strokeStyle = col; x.lineWidth = 4; x.lineCap = 'round'; x.shadowColor = col; x.shadowBlur = 18;
+  x.beginPath(); x.moveTo(cx - half, y); x.lineTo(cx + half, y); x.stroke(); x.restore();
+}
+function shimmer(t, g) {
+  // message sparkle running along the edge when something lands
+  for (const s of [8.3, 19.6, 24.15, 30.85, 41.0]) {
+    const d = (t - s) / .7; if (d < 0 || d > 1) continue;
+    const sx = g.X + g.w * d;
+    x.save(); rr(g.X, g.Y, g.w, g.h, g.r); x.clip();
+    const gr = x.createLinearGradient(sx - 120, 0, sx + 120, 0); gr.addColorStop(0, 'rgba(245,242,236,0)'); gr.addColorStop(.5, 'rgba(245,242,236,.16)'); gr.addColorStop(1, 'rgba(245,242,236,0)');
+    x.fillStyle = gr; x.fillRect(sx - 120, g.Y, 240, g.h); x.restore();
+  }
+}
+function drawIsland(t) {
+  const g = islandGeo(t), a = seg(t, 4.6, 5.2);
+  x.save(); x.globalAlpha = a;
+  const b = t > 9 && t < 14.8 ? beat(t) * 3 : 0;
+  x.shadowColor = 'rgba(0,0,0,.5)'; x.shadowBlur = 44 + b * 4; x.shadowOffsetY = 16;
+  rr(g.X - b, g.Y, g.w + b * 2, g.h + b, g.r); x.fillStyle = P.ink; x.fill(); x.shadowColor = 'transparent';
+  x.strokeStyle = 'rgba(245,242,236,.09)'; x.lineWidth = 1.5; x.stroke();
+  x.save(); rr(g.X, g.Y, g.w, g.h, g.r); x.clip();
+  const cf = (a0, b0) => fade(t, a0, b0, .35, .14);
+  if (t < 7.6) contentMini(t, g, cf(4.6, 7.6));
+  if (t >= 7.4 && t < 8.5) contentCompact(t, g, cf(7.4, 8.5), '14:25');
+  if (t >= 8.3 && t < 14.95) contentMusic(t, g, cf(8.3, 14.95));
+  if (t >= 14.8 && t < 20.75) contentAgent(t, g, cf(14.8, 20.75));
+  if (t >= 20.6 && t < 25.95) contentDikte(t, g, cf(20.6, 25.95));
+  if (t >= 25.8 && t < 27.55) contentCompact(t, g, cf(25.8, 27.55), '14:28');
+  if (t >= 27.4 && t < 31.75) contentShelf(t, g, cf(27.4, 31.75));
+  if (t >= 31.6 && t < 37.95) contentCompact(t, g, cf(31.6, 37.95), '14:32');
+  if (t >= 37.8) contentFocus(t, g, cf(37.8, 44));
+  x.restore();
+  shimmer(t, g); lightLine(t, g);
+  x.restore();
+  return g;
+}
+
+// ---------- game HUD & overlays
+function levelIndex(t) { let n = 0; for (const l of LEVELS) if (t >= l[0] + .5) n++; return n; }
+function scoreAt(t) { return XP.reduce((s, e) => s + e[1] * eo(seg(t, e[0], e[0] + .7)), 0); }
+function hud(t) {
+  const a = fade(t, 5.4, 43, .5, .4); if (a <= 0) return;
+  x.save(); x.globalAlpha = a;
+  const n = levelIndex(t), sc = scoreAt(t);
+  // level badge
+  rr(48, 40, 92, 64, 18); x.fillStyle = 'rgba(14,12,19,.6)'; x.fill(); x.strokeStyle = alphaC(P.acc, .6); x.lineWidth = 2; x.stroke();
+  txt('LV', 94, 62, { size: 16, weight: 700, font: G, ls: 3, align: 'center', color: P.acc });
+  const pulse = LEVELS.some(l => t > l[0] + .5 && t < l[0] + .9) ? 1.2 : 1;
+  x.save(); x.translate(94, 88); x.scale(pulse, pulse); txt(String(Math.min(n, 5) + (n > 5 ? '★' : '')).replace('5★', 'MAX'), 0, 0, { size: n > 5 ? 22 : 30, weight: 700, font: G, align: 'center', base: 'middle' }); x.restore();
+  // xp bar
+  txt('XP', 160, 64, { size: 16, weight: 700, font: G, ls: 3, color: alphaC(P.ivory, .6) });
+  rr(160, 76, 320, 18, 9); x.fillStyle = 'rgba(14,12,19,.6)'; x.fill();
+  const xf = sc / TOTAL; if (xf > 0) { rr(160, 76, 320 * xf, 18, 9); const gr = x.createLinearGradient(160, 0, 480, 0); gr.addColorStop(0, P.acc); gr.addColorStop(1, P.mint); x.fillStyle = gr; x.fill(); }
+  for (let i = 1; i < 6; i++) { x.fillStyle = 'rgba(14,12,19,.5)'; x.fillRect(160 + i * 320 / 6, 76, 2, 18); }
+  txt(`${Math.round(sc)} / ${TOTAL}`, 480, 64, { size: 16, weight: 600, font: G, align: 'right', color: alphaC(P.ivory, .6) });
+  // score
+  txt('SCORE', W - 48, 62, { size: 16, weight: 700, font: G, ls: 4, align: 'right', color: P.acc });
+  txt(String(Math.round(sc * 10)).padStart(6, '0'), W - 48, 100, { size: 40, weight: 700, font: G, ls: 4, align: 'right' });
+  // hearts (lives)
+  for (let i = 0; i < 3; i++) txt('♥', W - 300 + i * 30, 98, { size: 26, color: P.coral, font: '"Segoe UI Symbol",sans-serif', weight: 400 });
+  x.restore();
+}
+function xpPopups(t) {
+  for (const [s, v, lb, X, Y] of XP) {
+    const d = t - s; if (d < 0 || d > 1.4 || v >= 1000) continue;
+    const a = 1 - seg(d, .9, 1.4), sc = back(seg(d, 0, .3));
+    x.save(); x.globalAlpha = a; x.translate(X, Y - d * 70); x.scale(sc, sc);
+    txt(`+${v} XP`, 0, 0, { size: 46, weight: 700, font: G, ls: 2, align: 'center', color: P.amber });
+    txt(lb, 0, 36, { size: 22, weight: 700, font: G, ls: 3, align: 'center', color: P.ivory });
+    x.restore();
+    // star burst
+    for (let i = 0; i < 10; i++) {
+      const ang = i / 10 * Math.PI * 2 + s, r = eo(seg(d, 0, .6)) * 90;
+      x.fillStyle = alphaC([P.amber, P.mint, P.acc][i % 3], 1 - seg(d, .3, .7));
+      x.fillRect(X + Math.cos(ang) * r - 4, Y - 10 + Math.sin(ang) * r - 4, 8, 8);
+    }
+  }
+}
+function comboText(t) {
+  const d = t - 19.4; if (d < 0 || d > 1.3) return;
+  const a = 1 - seg(d, 1, 1.3), s = back(seg(d, 0, .35));
+  x.save(); x.globalAlpha = a; x.translate(W / 2 + 420, 560); x.rotate(-.12); x.scale(s, s);
+  txt('COMBO', 0, 0, { size: 72, weight: 700, font: G, ls: 6, align: 'center', color: P.coral });
+  txt('x3!', 0, 80, { size: 96, weight: 700, font: G, align: 'center', color: P.amber });
+  x.restore();
+}
+function levelBanner(t) {
+  for (const [s, lv, title] of LEVELS) {
+    const d = t - s; if (d < 0 || d > 1.3) continue;
+    const bandIn = eo(seg(d, 0, .22)), bandOut = eio(seg(d, 1.0, 1.3));
+    const bh = 170 * bandIn * (1 - bandOut);
+    x.save();
+    x.fillStyle = 'rgba(10,8,14,.78)';
+    x.beginPath(); x.moveTo(0, 540 - bh / 2 + 30); x.lineTo(W, 540 - bh / 2 - 30); x.lineTo(W, 540 + bh / 2 - 30); x.lineTo(0, 540 + bh / 2 + 30); x.closePath(); x.fill();
+    x.fillStyle = P.acc; x.fillRect(0, 0, 0, 0);
+    if (bh > 10) {
+      x.strokeStyle = alphaC(P.acc, .8); x.lineWidth = 3;
+      x.beginPath(); x.moveTo(0, 540 - bh / 2 + 30); x.lineTo(W, 540 - bh / 2 - 30); x.moveTo(0, 540 + bh / 2 + 30); x.lineTo(W, 540 + bh / 2 - 30); x.stroke();
+    }
+    const tin = eo(seg(d, .1, .42)), tout = eio(seg(d, .9, 1.2));
+    const ox = (1 - tin) * 900 - tout * 1100;
+    x.globalAlpha = tin * (1 - tout);
+    txt(lv, W / 2 + ox * 1.2, 506, { size: 34, weight: 700, font: G, ls: 14, align: 'center', color: lv === 'BOSS' ? P.coral : P.acc });
+    txt(title, W / 2 + ox, 586, { size: 84, weight: 700, align: 'center' });
+    x.restore();
+  }
+}
+function captionCard(t) {
+  for (let i = 0; i < LEVELS.length; i++) {
+    const [s, lv, title, desc] = LEVELS[i], e = i + 1 < LEVELS.length ? LEVELS[i + 1][0] : 41.0;
+    const a = fade(t, s + 1.0, e - .1, .4, .3); if (a <= 0) continue;
+    const sl = (1 - eo(seg(t, s + 1.0, s + 1.5))) * -60;
+    const lines = wrap(desc, 470, 26, 500), X = 60 + sl, h = 92 + lines.length * 36, Y = H - 60 - h;
+    x.save(); x.globalAlpha = a;
+    rr(X, Y, 530, h, 26); x.fillStyle = 'rgba(14,12,19,.62)'; x.fill(); x.strokeStyle = 'rgba(245,242,236,.1)'; x.lineWidth = 1.5; x.stroke();
+    txt(`${lv} · ${title.toUpperCase()}`, X + 30, Y + 46, { size: 20, weight: 700, font: G, ls: 4, color: lv === 'BOSS' ? P.coral : P.acc });
+    lines.forEach((l, j) => txt(l, X + 30, Y + 88 + j * 36, { size: 26, weight: 500, color: alphaC(P.ivory, .9) }));
+    x.restore();
+  }
+}
+function introCaption(t) {
+  const a = fade(t, 5.6, 8.8, .5, .4); if (a <= 0) return;
+  const p = eo(seg(t, 5.6, 6.3));
+  txt('PLAYER 1 · SIAP', W / 2, 470 + (1 - p) * 20, { size: 26, weight: 700, font: G, ls: 10, align: 'center', color: P.acc, alpha: a });
+  txt('Di tepi atas layarmu, ada teman baru.', W / 2, 560 + (1 - p) * 30, { size: 64, weight: 700, align: 'center', alpha: a });
+  txt('Arahkan kursor ke island untuk mulai bermain.', W / 2, 620 + (1 - p) * 30, { size: 30, weight: 500, align: 'center', color: alphaC(P.ivory, .65), alpha: a * seg(t, 6.0, 6.5) });
+}
+function confetti(t, ox, oy, t0) {
+  const d = t - t0; if (d < 0 || d > 3) return;
+  const cols = [P.mint, P.acc, P.coral, P.amber, P.ivory];
+  for (let i = 0; i < 160; i++) {
+    const ang = -Math.PI / 2 + (rnd(i) - .5) * Math.PI * 1.5, sp = 500 + rnd(i + 50) * 900;
+    const px = ox + Math.cos(ang) * sp * d * .9 + Math.sin(d * 4 + i) * 20, py = oy + Math.sin(ang) * sp * d * .6 + 700 * d * d;
+    if (py > H + 20) continue;
+    x.save(); x.globalAlpha = 1 - seg(d, 2.2, 3); x.translate(px, py); x.rotate(d * (4 + rnd(i + 9) * 8) + i);
+    x.fillStyle = cols[i % 5]; x.fillRect(-6, -3, 12 + rnd(i + 2) * 8, 6); x.restore();
+  }
+}
+function questComplete(t) {
+  const d = t - 41.0; if (d < 0 || d > 2.2) return;
+  const a = fade(t, 41.0, 43.0, .2, .4), s = back(seg(d, .05, .5));
+  x.save(); x.globalAlpha = a;
+  x.fillStyle = 'rgba(10,8,14,.35)'; x.fillRect(0, 0, W, H);
+  x.translate(W / 2, 560); x.scale(s, s);
+  const gr = x.createLinearGradient(-500, -80, 500, 40); gr.addColorStop(0, P.ivory); gr.addColorStop(.5, P.acc); gr.addColorStop(1, P.mint);
+  x.font = `700 140px ${G}`; x.letterSpacing = '10px'; x.textAlign = 'center'; x.fillStyle = gr;
+  x.shadowColor = alphaC(P.acc, .6); x.shadowBlur = 40; x.fillText('QUEST COMPLETE', 0, 0); x.shadowBlur = 0;
+  txt('+1000 XP  ·  semua level selesai', 0, 76, { size: 34, weight: 600, font: G, ls: 4, align: 'center', color: P.amber });
+  x.restore();
+}
+
+// ---------- title & end scenes
+function titleScene(t) {
+  const g = x.createRadialGradient(W / 2, H * .45, 50, W / 2, H / 2, 1200); g.addColorStop(0, '#3A1748'); g.addColorStop(1, '#12081A');
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+  stars(t);
+  blob(W / 2, 400, 520, 'rgba(174,157,235,.18)');
+  // icon
+  const s = spr((t - .5) * 1.6), fl = Math.sin(t * 2) * 8;
+  if (s > 0) {
+    x.save(); x.translate(W / 2, 360 + fl); x.scale(s, s); x.rotate((1 - cl(s)) * -.4);
+    x.shadowColor = 'rgba(128,208,168,.35)'; x.shadowBlur = 60; x.drawImage(icon, -130, -130, 260, 260); x.restore();
+  }
+  // wordmark letters drop in
+  const word = 'DESKMATE', size = 140; x.save(); x.font = `700 ${size}px ${G}`; x.letterSpacing = '22px';
+  const total = x.measureText(word).width; x.restore();
+  let cx = W / 2 - total / 2 + 11;
+  [...word].forEach((ch, i) => {
+    const p = back(seg(t, 1.2 + i * .1, 1.6 + i * .1)), wch = tw(ch, size, 700, G) + 22;
+    txt(ch, cx + wch / 2 - 11, 640 - (1 - p) * 120, { size, weight: 700, font: G, align: 'center', alpha: cl(p * 2), color: i === 0 ? P.mint : P.ivory });
+    cx += wch;
+  });
+  txt('Dynamic island & dock untuk Windows', W / 2, 712, { size: 36, weight: 500, align: 'center', color: alphaC(P.ivory, .75), alpha: seg(t, 2.2, 2.7) });
+  // press start
+  if (t > 2.8) {
+    const pressed = t >= 4.2, blink = pressed ? (Math.floor(t * 16) % 2) : (Math.floor(t * 2.2) % 2 ? 1 : .35);
+    rr(W / 2 - 200, 820, 400, 74, 37); x.fillStyle = pressed ? P.mint : 'rgba(174,157,235,.16)'; x.globalAlpha = seg(t, 2.8, 3.1); x.fill();
+    x.strokeStyle = alphaC(P.acc, .7); x.lineWidth = 2; x.stroke(); x.globalAlpha = 1;
+    txt('▶  PRESS START', W / 2, 858, { size: 30, weight: 700, font: G, ls: 8, align: 'center', base: 'middle', color: pressed ? P.ink : P.ivory, alpha: seg(t, 2.8, 3.1) * blink });
+  }
+  txt('© Deskmate', 60, H - 50, { size: 18, font: G, ls: 3, color: alphaC(P.ivory, .35) });
+  txt('1 PLAYER', W - 60, H - 50, { size: 18, font: G, ls: 3, align: 'right', color: alphaC(P.ivory, .35) });
+}
+const CHIPS = ['Musik & lirik', 'Agen coding', 'Dikte', 'Rak & ubah format', 'Dock & pet', 'Mode fokus'];
+function endScene(t) {
+  const g = x.createRadialGradient(W / 2, H * .42, 50, W / 2, H / 2, 1200); g.addColorStop(0, '#3A1748'); g.addColorStop(1, '#12081A');
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+  stars(t, 70); blob(W / 2, 330, 480, 'rgba(128,208,168,.12)');
+  const s = spr((t - 43.4) * 1.6);
+  if (s > 0) { x.save(); x.translate(W / 2, 270 + Math.sin(t * 2) * 6); x.scale(s, s); x.shadowColor = 'rgba(174,157,235,.4)'; x.shadowBlur = 50; x.drawImage(icon, -105, -105, 210, 210); x.restore(); }
+  const p1 = eo(seg(t, 43.9, 44.4));
+  txt('Deskmate', W / 2, 500 + (1 - p1) * 30, { size: 120, weight: 700, align: 'center', alpha: p1 });
+  txt('Dynamic island & dock untuk Windows', W / 2, 560 + (1 - p1) * 20, { size: 36, weight: 500, align: 'center', color: alphaC(P.ivory, .75), alpha: seg(t, 44.1, 44.6) });
+  // chips
+  const cw = CHIPS.map(c => tw(c, 24, 600) + 52), tot = cw.reduce((a, b) => a + b, 0) + 16 * (CHIPS.length - 1);
+  let cx = W / 2 - tot / 2;
+  CHIPS.forEach((c, i) => {
+    const p = back(seg(t, 44.6 + i * .09, 45.0 + i * .09));
+    x.save(); x.globalAlpha = cl(p); x.translate(cx + cw[i] / 2, 640); x.scale(cl(p, 0, 1.2), cl(p, 0, 1.2));
+    rr(-cw[i] / 2, -26, cw[i], 52, 26); x.fillStyle = alphaC(P.ivory, .08); x.fill(); x.strokeStyle = alphaC([P.mint, P.acc, P.coral, P.amber][i % 4], .7); x.lineWidth = 2; x.stroke();
+    txt(c, 0, 1, { size: 24, weight: 600, align: 'center', base: 'middle' }); x.restore();
+    cx += cw[i] + 16;
+  });
+  // CTA
+  const pc = back(seg(t, 45.6, 46.0)), pressed = t >= 46.2 && t < 46.45;
+  if (pc > 0) {
+    x.save(); x.translate(W / 2, 770); x.scale(pc * (pressed ? .95 : 1), pc * (pressed ? .95 : 1));
+    x.shadowColor = alphaC(P.mint, .5); x.shadowBlur = 30 + 10 * Math.sin(t * 4);
+    rr(-300, -42, 600, 84, 42); x.fillStyle = P.mint; x.fill(); x.shadowColor = 'transparent';
+    txt('▶  UNDUH GRATIS', 0, 2, { size: 34, weight: 700, font: G, ls: 6, align: 'center', base: 'middle', color: P.ink });
+    x.restore();
+  }
+  txt('github.com/movlution/deskmate', W / 2, 872, { size: 28, weight: 600, font: M, align: 'center', color: P.acc, alpha: seg(t, 46.0, 46.5) });
+  txt('Windows 10 & 11  ·  tanpa admin  ·  gratis', W / 2, 916, { size: 24, weight: 500, align: 'center', color: alphaC(P.ivory, .55), alpha: seg(t, 46.2, 46.7) });
+  // final score
+  const fa = seg(t, 46.6, 47.0);
+  txt('SKOR AKHIR', 60, H - 80, { size: 18, weight: 700, font: G, ls: 4, color: P.acc, alpha: fa });
+  txt(String(TOTAL * 10).padStart(6, '0') + '  ★★★', 60, H - 44, { size: 30, weight: 700, font: G, ls: 3, alpha: fa });
+  txt('CONTINUE?  Y / N', W - 60, H - 48, { size: 22, weight: 700, font: G, ls: 4, align: 'right', color: alphaC(P.ivory, .6), alpha: fa * (Math.floor(t * 2) % 2 ? 1 : .3) });
+}
+
+// ---------- main
+function desktop(t) {
+  wallpaper(t);
+  chatWindow(t); keycap(t);
+  const d = dock(t);
+  floatingNotes(t);
+  const g = drawIsland(t);
+  pet(t, d);
+  permissionCard(t);
+  dragFile(t);
+  captionCard(t); introCaption(t);
+  levelBanner(t);
+  xpPopups(t); comboText(t);
+  confetti(t, W / 2, g.Y + g.h, 41.0);
+  questComplete(t);
+  hud(t);
+  drawCursor(t);
+}
+function draw(t) {
+  x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.clearRect(0, 0, W, H);
+  if (t >= 4.4 && t < 43.6) desktop(t);
+  if (t < 5.4) { // title with iris-out transition
+    const R = eio(seg(t, 4.45, 5.35)) * 1250;
+    x.save(); if (R > 0) { x.beginPath(); x.rect(0, 0, W, H); x.arc(W / 2, H / 2, R, 0, Math.PI * 2); x.clip('evenodd'); }
+    titleScene(t); x.restore();
+    if (R > 0) { x.save(); x.beginPath(); x.arc(W / 2, H / 2, R, 0, 7); x.strokeStyle = P.mint; x.lineWidth = 6; x.globalAlpha = 1 - seg(t, 5.0, 5.35); x.stroke(); x.restore(); }
+  }
+  if (t >= 42.9) { // iris-in to end card
+    const R = eio(seg(t, 42.9, 43.6)) * 1250;
+    x.save(); x.beginPath(); x.arc(W / 2, H / 2, Math.max(R, .1), 0, Math.PI * 2); x.clip(); endScene(t); x.restore();
+    if (R < 1240) { x.save(); x.beginPath(); x.arc(W / 2, H / 2, R, 0, 7); x.strokeStyle = P.acc; x.lineWidth = 6; x.stroke(); x.restore(); }
+  }
+  // gentle vignette + fade to black at the end
+  const v = x.createRadialGradient(W / 2, H / 2, H * .45, W / 2, H / 2, H * 1.05); v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,.35)');
+  x.fillStyle = v; x.fillRect(0, 0, W, H);
+  const fb = Math.max(1 - seg(t, 0, .5), seg(t, DUR - .7, DUR));
+  if (fb > 0) { x.fillStyle = `rgba(0,0,0,${fb})`; x.fillRect(0, 0, W, H); }
+}
+window.draw = draw; window.DUR = DUR; window.EVENTS = EVENTS;
+
+// live preview when not driven by the renderer: ?t=12 to freeze, space to pause
+const q = new URLSearchParams(location.search);
+if (!q.has('render')) {
+  window.ready.then(() => {
+    if (q.has('t')) { draw(+q.get('t')); return; }
+    let start = performance.now(), paused = false, pt = 0;
+    addEventListener('keydown', e => { if (e.code === 'Space') { paused = !paused; if (!paused) start = performance.now() - pt * 1000; } });
+    const loop = now => { if (!paused) { pt = ((now - start) / 1000) % DUR; draw(pt); } requestAnimationFrame(loop); };
+    requestAnimationFrame(loop);
+  });
+}
+</script>
+</body>
+</html>

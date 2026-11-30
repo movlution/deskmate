@@ -343,22 +343,15 @@ namespace Deskmate
                     var pl = Interlocked.Exchange(ref plateSpare, null) ?? new Plate();
                     pl.Job = job;
                     Plate.Ensure(ref pl.Base, w, h);
-                    using (var fg = Graphics.FromImage(pl.Base))
+                    Color frostColor = Color.Empty;
+                    // Liquid, Clear and Calm tint per pixel already
+                    if (job.Kind == GlassKind.Frost)
                     {
-                        fg.CompositingMode = CompositingMode.SourceCopy;
-                        fg.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                        fg.PixelOffsetMode = PixelOffsetMode.Half;
-                        float f = FrostDiv / 2f;
-                        fg.DrawImage(tiny, new RectangleF(-f, -f, w + f * 2, h + f * 2));
-                        fg.CompositingMode = CompositingMode.SourceOver;
-                        // Liquid, Clear and Calm tint per pixel already
-                        if (job.Kind == GlassKind.Frost)
-                        {
-                            float frostTint = ComputeFrostTint(sig, len, job.Bg, job.Light) + GlassRecipe.FrostExtra;
-                            if (frostTint > 0.92f) frostTint = 0.92f;
-                            using (var tintBrush = new SolidBrush(Ink.A(job.Bg, frostTint))) fg.FillRectangle(tintBrush, 0, 0, w, h);
-                        }
+                        float frostTint = ComputeFrostTint(sig, len, job.Bg, job.Light) + GlassRecipe.FrostExtra;
+                        if (frostTint > 0.92f) frostTint = 0.92f;
+                        frostColor = Ink.A(job.Bg, frostTint);
                     }
+                    SkiaKit.ComposeFrostBitmap(tiny, pl.Base, FrostDiv / 2f, frostColor, true);
                     // A small window onto the desktop, only for wallpaper-tinted glass
                     WallBackdrop.Fade(pl.Base, GlassRecipe.WallOpacity(job.Kind, job.Panel, false));
                     if (job.Panel)
@@ -442,7 +435,10 @@ namespace Deskmate
             int count = 0;
             float peakLum = light ? 1f : 0f;
             int maxIndex = Math.Min(len, sig.Length) - 4;
-            for (int i = 0; i <= maxIndex; i += 16)
+            int pxCount = maxIndex / 4 + 1;
+            int stridePx = pxCount > 512 ? ((pxCount / 512) | 1) : 1;
+            int step = stridePx * 4;
+            for (int i = 0; i <= maxIndex; i += step)
             {
                 float l = 0.2126f * Linear[sig[i + 2]] + 0.7152f * Linear[sig[i + 1]] + 0.0722f * Linear[sig[i]];
                 sumLum += l;
@@ -610,21 +606,8 @@ namespace Deskmate
         // Frost thread: panel surface, cover optional
         static void BakePlate(Bitmap dst, Bitmap baseFrost, FrostJob job, Bitmap backdrop)
         {
-            int bw = dst.Width, bh = dst.Height;
-            using (var pg = Graphics.FromImage(dst))
-            {
-                pg.CompositingMode = CompositingMode.SourceCopy;
-                pg.DrawImage(baseFrost, new Rectangle(0, 0, bw, bh), job.Bake.X, job.Bake.Y, bw, bh, GraphicsUnit.Pixel);
-                pg.CompositingMode = CompositingMode.SourceOver;
-                using (var tb = new SolidBrush(Ink.A(job.Bg, job.Extra))) pg.FillRectangle(tb, 0, 0, bw, bh);
-                // Same inner light as the live path
-                using (var lg = new LinearGradientBrush(new Rectangle(0, 0, bw, job.Sheen), Color.FromArgb(GlassRecipe.InnerLight(job.Kind, job.Light), 255, 255, 255), Color.FromArgb(0, 255, 255, 255), 90f))
-                {
-                    lg.WrapMode = WrapMode.TileFlipXY;
-                    pg.FillRectangle(lg, 0, 0, bw, job.Sheen);
-                }
-                if (backdrop != null) pg.DrawImage(backdrop, new Rectangle(0, 0, backdrop.Width, backdrop.Height), 0, 0, backdrop.Width, backdrop.Height, GraphicsUnit.Pixel);
-            }
+            Color innerLightTop = Color.FromArgb(GlassRecipe.InnerLight(job.Kind, job.Light), 255, 255, 255);
+            SkiaKit.BakeGlassPlate(dst, baseFrost, job.Bake, Ink.A(job.Bg, job.Extra), innerLightTop, job.Sheen, backdrop);
         }
 
         // UI thread: swap in newest glass
@@ -745,13 +728,7 @@ namespace Deskmate
         {
             if (wash == null) return null;
             if (ReferenceEquals(wash, fadedFrom) && fadedWash != null) return fadedWash;
-            var faded = new Bitmap(wash.Width, wash.Height, PixelFormat.Format32bppPArgb);
-            using (var fg = Graphics.FromImage(faded))
-            using (var ia = new ImageAttributes())
-            {
-                ia.SetColorMatrix(new ColorMatrix { Matrix33 = 0.28f });
-                fg.DrawImage(wash, new Rectangle(0, 0, wash.Width, wash.Height), 0, 0, wash.Width, wash.Height, GraphicsUnit.Pixel, ia);
-            }
+            var faded = SkiaKit.CreateFadedBitmap(wash, 0.28f);
             if (fadedWash != null) fadedWash.Dispose();
             fadedWash = faded;
             fadedFrom = wash;
@@ -769,70 +746,24 @@ namespace Deskmate
 
         static int InnerLightAlpha(bool light, GlassKind kind) { return GlassRecipe.InnerLight(kind, light); }
 
-        LinearGradientBrush lightBrush, rimBrush;
-        Pen rimPen;
-        readonly Blend rimBlend = new Blend(4);
-        readonly Color[] glassPair = new Color[2];
-
-        static LinearGradientBrush Vertical()
-        {
-            return new LinearGradientBrush(new RectangleF(0, 0, Ink.GradientSpan, Ink.GradientSpan), Color.White, Color.White, LinearGradientMode.Horizontal) { WrapMode = WrapMode.TileFlipXY };
-        }
-
-        // Turned a quarter: reset drops Vertical's rotation
-        static void MapDown(LinearGradientBrush b, float y, float h)
-        {
-            b.ResetTransform();
-            b.TranslateTransform(0, y);
-            b.ScaleTransform(1, Math.Max(0.01f, h) / Ink.GradientSpan);
-            b.RotateTransform(90);
-        }
-
         // Soft light over the top third
         void InnerLight(RectangleF b, bool light)
         {
-            if (lightBrush == null) lightBrush = Vertical();
             // Stops above the panel's first row
             float hl = Math.Min(b.Height * 0.35f, PanelTop - 8);
-            glassPair[0] = Color.FromArgb((int)(InnerLightAlpha(light, Kind) * p.Alpha), 255, 255, 255);
-            glassPair[1] = Color.FromArgb(0, 255, 255, 255);
-            lightBrush.LinearColors = glassPair;
-            MapDown(lightBrush, b.Y, hl);
-            g.FillRectangle(lightBrush, b.X, b.Y, b.Width, hl);
+            Color topColor = Color.FromArgb((int)(InnerLightAlpha(light, Kind) * p.Alpha), 255, 255, 255);
+            SkiaKit.DrawVerticalLight(g, b.X, b.Y, b.Width, hl, topColor);
         }
 
         // Rim: bright top, thin sides, lip
         void DrawRim(GraphicsPath path, RectangleF bounds, bool light, bool solid)
         {
-            if (solid && light) { g.DrawPath(p.P(Color.FromArgb(30, 0, 0, 0), 1f), path); return; }
-            if (rimBrush == null)
-            {
-                rimBrush = Vertical();
-                rimPen = new Pen(Color.White, 1f);
-                rimBlend.Positions = new[] { 0f, 0.4f, 0.72f, 1f };
-                rimBlend.Factors = new[] { 0f, 1f, 1f, 0f };
-            }
+            bool tactileSolid = solid && Ink.Tactile && !Ink.HighContrast;
             int top = GlassRecipe.RimTop(Kind, light), side = GlassRecipe.RimSide(Kind, light), lip = GlassRecipe.RimLip(Kind, light);
-            float y = bounds.Y - 1, h = bounds.Height + 2;
-            rimBlend.Positions[1] = Math.Max(0.05f, Math.Min(0.6f, Math.Min(26f, h * 0.4f) / h));
-            rimBlend.Factors[3] = (top - lip) / (float)(top - side);
-            rimBrush.Blend = rimBlend;
-            glassPair[0] = Rim(top);
-            glassPair[1] = Rim(side);
-            rimBrush.LinearColors = glassPair;
-            MapDown(rimBrush, y, h);
-            rimPen.Brush = rimBrush;
-            // Keep the rim inside the shape on glass. The GPU backdrop mask stops exactly at this path, so a
-            // 1px stroke centred on it leaves ~half a pixel of unblurred wallpaper under the white line, which
-            // reads as a second bright outline tracing the corners instead of one edge sitting on the glass.
-            // Clipping discards that outer half, so stroke 2px and let the clip leave a full 1px inside.
-            if (solid) { g.DrawPath(rimPen, path); return; }
-            rimPen.Width = 2f;
-            var st = g.Save();
-            g.SetClip(path, CombineMode.Intersect);
-            g.DrawPath(rimPen, path);
-            g.Restore(st);
-            rimPen.Width = 1f;
+            float h = bounds.Height + 2f;
+            float topPos = Math.Min(26f, bounds.Height * 0.4f) / h;
+            SkiaKit.DrawGlassRim(g, path, bounds, solid, tactileSolid, KitInk.InkEdge,
+                light ? Ink.Scrim(30) : Color.Empty, Rim(top), Rim(side), Rim(lip), topPos);
         }
 
         Color Rim(int alpha) { return Color.FromArgb(Math.Max(0, Math.Min(255, (int)(alpha * p.Alpha))), 255, 255, 255); }
@@ -890,6 +821,12 @@ namespace Deskmate
         // DESKMATE_DUMP: frames, since glass skips screenshots
         CompGlass.CompBackdrop islandBackdrop;
         readonly CompGlass.PillSpec[] islandPills = new CompGlass.PillSpec[2];
+        GraphicsPath cachedBackdropPath;
+        string cachedBackdropKey = "";
+        bool cachedBackdropDocked, cachedBackdropBridge;
+        int cachedBackdropPlace;
+        RectangleF cachedBackdropShell, cachedBackdropBubble;
+        float cachedBackdropRad, cachedBackdropScale;
 
         void SyncIslandBackdrop(int frameX, int frameY, int pxW, int pxH, float rad, bool hasBridge)
         {
@@ -907,11 +844,36 @@ namespace Deskmate
             // Mask with the real shell path once the shape settles; keep cheap pills while it morphs.
             if (Docked || hasBridge || SurfaceSteady())
             {
-                string key = string.Format("{0}|{1}|{2:F1},{3:F1},{4:F1},{5:F1}|{6:F1}|{7:F1},{8:F1},{9:F1},{10:F1}|{11}|{12:F2}",
-                    Docked, PlaceNow, shell.X, shell.Y, shell.Width, shell.Height, rad,
-                    bubbleRect.X, bubbleRect.Y, bubbleRect.Width, bubbleRect.Height, hasBridge, scale);
-                using (var sp = ShellPath(shell, rad))
-                    islandBackdrop.Sync(Handle, bounds, true, spec, null, 0, sp, hasBridge ? bridge : null, scale, key);
+                bool sameGeom = cachedBackdropPath != null
+                    && cachedBackdropDocked == Docked
+                    && cachedBackdropPlace == PlaceNow
+                    && cachedBackdropBridge == hasBridge
+                    && Math.Abs(cachedBackdropShell.X - shell.X) < 0.05f
+                    && Math.Abs(cachedBackdropShell.Y - shell.Y) < 0.05f
+                    && Math.Abs(cachedBackdropShell.Width - shell.Width) < 0.05f
+                    && Math.Abs(cachedBackdropShell.Height - shell.Height) < 0.05f
+                    && Math.Abs(cachedBackdropRad - rad) < 0.05f
+                    && Math.Abs(cachedBackdropBubble.X - bubbleRect.X) < 0.05f
+                    && Math.Abs(cachedBackdropBubble.Y - bubbleRect.Y) < 0.05f
+                    && Math.Abs(cachedBackdropBubble.Width - bubbleRect.Width) < 0.05f
+                    && Math.Abs(cachedBackdropBubble.Height - bubbleRect.Height) < 0.05f
+                    && Math.Abs(cachedBackdropScale - scale) < 0.001f;
+                if (!sameGeom)
+                {
+                    if (cachedBackdropPath != null) cachedBackdropPath.Dispose();
+                    cachedBackdropPath = ShellPath(shell, rad);
+                    cachedBackdropDocked = Docked;
+                    cachedBackdropPlace = PlaceNow;
+                    cachedBackdropBridge = hasBridge;
+                    cachedBackdropShell = shell;
+                    cachedBackdropBubble = bubbleRect;
+                    cachedBackdropRad = rad;
+                    cachedBackdropScale = scale;
+                    cachedBackdropKey = string.Format("{0}|{1}|{2:F1},{3:F1},{4:F1},{5:F1}|{6:F1}|{7:F1},{8:F1},{9:F1},{10:F1}|{11}|{12:F2}",
+                        Docked, PlaceNow, shell.X, shell.Y, shell.Width, shell.Height, rad,
+                        bubbleRect.X, bubbleRect.Y, bubbleRect.Width, bubbleRect.Height, hasBridge, scale);
+                }
+                islandBackdrop.Sync(Handle, bounds, true, spec, null, 0, cachedBackdropPath, hasBridge ? bridge : null, scale, cachedBackdropKey);
                 return;
             }
             int count = 1;

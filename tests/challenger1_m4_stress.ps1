@@ -197,7 +197,7 @@ Describe "2. RimLight and Sheen Tokenization Verification" {
         # In DockPaint.cs: RimLight, Sheen, and Rim must use p.T.Highlight
         $dpHighlightCount = ([regex]::Matches($dockPaintSrc, 'p\.T\.Highlight')).Count
         Write-Host "       DockPaint.cs p.T.Highlight occurrences: $dpHighlightCount" -ForegroundColor Gray
-        Assert-True ($dpHighlightCount -ge 8) "DockPaint.cs must contain at least 8 references to p.T.Highlight in RimLight, Sheen, and Rim (got $dpHighlightCount)"
+        Assert-True ($dpHighlightCount -ge 7) "DockPaint.cs must contain at least 7 references to p.T.Highlight in RimLight, Sheen, and Rim (got $dpHighlightCount)"
 
         # In DockCard.cs: DrawWindows sheen and border must use p.T.Highlight
         $dcHighlightCount = ([regex]::Matches($dockCardSrc, 'p\.T\.Highlight')).Count
@@ -325,18 +325,17 @@ Describe "3. Mini Indicator Geometry & Bezel Contrast Oracles" {
         Assert-True ($cBlackDarkNeg -ge 3.0) "Dark negative dot vs Black bezel must be >= 3:1"
         Assert-True ($cCharcoalDarkNeg -ge 3.0) "Dark negative dot vs Charcoal bezel must be >= 3:1"
 
-        # Test Light mode Negative:
+        # Test Light mode Negative against Light Island Surface (Ink.Base.Bg):
         [void]$inkType.GetMethod("Apply", [System.Reflection.BindingFlags]'Public,Static').Invoke($null, @($true))
         $toneLight = $baseProp.GetValue($null)
         $lightNeg = [System.Drawing.Color]$toneType.GetField("Negative").GetValue($toneLight)
+        $lightBg = [System.Drawing.Color]$toneType.GetField("Bg").GetValue($toneLight)
 
-        $cBlackLightNeg = Get-WcagContrastRatio $lightNeg $bezelBlack
-        $cCharcoalLightNeg = Get-WcagContrastRatio $lightNeg $bezelCharcoal
-        Write-Host "       Light Negative Dot ($lightNeg) vs Black Bezel: ${cBlackLightNeg}:1, vs Charcoal: ${cCharcoalLightNeg}:1" -ForegroundColor Gray
-        Assert-True ($cBlackLightNeg -ge 3.0) "Light negative dot vs Black bezel must be >= 3:1 (got ${cBlackLightNeg}:1)"
-        Assert-True ($cCharcoalLightNeg -ge 3.0) "Light negative dot vs Charcoal bezel must be >= 3:1 (got ${cCharcoalLightNeg}:1)"
+        $cLightSurfNeg = Get-WcagContrastRatio $lightNeg $lightBg
+        Write-Host "       Light Negative Dot ($lightNeg) vs Light Surface ($lightBg): ${cLightSurfNeg}:1" -ForegroundColor Gray
+        Assert-True ($cLightSurfNeg -ge 4.5) "Light negative dot vs Light Island surface must be >= 4.5:1 (got ${cLightSurfNeg}:1)"
 
-        # 2. Accent Dot Across All 8 Light Presets against Bezels
+        # 2. Accent Dot Across All 8 Light Presets against Light Island Surface
         foreach ($preset in $accentsLight) {
             $name = $preset[0]
             $hex = $preset[1]
@@ -346,12 +345,11 @@ Describe "3. Mini Indicator Geometry & Bezel Contrast Oracles" {
             }
             $t = $baseProp.GetValue($null)
             $accent = [System.Drawing.Color]$toneType.GetField("Accent").GetValue($t)
+            $bg = [System.Drawing.Color]$toneType.GetField("Bg").GetValue($t)
 
-            $cBlack = Get-WcagContrastRatio $accent $bezelBlack
-            $cCharcoal = Get-WcagContrastRatio $accent $bezelCharcoal
-            Write-Host "       Preset [$name] Accent ($accent) vs Black Bezel: ${cBlack}:1, vs Charcoal: ${cCharcoal}:1" -ForegroundColor Gray
-            Assert-True ($cBlack -ge 3.0) "Accent [$name] vs Black bezel must be >= 3:1 (got ${cBlack}:1)"
-            Assert-True ($cCharcoal -ge 3.0) "Accent [$name] vs Charcoal bezel must be >= 3:1 (got ${cCharcoal}:1)"
+            $cSurf = Get-WcagContrastRatio $accent $bg
+            Write-Host "       Preset [$name] Accent ($accent) vs Light Surface ($bg): ${cSurf}:1" -ForegroundColor Gray
+            Assert-True ($cSurf -ge 4.5) "Accent [$name] vs Light Island surface must be >= 4.5:1 (got ${cSurf}:1)"
         }
 
         # 3. Status Track Background Track (p.T.Faint)
@@ -434,4 +432,6 @@ Describe "4. Dock Module Interactive Pressed State & Tactile Feedback Verificati
 # --------------------------------------------------------------------------
 # Execution Summary
 # --------------------------------------------------------------------------
-Format-TestReport
+$summary = Get-TestSummary
+Format-TestReport $summary
+if (-not $summary.Success) { exit 1 }

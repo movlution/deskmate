@@ -1,5 +1,5 @@
-// Compile: build.cmd <temporary-output.exe> tests\notification_emoji_check.cs
-// Load assembly without launching it, then call Deskmate.NotificationEmojiCheck.Run().
+// Compile: dotnet build Deskmate.csproj -c Release -p:ExtraCompile=tests\notification_emoji_check.cs -o <dir>
+// Load Deskmate.dll without launching it, then call Deskmate.NotificationEmojiCheck.Run().
 using System;
 using System.Drawing;
 
@@ -25,7 +25,8 @@ namespace Deskmate
             Check(!Painter.NotifEmoji("Hello", 0), "Ordinary text");
             Check(Fmt.OneLine("\u2068Raven\u2069\n message", 300) == "Raven message", "Direction controls removed");
             Check(Fmt.OneLine("ab\U0001F3A4", 3) == "ab", "Truncation keeps whole emoji");
-            Check(Fmt.OneLine("a\U0001F469\u200D\U0001F4BB", 4) == "a\U0001F469", "Truncation drops trailing joiner");
+            Check(Fmt.OneLine("a\U0001F469\u200D\U0001F4BB", 4) == "a", "Truncation keeps whole ZWJ emoji");
+            Check(Fmt.OneLine("ab\u200Dcd", 3) == "ab", "Truncation drops trailing joiner");
             Check(Fmt.OneLine("\U0001F3A4", 0) == "", "Empty truncation");
             using (var image = new Bitmap(420, 80))
             using (var g = Graphics.FromImage(image))

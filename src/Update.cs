@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Net;
+using System.Net.Http;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Windows.Forms;
@@ -16,7 +16,7 @@ namespace Deskmate
         const string ReleaseRoot = "https://github.com/movlution/deskmate/releases/";
         const string LatestApi = "https://api.github.com/repos/movlution/deskmate/releases/latest";
         const string ExeAsset = "Deskmate.exe";
-        const long AssetMax = 20 * 1024 * 1024;
+        const long AssetMax = 200 * 1024 * 1024;
         string newAsset, newDigest;
         bool updating;
 
@@ -163,24 +163,26 @@ namespace Deskmate
         static string Swap(string url, string digest)
         {
             byte[] data;
-            var req = (HttpWebRequest)WebRequest.Create(url);
-            req.UserAgent = "Deskmate/" + AppVersion;
-            req.Timeout = 60000;
-            req.ReadWriteTimeout = 30000;
-            ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
-            using (var res = (HttpWebResponse)req.GetResponse())
-            using (var stream = res.GetResponseStream())
-            using (var mem = new MemoryStream())
+            using (var req = new HttpRequestMessage(HttpMethod.Get, url))
             {
-                if (res.ResponseUri.Scheme != Uri.UriSchemeHttps) return "bukan https";
-                var buf = new byte[65536];
-                int n;
-                while ((n = stream.Read(buf, 0, buf.Length)) > 0)
+                req.Headers.TryAddWithoutValidation("User-Agent", "Deskmate/" + AppVersion);
+                using (var res = Web.SendMessage(req, 60000, true, HttpCompletionOption.ResponseHeadersRead))
                 {
-                    mem.Write(buf, 0, n);
-                    if (mem.Length > AssetMax) return "berkas terlalu besar";
+                    res.EnsureSuccessStatusCode();
+                    if (res.RequestMessage != null && res.RequestMessage.RequestUri != null && res.RequestMessage.RequestUri.Scheme != Uri.UriSchemeHttps) return "bukan https";
+                    using (var stream = res.Content.ReadAsStream())
+                    using (var mem = new MemoryStream())
+                    {
+                        var buf = new byte[65536];
+                        int n;
+                        while ((n = stream.Read(buf, 0, buf.Length)) > 0)
+                        {
+                            mem.Write(buf, 0, n);
+                            if (mem.Length > AssetMax) return "berkas terlalu besar";
+                        }
+                        data = mem.ToArray();
+                    }
                 }
-                data = mem.ToArray();
             }
             string hash;
             using (var sha = SHA256.Create()) hash = BitConverter.ToString(sha.ComputeHash(data)).Replace("-", "").ToLowerInvariant();

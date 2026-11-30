@@ -52,9 +52,8 @@ namespace Deskmate
             KitInk.Smooth(g);
             g.Clear(KitInk.Under(this));
             var r = new RectangleF(0.5f, 0.5f, Width - 1, Height - 1);
-            KitInk.FillRound(g, r, 8 * ui, FieldFill);
-            if (Box.Focused || Ink.HighContrast)
-                KitInk.StrokeRound(g, r, 8 * ui, Box.Focused && Ink.HighContrast ? KitInk.Focus : KitInk.Text, Box.Focused ? 1.6f : 1f);
+            Color edge = (Box.Focused || Ink.HighContrast) ? (Box.Focused && Ink.HighContrast ? KitInk.Focus : KitInk.Text) : Color.Empty;
+            SkiaKit.DrawSquircleBox(g, r, 8 * ui, FieldFill, edge, Box.Focused ? 1.6f : 1f);
         }
     }
 

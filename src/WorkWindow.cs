@@ -737,7 +737,8 @@ namespace Deskmate
             g.Clear(KitInk.Window);
             KitInk.Smooth(g);
             float s = Ui;
-            var line = KitInk.PenOf(KitInk.Line, 1f);
+            SkiaKit.DrawDeskPaperPattern(g, e.ClipRectangle, s);
+            var line = KitInk.PenOf(Ink.Tactile ? KitInk.InkEdge : KitInk.Line, 1f);
             int pad = (int)(Ink.Sp16 * s);
             g.DrawLine(line, pad, toolbarDividerY, ClientSize.Width - pad, toolbarDividerY);
             int split = Tab == 0 ? sidebarDividerX : (noteList.Right + wellEditor.Left) / 2;
@@ -754,7 +755,7 @@ namespace Deskmate
                     var fChip = Ink.Small(11.5f * s);
                     float cw = addHintW - Ink.Sp8 * s, chipH = KitInk.LineH(fChip, 22 * s, s);
                     var chip = new RectangleF(wellAdd.Right - Ink.Sp8 * s - cw, wellAdd.Y + (wellAdd.Height - chipH) / 2f, cw, chipH);
-                    TaskInk.Pill(g, chip, chip.Height / 2f, TaskInk.Wash(KitInk.Group, 0.16f));
+                    SkiaKit.DrawSquircleBox(g, chip, chip.Height / 2f, TaskInk.Wash(KitInk.Group, 0.16f));
                     KitInk.Draw(g, "\uE787", Ink.Icons(11f * s), KitInk.Accent, new RectangleF(chip.X + 7 * s, chip.Y, 14 * s, chip.Height), ContentAlignment.MiddleCenter);
                     KitInk.Draw(g, addHint, fChip, KitInk.Accent, new RectangleF(chip.X + 22 * s, chip.Y, chip.Width - 28 * s, chip.Height), ContentAlignment.MiddleLeft);
                 }
@@ -777,29 +778,33 @@ namespace Deskmate
         void PaintEditorWell(Graphics g, float s)
         {
             float radius = Ink.RadiusCard * s;
-            KitInk.FillRound(g, wellEditor, radius, KitInk.Group);
+            bool tactile = Ink.Tactile && !Ink.HighContrast;
+            RectangleF edRect = tactile
+                ? new RectangleF(wellEditor.X, wellEditor.Y, Math.Max(10f, wellEditor.Width - 2f * s), Math.Max(10f, wellEditor.Height - 2.5f * s))
+                : wellEditor;
             if (current != null)
             {
                 Color noteCol = CurrentNoteColor();
-                if (noteCol != Color.Empty)
-                {
-                    // Label colour: a tinted header band and a soft edge, nothing louder
-                    var clip = g.Save();
-                    g.SetClip(KitInk.Shape(wellEditor, radius), System.Drawing.Drawing2D.CombineMode.Intersect);
-                    g.FillRectangle(KitInk.BrushOf(EditorHeaderColor()), editorHeaderRect);
-                    g.DrawLine(KitInk.PenOf(Ink.Mix(KitInk.Line, noteCol, 0.35f), 1f), editorHeaderRect.Left, editorHeaderRect.Bottom, editorHeaderRect.Right, editorHeaderRect.Bottom);
-                    g.Restore(clip);
-                    KitInk.StrokeRound(g, wellEditor, radius, Ink.Mix(KitInk.Line, noteCol, 0.42f), 1.5f);
-                }
+                bool hasBand = noteCol != Color.Empty;
+                Color border = hasBand
+                    ? Ink.Mix(Ink.Tactile ? KitInk.InkEdge : KitInk.Line, noteCol, 0.42f)
+                    : (tactile ? KitInk.InkEdge : Color.Empty);
+                float borderW = hasBand ? 1.5f * (Ink.Tactile ? s : 1f) : 1.5f * s;
+                Color divCol = hasBand ? Ink.Mix(Ink.Tactile ? KitInk.InkEdge : KitInk.Line, noteCol, 0.35f) : Color.Empty;
+                SkiaKit.DrawBandCard(g, edRect, radius, KitInk.Group, hasBand, editorHeaderRect.Bottom,
+                    hasBand ? EditorHeaderColor() : Color.Empty, divCol, 1f, border, borderW,
+                    shadow: tactile, offX: 1.5f * s, offY: 2.2f * s);
                 string rightStatus = saveStatusText.Length > 0 ? saveStatusText : (dirty ? Lang.T("Menyimpan…") : Lang.T("Tersimpan"));
                 if (owner.DriveNotesLoading) rightStatus = Lang.T("Memuat…");
-                int statusW = TextRenderer.MeasureText(rightStatus, fSmall, new Size(int.MaxValue, 1000), TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width + (int)(Ink.Sp12 * s);
+                int statusW = KitInk.MeasureWidth(g, rightStatus, fSmall) + (int)(Ink.Sp8 * s);
                 KitInk.Draw(g, noteMetaLine, fSmall, KitInk.Sub, new RectangleF(editorMetaRect.X, editorMetaRect.Y, Math.Max(40, editorMetaRect.Width - statusW), editorMetaRect.Height), ContentAlignment.MiddleLeft);
                 KitInk.Draw(g, rightStatus, fSmall, saveFailed ? Ink.Base.Negative : KitInk.Faint, new RectangleF(editorMetaRect.Right - statusW, editorMetaRect.Y, statusW, editorMetaRect.Height), ContentAlignment.MiddleRight);
                 g.DrawLine(KitInk.PenOf(KitInk.Line, 1f), editorMetaRect.Left, editorDividerY, editorMetaRect.Right, editorDividerY);
             }
             else
             {
+                SkiaKit.DrawBandCard(g, edRect, radius, KitInk.Group, false, 0f, Color.Empty, Color.Empty, 1f,
+                    tactile ? KitInk.InkEdge : Color.Empty, 1.5f * s, shadow: tactile, offX: 1.5f * s, offY: 2.2f * s);
                 PaintNoteEmpty(g, s);
             }
         }
@@ -821,8 +826,15 @@ namespace Deskmate
         static void Field(Graphics g, Rectangle r, bool focused, float s)
         {
             float radius = Ink.RadiusControl * s;
-            KitInk.FillRound(g, r, radius, KitInk.Group);
-            if (focused) KitInk.StrokeRound(g, RectangleF.Inflate(r, -0.75f * s, -0.75f * s), radius - 0.75f * s, KitInk.Accent, 1.5f * s);
+            if (Ink.Tactile && !Ink.HighContrast)
+            {
+                float ox = 1.5f * s, oy = 2.2f * s;
+                var plate = new RectangleF(r.X, r.Y, Math.Max(4f, r.Width - ox), Math.Max(4f, r.Height - oy));
+                SkiaKit.DrawPlateBox(g, plate, radius, KitInk.Group, focused ? KitInk.Accent : KitInk.InkEdge, Math.Max(1f, (focused ? 1.8f : 1.4f) * s), shadow: true, offX: ox, offY: oy);
+                return;
+            }
+            SkiaKit.DrawSquircleBox(g, r, radius, KitInk.Group);
+            if (focused) SkiaKit.DrawSquircleBox(g, RectangleF.Inflate(r, -0.75f * s, -0.75f * s), radius - 0.75f * s, Color.Empty, KitInk.Accent, 1.5f * s);
         }
     }
 }

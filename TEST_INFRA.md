@@ -1,13 +1,13 @@
 # Deskmate End-to-End (E2E) Test Infrastructure Specification
 
 **Document Version**: 1.0.0  
-**Target Application**: Deskmate (`Deskmate.exe`)
-**Target Platform**: Windows 10/11 x64, .NET Framework 4.8  
+**Target Application**: Deskmate (`Deskmate.exe` / `bin\Release\net10.0-windows10.0.19041.0\Deskmate.dll`)  
+**Target Platform**: Windows 10/11 x64, .NET 10 LTS (`net10.0-windows10.0.19041.0`) + SkiaSharp
 **Author**: Test Infrastructure Architect & Test Writer  
 **Milestone**: TM1 — Test Infrastructure & Harness Foundation  
 **Status**: ACTIVE (Tier 1–4 implemented)
 
-> **Coverage note (18 Nov 2026):** Tier 1–4 now contain the active suites. Tier 3 has 26 pairwise interactions across `test_x01`–`test_x06`; Tier 4 has 13 real-world scenarios (S01–S13) in `tests/tier4_scenarios/` with 19 tests. Feature 4 now covers both the Liquid recipe and the Clear material (thin veil plus chroma-preserving software pass), including a wallpaper-derived tint (not the photo detail) for `wall.sync` so the island cannot sample an open window behind it; Feature 21 also covers Discord Electron toast activation arguments, and the multi-display dock suite covers the timed taskbar peek. The per-feature allocations below remain coverage targets. A verified run on 18 Nov 2026 passed smoke 19/19, Tier 1 236/236, Tier 2 112/112, Tier 3 26/26, and Tier 4 19/19 (393/393 tier tests). Passive feature checks for task-note images and notification emoji live in `tests/run_feature_checks.ps1`.
+> **Coverage note:** Tier 1-4 contain 82 active suites across `tests/tier1_features/` (39), `tests/tier2_boundaries/` (22), `tests/tier3_pairwise/` (8), and `tests/tier4_scenarios/` (13, S01-S13), alongside `tests/smoke_test.ps1`, 23 compiled regression checks in `tests/run_feature_checks.ps1`, `tests/adversarial/`, `tests/challenger*.ps1`, `tests/render_uiux.ps1`, and `tests/render_surfaces.ps1`. Feature 4 covers both the Liquid recipe and the Clear material (thin veil plus chroma-preserving software pass), including a wallpaper-derived tint (not the photo detail) for `wall.sync` so the island cannot sample an open window behind it; Feature 21 also covers Discord Electron toast activation arguments, and the multi-display dock suite covers the timed taskbar peek. The per-feature allocations below remain coverage targets.
 
 ---
 
@@ -19,20 +19,20 @@ The Deskmate E2E Test Suite operates strictly from an **opaque-box** perspective
 Key principles:
 1. **Zero Source Code Mutation for Testing**: Production source files (`src/*.cs`) are never altered to accommodate test fixtures or bypass production logic.
 2. **Binary Verification**: All assertions run against the executable produced by `build.cmd`.
-3. **No Facade Tests**: Every test exercises real code paths, mathematical computations, design token registries, or rendered GDI+ surfaces. Hardcoding expectations without authoritative derivations or creating dummy passes is strictly forbidden.
+3. **No Facade Tests**: Every test exercises real code paths, mathematical computations, design token registries, or rendered `SkiaKit`/WinForms surfaces. Hardcoding expectations without authoritative derivations or creating dummy passes is strictly forbidden.
 4. **Authoritative Expected Outputs**: Expected values are derived from mathematical formulas (WCAG 2.1 relative luminance and contrast), documented design token values, or system invariants.
 
 ### 1.2 Zero External Dependencies
 To ensure complete portability, frictionless continuous integration, and seamless local reproduction on standard developer machines, the test infrastructure requires **zero third-party dependencies**:
 - **No external frameworks**: No Pester, NUnit, xUnit, or MSTest installation required.
 - **No external package managers**: No NuGet, npm, pip, or Chocolatey packages.
-- **Native Windows Tooling**: Powered entirely by native Windows PowerShell 5.1+ (or PowerShell 7+ on Windows) and the .NET Framework 4.8 CLR already bundled with the Windows operating system.
+- **Native Windows Tooling**: Powered entirely by PowerShell 7+ (`pwsh`) on Windows and the .NET 10 LTS desktop runtime.
 
 ### 1.3 Determinism and State Isolation
 Deskmate's design tokens and theme engine rely on static singletons (`Ink.Base`, `Ink.Flip`, `Ink.Light`, `KitInk`). To prevent cross-test contamination and non-deterministic cascading failures:
 - Every test suite and test case must operate within an isolated context.
 - Before and after each test execution, the environment is restored using `Reset-DeskmateTheme`.
-- In-memory bitmap rendering resources, GDI+ handles, and control instances are cleanly disposed via `.Dispose()`.
+- In-memory bitmap rendering resources, Skia surfaces, WinForms handles, and control instances are cleanly disposed via `.Dispose()`.
 - The runner sets `DESKMATE_DIR` before the loader is loaded and gives every suite a separate temporary data directory and PowerShell process. This is required because `Settings.Dir` is static and `DESKMATE_TEST_BINARY` cannot replace an assembly already loaded in the same process.
 - `DESKMATE_DOCK_DRY=1` reduces Dock planning side effects; it does **not** make `.Show()`, shell hooks, CLI toast, or external process tests passive. Review a suite's effects before running it on an active desktop.
 
@@ -44,7 +44,7 @@ The following table provides the authoritative inventory of all 26 features unde
 
 | # | Feature Name | Description | Source Files | Milestone | Test Modality | Target Tiers | Min. Tests |
 |---|--------------|-------------|--------------|-----------|---------------|--------------|------------|
-| 1 | Font Family Typo Corrections | Correct font family names in `Ink.cs` (`Display Semib` $\to$ `Display Semibold`, `Small Semibol` $\to$ `Small Semibold`) to guarantee valid GDI+ font weight resolution. | `src/Ink.cs:207,213` | M1 | Token Registry & GDI+ Font Resolution | T1, T2, T3, T4 | 12 |
+| 1 | Font Family Typo Corrections | Correct font family names in `Ink.cs` (`Display Semib` $\to$ `Display Semibold`, `Small Semibol` $\to$ `Small Semibold`) to guarantee valid font weight resolution (`Inter` & Windows system fonts). | `src/Ink.cs:207,213` | M1 | Token Registry & Font Resolution | T1, T2, T3, T4 | 12 |
 | 2 | Light Mode Accent Preset Calibration | Calibrate all 7 preset accents (Biru, Hijau, Kuning, Oranye, Merah muda, Ungu, Navy) in light mode to achieve $\ge 3.5:1$ non-text contrast against `#F5F5F5`. | `src/Ink.cs:72-88`, `src/Prefs.cs:40-48` | M1 | Mathematical Reflection | T1, T2, T3, T4 | 14 |
 | 3 | Frost Glass Adaptive Contrast Guard | Implement adaptive luminance contrast guard in `Glass.cs` for Frost material to prevent white text dropping below $4.5:1$ on pure white/high-luminance wallpapers. | `src/Glass.cs:326-327` | M1 | Mathematical Reflection & Image Processing | T1, T2, T3, T4 | 12 |
 | 4 | Liquid Glass Color Space Blending | Fix linear luminance blending into non-linear sRGB bytes in `Glass.cs` to maintain target luminance ($\ge 0.62$) and $\ge 4.5:1$ contrast on dark wallpapers in light mode. | `src/Glass.cs:419-421` | M1 | Mathematical Reflection & Image Processing | T1, T2, T3, T4 | 12 |
@@ -75,7 +75,7 @@ The following table provides the authoritative inventory of all 26 features unde
 
 ## 3. Test Architecture: The 4 Testing Modalities
 
-Testing a custom GDI+ owner-drawn WinForms application in an opaque-box manner requires four complementary testing modalities. Each modality targets a specific architectural layer of `Deskmate.exe`.
+Testing a custom owner-drawn WinForms + `SkiaKit` application in an opaque-box manner requires four complementary testing modalities. Each modality targets a specific architectural layer of `Deskmate.exe`.
 
 ```
 +-----------------------------------------------------------------------------------+
@@ -128,9 +128,9 @@ Testing a custom GDI+ owner-drawn WinForms application in an opaque-box manner r
 - **Execution Mechanism**:
   1. Instantiation of WinForms controls via reflection (`[Activator]::CreateInstance([Type])`).
   2. Configuration of control dimensions and states (`Size`, `Text`, `Enabled`, `Checked`).
-  3. Direct offscreen rendering into a memory-backed GDI+ `System.Drawing.Bitmap` using `Control.DrawToBitmap(Bitmap, Rectangle)`.
+  3. Direct offscreen rendering into a memory-backed `System.Drawing.Bitmap` using `Control.DrawToBitmap(Bitmap, Rectangle)` (with `SkiaKit` vector/surface output composited cleanly onto the bitmap).
   4. Pixel-level inspection via `Bitmap.GetPixel(x, y)` to sample rendered borders, backgrounds, glyphs, and focus indicators.
-  5. Deterministic disposal of GDI+ bitmaps and control handles.
+  5. Deterministic disposal of bitmaps, `SkiaKit` resources, and control handles.
 - **Key Advantages**:
   - The offscreen operation itself does not display a window. The complete suite is headless only if it avoids `.Show()`, process/CLI activation, shell hooks, and other desktop side effects.
   - No focus stealing, window flashing, or display resolution dependencies.

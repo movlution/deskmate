@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel;
 using System.Drawing;
 using System.Windows.Forms;
 
@@ -50,6 +51,7 @@ namespace Deskmate
 
                 protected override void Dispose(bool disposing) { if (disposing) pulse.Dispose(); base.Dispose(disposing); }
 
+                [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
                 public int Selected
                 {
                     get { return selected; }
@@ -162,12 +164,9 @@ namespace Deskmate
                     }
                     var active = pulse.Running ? new RectangleF(px.Value, py.Value, Math.Max(4 * s, pw.Value), Math.Max(4 * s, ph.Value)) : Spot(selected);
                     Fill(g, active, Math.Min(active.Width, active.Height) / 2, KitInk.Accent);
-                    // Two dots: the island's eyes
-                    var dot = KitInk.BrushOf(KitInk.OnAccent);
+                    // Two dots: the island's eyes via SkiaKit
                     bool upright = active.Height > active.Width;
-                    float cy = active.Y + (upright ? active.Width * 0.9f : active.Height / 2), cx = active.X + active.Width / 2, d = (upright ? 2.1f : 2.6f) * s, gap = (upright ? 2.3f : 3.4f) * s;
-                    g.FillEllipse(dot, cx - gap - d / 2, cy - d / 2, d, d);
-                    g.FillEllipse(dot, cx + gap - d / 2, cy - d / 2, d, d);
+                    SkiaKit.DrawPlaceDots(g, active, upright, s, KitInk.OnAccent);
                     Ring(g, Cell(selected), 10 * s);
                 }
 

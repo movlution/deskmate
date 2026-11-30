@@ -16,9 +16,9 @@ Write-Host "==========================================================" -Foregro
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.Windows.Forms
 
-$binPath = "d:\PROJECT\Other\tepi\Deskmate.exe"
+$binPath = Join-Path (Split-Path -Parent $PSScriptRoot) "bin\Release\net10.0-windows10.0.19041.0\Deskmate.dll"
 if (-not (Test-Path $binPath)) {
-    Write-Error "Deskmate.exe not found at $binPath. Run build.cmd first."
+    Write-Error "Deskmate.dll not found at $binPath. Run dotnet build Deskmate.csproj -c Release first."
     exit 1
 }
 
@@ -262,7 +262,7 @@ foreach ($c in $pureColors) {
 Write-Host "`n--- 3. Testing DockFrost.cs (Dock Frost & Liquid Shaders) ---" -ForegroundColor Yellow
 
 # Inspect DockFrost.cs directly for BaseTint hardcoding
-$dockFrostFile = "d:\PROJECT\Other\tepi\src\DockFrost.cs"
+$dockFrostFile = Join-Path (Split-Path -Parent $PSScriptRoot) "src\DockFrost.cs"
 $dockContent = Get-Content $dockFrostFile -Raw
 $dockUsesCompute = $dockContent.Contains("ComputeFrostTint")
 $dockHasBaseTintFill = $dockContent.Contains("Ink.A(j.Bg, BaseTint)")
@@ -424,23 +424,22 @@ Write-Host "   FSmallSemi [6] : '$smallSemiResolved' (Length=$($smallSemiResolve
 # Test Display Semibold
 $isWin11 = [System.Environment]::OSVersion.Version.Build -ge 22000
 if ($isWin11) {
-    # On Windows 11, Segoe UI Variable must resolve to either canonical name or 31-char truncated name
-    $validDisplay = ($displayResolved -eq "Segoe UI Variable Display Semibold" -or $displayResolved -eq "Segoe UI Variable Display Semib")
-    Report-Result "Win11 Display Semibold resolves to Segoe UI Variable Display" $validDisplay "Resolved: '$displayResolved'"
+    # Embedded Inter SemiBold takes precedence; on systems without embedded fonts, Segoe UI Variable resolves
+    $validDisplay = ($displayResolved -like "Inter*" -or $displayResolved -eq "Segoe UI Variable Display Semibold" -or $displayResolved -eq "Segoe UI Variable Display Semib")
+    Report-Result "Win11 Display Semibold resolves to Inter or Segoe UI Variable Display" $validDisplay "Resolved: '$displayResolved'"
 
-    $validSmallSemi = ($smallSemiResolved -eq "Segoe UI Variable Small Semibold" -or $smallSemiResolved -eq "Segoe UI Variable Small Semibol")
-    Report-Result "Win11 Small Semibold resolves to Segoe UI Variable Small" $validSmallSemi "Resolved: '$smallSemiResolved'"
+    $validSmallSemi = ($smallSemiResolved -like "Inter*" -or $smallSemiResolved -eq "Segoe UI Variable Small Semibold" -or $smallSemiResolved -eq "Segoe UI Variable Small Semibol")
+    Report-Result "Win11 Small Semibold resolves to Inter or Segoe UI Variable Small" $validSmallSemi "Resolved: '$smallSemiResolved'"
 
-    # Verify GDI+ Font instantiation does not throw
+    # Verify GDI+ Font instantiation via Ink.Display does not throw
     $fontDisplay = $null
     $fontDisplayThrew = $false
     try {
-        $fontDisplay = New-Object System.Drawing.Font($displayResolved, 24, [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
+        $fontDisplay = $inkType.GetMethod("Display", [System.Reflection.BindingFlags]'Public,Static').Invoke($null, @([single]24))
     } catch {
         $fontDisplayThrew = $true
     }
     Report-Result "GDI+ Font instantiation for Display ('$displayResolved')" (-not $fontDisplayThrew -and $fontDisplay -ne $null) "Font size: $($fontDisplay.Size)"
-    if ($fontDisplay) { $fontDisplay.Dispose() }
 
     # Check Ink.Hero and Ink.Title1 properties
     $heroFont = $inkType.GetProperty("Hero", [System.Reflection.BindingFlags]'Public,Static').GetValue($null)

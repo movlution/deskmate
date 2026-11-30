@@ -141,31 +141,27 @@ namespace Deskmate
         void DrawModel(object sender, DrawItemEventArgs e)
         {
             bool selected = (e.State & DrawItemState.Selected) != 0;
-            using (var background = new SolidBrush(selected ? KitInk.Hover : KitInk.Window))
-                e.Graphics.FillRectangle(background, e.Bounds);
-            if (e.Index < 0) return;
+            bool hc = Ink.HighContrast;
+            Color selectBg = hc ? SystemColors.Highlight : KitInk.Hover;
+            Color selectFg = hc ? SystemColors.HighlightText : KitInk.Text;
+            Color selectSub = hc ? SystemColors.HighlightText : KitInk.Sub;
+            Color outline = hc ? SystemColors.WindowText : Ink.Tactile ? KitInk.InkEdge : Color.Empty;
+            if (e.Index < 0)
+            {
+                SkiaKit.DrawListRow(e.Graphics, e.Bounds, false, false, null, "", "", rowFont, noteFont,
+                    true, true, KitInk.Window, selectBg, KitInk.Text, KitInk.Sub, selectFg, selectSub, Color.Empty);
+                return;
+            }
             var item = results.Items[e.Index] as Item;
             if (item == null)
             {
-                TextRenderer.DrawText(e.Graphics, results.Items[e.Index].ToString(), rowFont, e.Bounds, KitInk.Sub,
-                    TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix);
+                SkiaKit.DrawListRow(e.Graphics, e.Bounds, selected, false, null, results.Items[e.Index].ToString(), "",
+                    rowFont, noteFont, true, true, KitInk.Window, selectBg, KitInk.Text, KitInk.Sub, selectFg, selectSub, outline);
                 return;
             }
-            int pad = e.Bounds.Height / 3;
             bool isCurrent = item.Id.Equals(current, StringComparison.OrdinalIgnoreCase);
-            var mark = new Rectangle(e.Bounds.X, e.Bounds.Y, pad * 2, e.Bounds.Height);
-            if (isCurrent)
-                TextRenderer.DrawText(e.Graphics, "✓", rowFont, mark, KitInk.Text, TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix);
-            int noteWidth = item.Note.Length == 0 ? 0 : Math.Min(e.Bounds.Width * 2 / 5, TextRenderer.MeasureText(item.Note, noteFont).Width + pad);
-            var label = new Rectangle(mark.Right, e.Bounds.Y, Math.Max(0, e.Bounds.Width - mark.Width - noteWidth - pad), e.Bounds.Height);
-            TextRenderer.DrawText(e.Graphics, item.Id, rowFont, label, KitInk.Text,
-                TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-            if (noteWidth > 0)
-            {
-                var note = new Rectangle(e.Bounds.Right - noteWidth - pad / 2, e.Bounds.Y, noteWidth, e.Bounds.Height);
-                TextRenderer.DrawText(e.Graphics, item.Note, noteFont, note, KitInk.Sub,
-                    TextFormatFlags.VerticalCenter | TextFormatFlags.Right | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-            }
+            SkiaKit.DrawListRow(e.Graphics, e.Bounds, selected, isCurrent, "✓", item.Id, item.Note,
+                rowFont, noteFont, false, true, KitInk.Window, selectBg, KitInk.Text, KitInk.Sub, selectFg, selectSub, outline);
         }
     }
 }

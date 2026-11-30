@@ -29,6 +29,7 @@ namespace Deskmate
             AddSetup(d);
             AddConvert(d);
             AddNotifBanners(d);
+            AddSuruh(d);
             return d;
         }
 

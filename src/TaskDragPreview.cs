@@ -74,7 +74,7 @@ namespace Deskmate
             var g = e.Graphics;
             KitInk.Smooth(g);
             using (var outline = Ink.Round(new RectangleF(1, 1, Width - 2, Height - 2), 8 * scale))
-            using (var pen = new Pen(KitInk.Accent, Math.Max(1, scale))) g.DrawPath(pen, outline);
+                g.DrawPath(KitInk.PenOf(KitInk.Accent, Math.Max(1, scale)), outline);
             KitInk.Draw(g, glyph.ToString(), Ink.Icons(15 * scale), KitInk.Accent,
                 new RectangleF(9 * scale, 0, 22 * scale, Height), ContentAlignment.MiddleCenter);
             KitInk.Draw(g, title, Ink.Semi(14 * scale), KitInk.Text,

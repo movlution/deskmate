@@ -105,7 +105,7 @@ namespace Deskmate
             th.SetApartmentState(ApartmentState.STA);
             th.Start();
             // Still there: something holds it
-            var check = new System.Windows.Forms.Timer { Interval = 6000 };
+            var check = new Timer { Interval = 6000 };
             check.Tick += delegate
             {
                 check.Stop();

@@ -98,6 +98,15 @@ namespace Deskmate
             en.Add("Tugas dan jadwal dari Kulia, Notion, Todoist, dan iCal", "Tasks and schedules from Kulia, Notion, Todoist, and iCal");
             en.Add("Tema, material kaca, dan warna aksen", "Theme, glass material, and accent color");
             en.Add("Tema, material, dan warna aksen", "Theme, material, and accent color");
+            en.Add("Gaya", "Style");
+            en.Add("Taktil", "Tactile");
+            en.Add("Taktil: kertas hangat, outline tinta tegas, dan bayangan desk", "Tactile: warm paper, crisp ink outlines, and desk shadows");
+            en.Add("Kalem: bidang netral tenang dan kaca spasial", "Calm: quiet tinted neutrals and spatial glass");
+            en.Add("Kertas hangat, outline tinta tegas, dan bayangan desk", "Warm paper, crisp ink outlines, and desk shadows");
+            en.Add("Bidang netral tenang dan kaca spasial", "Quiet tinted neutrals and spatial glass");
+            en.Add("Tekstur kertas", "Paper texture");
+            en.Add("Pola titik halus di latar jendela bergaya Taktil", "Subtle dot-grid pattern on Tactile window backgrounds");
+            en.Add("Hanya aktif pada gaya Taktil", "Active only in Tactile style");
             en.Add("Kustomisasi", "Customization");
             en.Add("Warna kustom", "Custom colors");
             en.Add("Pilih warna latar, teks, dan aksen manual", "Choose background, text, and accent colors manually");
@@ -118,6 +127,9 @@ namespace Deskmate
             en.Add("Pembaca layar, gerak, dan Senyap", "Screen readers, motion, and Quiet");
             en.Add("Pintasan keyboard Deskmate", "Deskmate's keyboard shortcuts");
             en.Add("Versi, saran, dan pembuat Deskmate", "Version, feedback, and who made Deskmate");
+            en.Add("Tombol tugas dan catatan", "Tasks and notes button");
+            en.Add("Satu tombol untuk mengakses Tugas dan catatan", "One button to access Tasks and notes");
+            en.Add("Buka daftar tugas dan editor catatan lokal", "Open the local task list and note editor");
         }
     }
 }

@@ -65,9 +65,13 @@ namespace Deskmate
             KitInk.Smooth(g);
             g.Clear(KitInk.Under(this));
             var r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-            KitInk.FillRound(g, r, 12 * ui, KitInk.Group);
-            // Quiet at rest, clear ring on focus
-            KitInk.StrokeRound(g, r, 12 * ui, Box.Focused ? KitInk.Faint : Ink.Mix(KitInk.Group, KitInk.Text, 0.07f), Box.Focused ? 1.4f : 1f);
+            if (Ink.Tactile && !Ink.HighContrast)
+            {
+                Color edge = Box.Focused ? KitInk.Accent : KitInk.InkEdge;
+                SkiaKit.DrawTactilePlate(g, r, 12 * ui, KitInk.Group, ui, 0f, edge, Box.Focused ? 1.75f : 1.3f, shadow: false);
+                return;
+            }
+            SkiaKit.DrawSquircleBox(g, r, 12 * ui, KitInk.Group, Box.Focused ? KitInk.Faint : Ink.Mix(KitInk.Group, KitInk.Text, 0.07f), Box.Focused ? 1.4f : 1f);
         }
     }
 
@@ -122,7 +126,7 @@ namespace Deskmate
                 if (g != null)
                 {
                     var r = new RectangleF(x - w, capY, w, capH);
-                    KitInk.FillRound(g, r, 6 * s, KitInk.Line);
+                    SkiaKit.DrawSquircleBox(g, r, 6 * s, KitInk.Line, Ink.Tactile && !Ink.HighContrast ? KitInk.InkEdge : Color.Empty, 1f * s);
                     KitInk.Draw(g, row[k], kf, KitInk.Text, r, ContentAlignment.MiddleCenter);
                 }
                 x -= w + 5 * s;
@@ -150,7 +154,10 @@ namespace Deskmate
             KitInk.Smooth(g);
             g.Clear(KitInk.Under(this));
             float s = Ui, rowH = (Height - 12 * s) / Math.Max(1, Rows.Length);
-            KitInk.FillRound(g, new RectangleF(0, 0, Width - 1, Height - 1), 12 * s, KitInk.Group);
+            if (Ink.Tactile && !Ink.HighContrast)
+                SkiaKit.DrawTactilePlate(g, new RectangleF(0.75f * s, 0.75f * s, Width - 3f * s, Height - 3.5f * s), 12 * s, KitInk.Group, s, 0f, KitInk.InkEdge, 1.4f, shadow: true);
+            else
+                SkiaKit.DrawSquircleBox(g, new RectangleF(0, 0, Width - 1, Height - 1), 12 * s, KitInk.Group);
             Font f = Ink.Text(13f * s), kf = Ink.Small(11.5f * s);
             for (int i = 0; i < Rows.Length; i++)
                 MeasureRow(Rows[i], Width, s, f, kf, g, 6 * s + i * rowH, rowH);

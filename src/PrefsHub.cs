@@ -76,30 +76,6 @@ namespace Deskmate
             // Content column bounds (in control coordinates)
             float padX, colW, deckLabelH;
 
-            static readonly StringFormat cardTextLeft = NewCardTextFormat(StringAlignment.Near);
-            static readonly StringFormat cardTextCenter = NewCardTextFormat(StringAlignment.Center);
-            static readonly StringFormat cardTextWrap = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Near, Trimming = StringTrimming.EllipsisWord };
-            static Graphics measureG;
-
-            static StringFormat NewCardTextFormat(StringAlignment align)
-            {
-                return new StringFormat(StringFormatFlags.NoWrap)
-                {
-                    Alignment = align, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter
-                };
-            }
-
-            // Card text is GDI+ (cached bitmaps), so it is measured the same way
-            static SizeF MeasureCard(string text, Font f, float width, StringFormat format)
-            {
-                if (measureG == null)
-                {
-                    measureG = Graphics.FromImage(new Bitmap(1, 1));
-                    measureG.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-                }
-                return measureG.MeasureString(text ?? "", f, new SizeF(width, 100000f), format);
-            }
-
             public bool HasCards { get { return cards.Count > 0; } }
 
             public SettingsHub()
@@ -542,15 +518,15 @@ namespace Deskmate
                 Font tf = CardTitleFont(c.Featured, s), nf = CardNoteFont(c.Featured, s);
                 float titleH = CardTitleHeight(c.Featured, s, tf), noteH = CardNoteHeight(c.Featured, s, nf);
                 c.NoScene = false;
-                c.NoScene = (c.Featured || c.Wide) && MeasureCard(c.Title, tf, 100000f, cardTextLeft).Width > CardTextWidth(c, w, h, s);
-                float tw = (float)Math.Floor(CardTextWidth(c, w, h, s));
-                c.TitleH = Math.Max(titleH, (float)Math.Ceiling(MeasureCard(c.Title, tf, tw, cardTextWrap).Height));
-                c.NoteH = Math.Max(noteH, (float)Math.Ceiling(MeasureCard(c.Subtitle, nf, tw, cardTextWrap).Height));
+                c.NoScene = (c.Featured || c.Wide) && TextRenderer.MeasureText(c.Title ?? "", tf, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Width > CardTextWidth(c, w, h, s);
+                int tw = Math.Max(1, (int)Math.Floor(CardTextWidth(c, w, h, s)));
+                c.TitleH = Math.Max(titleH, KitInk.WrapH(c.Title, tf, tw));
+                c.NoteH = Math.Max(noteH, KitInk.WrapH(c.Subtitle, nf, tw));
                 return baseH + c.TitleH - titleH + c.NoteH - noteH;
             }
 
             static Font CardTitleFont(bool featured, float s) { return Ink.Semi((featured ? 15f : 13.5f) * s); }
-            static Font CardNoteFont(bool featured, float s) { return Ink.Text((featured ? 11.5f : 11f) * s); }
+            static Font CardNoteFont(bool featured, float s) { return Ink.Text((featured ? 12f : 11.5f) * s); }
 
             // Text column of a card w × h: inside the padding, clear of the scene
             static float CardTextWidth(Card c, float w, float h, float s)
@@ -769,12 +745,11 @@ namespace Deskmate
                 int ch = Math.Max(4, (int)Math.Ceiling(c.Rect.Height) + 2);
                 if (c.RestCache != null && c.CacheW == cw && c.CacheH == ch) return c.RestCache;
                 c.ClearCache();
-                // Match the opaque control background before compositing the cached card.
-                var bmp = new Bitmap(cw, ch, System.Drawing.Imaging.PixelFormat.Format32bppRgb);
+                // 24bpp RGB avoids the 32bpp 0-alpha halo when TextRenderer draws ClearType on light surfaces.
+                var bmp = new Bitmap(cw, ch, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
                 using (var bg = Graphics.FromImage(bmp))
                 {
                     KitInk.Smooth(bg);
-                    bg.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
                     bg.Clear(KitInk.Window);
                     DrawCardBody(bg, c, new RectangleF(1f, 1f, c.Rect.Width, c.Rect.Height), 0f, false, s);
                 }
@@ -792,6 +767,7 @@ namespace Deskmate
                 var clip = e.ClipRectangle;
                 g.FillRectangle(KitInk.BrushOf(KitInk.Window), clip);
                 float s = Ui;
+                SkiaKit.DrawDeskPaperPattern(g, clip, s);
                 double now = entranceActive ? KitAnim.Now : 0;
 
                 // Deck headers (clip-culled)
@@ -802,9 +778,6 @@ namespace Deskmate
                     if (hy + deckLabelH < clip.Top || hy > clip.Bottom) continue;
                     KitInk.Draw(g, deckHeaders[i].Title, deckFont, KitInk.Faint, new RectangleF(padX + 2 * s, hy, colW, deckLabelH), ContentAlignment.MiddleLeft);
                 }
-
-                // Use the same antialiased text rasterizer on live and cached cards.
-                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
 
                 // Draw non-hovered cards first, then hovered/focused card on top so elevation shadow never clips under neighbors
                 int topCard = ActiveCardIndex();
@@ -826,7 +799,7 @@ namespace Deskmate
                     float thumbH = Math.Max(32 * s, trackH * (Height / contentHeight));
                     float thumbY = 8 * s + (scroll / maxS) * (trackH - thumbH);
                     var thumb = new RectangleF(Width - 7 * s, thumbY, 4 * s, thumbH);
-                    KitInk.FillRound(g, thumb, 2 * s, Ink.Mix(KitInk.Window, KitInk.Text, Ink.Light ? 0.18f : 0.22f));
+                    SkiaKit.DrawSquircleBox(g, thumb, 2 * s, Ink.Mix(KitInk.Window, KitInk.Text, Ink.Light ? 0.18f : 0.22f));
                 }
             }
 
@@ -853,8 +826,8 @@ namespace Deskmate
                 float p = Math.Max(0f, Math.Min(1.15f, c.Press.Value));
                 bool kbFocus = Focused && !KitInk.ByMouse && idx == focusIndex;
 
-                // Blit the resting card without rasterizing its text and artwork every frame.
-                if (h <= 0.002f && p <= 0.002f && !kbFocus)
+                // Blit the resting card without rasterizing its text and artwork every frame (skip cache when dot-grid canvas sits behind corners).
+                if (h <= 0.002f && p <= 0.002f && !kbFocus && !(Ink.Tactile && Ink.PatternOn))
                 {
                     var bmp = EnsureRestCache(c, s);
                     int dx = (int)Math.Round(r.X) - 1;
@@ -870,15 +843,22 @@ namespace Deskmate
                 }
 
                 // Interactive active card path (only 1-2 cards at a time, clip-culled to dirty rect)
-                float scale = 1f + 0.012f * h - 0.018f * p;
-                float liftY = -1.8f * s * h + 1.2f * s * p;
+                float scale = Ink.Tactile ? 1f : (1f + 0.012f * h - 0.018f * p);
+                float liftY = Ink.Tactile ? (-1.5f * s * h + 2.0f * s * p) : (-1.8f * s * h + 1.2f * s * p);
+                float liftX = Ink.Tactile ? (1.4f * s * p) : 0f;
                 float nw = r.Width * scale, nh = r.Height * scale;
                 var drawR = new RectangleF(
-                    r.X + (r.Width - nw) / 2f,
+                    r.X + (r.Width - nw) / 2f + liftX,
                     r.Y + (r.Height - nh) / 2f + liftY,
                     nw, nh);
 
-                DrawCardBody(g, c, drawR, h, kbFocus, s);
+                DrawCardBody(g, c, drawR, h, kbFocus, s, p);
+                if (entranceEased < 0.995f)
+                {
+                    int veilA = (int)Math.Round((1f - entranceEased) * 195f);
+                    if (veilA > 2)
+                        g.FillRectangle(KitInk.BrushOf(Color.FromArgb(veilA, KitInk.Window)), Rectangle.Ceiling(RectangleF.Inflate(drawR, 4 * s, 4 * s)));
+                }
             }
 
             static float CardTitleHeight(bool featured, float s, Font font)
@@ -898,28 +878,44 @@ namespace Deskmate
                     + CardNoteHeight(featured, s, Ink.Text((featured ? 11.5f : 11f) * s)) - (featured ? 40f : 36f) * s;
             }
 
-            void DrawCardBody(Graphics g, Card c, RectangleF drawR, float active, bool kbFocus, float s)
+            void DrawCardBody(Graphics g, Card c, RectangleF drawR, float active, bool kbFocus, float s, float press = 0f)
             {
                 float radius = (c.Featured ? 14f : 12f) * s;
                 Color tile = c.TileColor.IsEmpty ? KitInk.Accent : c.TileColor;
+                if (Ink.Tactile && !Ink.HighContrast)
+                    drawR = new RectangleF(drawR.X, drawR.Y, Math.Max(10f, drawR.Width - 2f * s), Math.Max(10f, drawR.Height - 2.5f * s));
 
-                // Contact elevation shadow when lifted
-                if (active > 0.06f)
-                    KitInk.Lift(g, drawR, radius, s * (0.6f + 0.6f * active));
+                // Tactile hard offset desk shadow (collapses smoothly on press); Calm soft lift on hover/focus
+                if (Ink.Tactile && !Ink.HighContrast)
+                {
+                    float pFactor = Math.Max(0f, Math.Min(1f, press));
+                    if (pFactor < 0.96f)
+                    {
+                        var sh = drawR;
+                        sh.Offset((1.6f + 0.4f * active) * s * (1f - pFactor), (2.2f + 0.8f * active) * s * (1f - pFactor));
+                        SkiaKit.DrawSquircleBox(g, sh, radius, KitInk.HardShadow);
+                    }
+                }
+                else if (active > 0.06f)
+                    SkiaKit.DrawLiftShadow(g, drawR, radius, s * (0.6f + 0.6f * active));
 
                 // Card surface with subtle category tint wash on hover/focus (never gaudy neon)
-                float tintAmt = (c.Featured ? 0.045f : 0.02f) + (Ink.Light ? 0.055f : 0.095f) * active;
-                Color cardBg = Ink.Mix(KitInk.Group, tile, Math.Min(0.18f, tintAmt));
-                KitInk.FillRound(g, drawR, radius, cardBg);
+                float tintAmt = (c.Featured ? (Ink.Tactile ? 0.075f : 0.045f) : (Ink.Tactile ? 0.035f : 0.02f)) + (Ink.Light ? 0.055f : 0.095f) * active;
+                Color cardBg = Ink.Mix(KitInk.Group, tile, Math.Min(0.20f, tintAmt));
+                SkiaKit.DrawSquircleBox(g, drawR, radius, cardBg);
                 // Hero and wide cards carry their category scene along the right edge
-                if ((c.Featured || c.Wide) && !(Ink.TextScale > 1f && c.NoScene)) SettingsArt.DrawScene(g, c.Id, drawR, radius);
+                if ((c.Featured || c.Wide) && !(Ink.TextScale > 1f && c.NoScene))
+                {
+                    if (c.Id == "look") SkiaKit.DrawAppearanceHeroArt(g, drawR, radius, s);
+                    else SettingsArt.DrawScene(g, c.Id, drawR, radius);
+                }
 
-                // Crisp border: hairline normally, category accent on hover/focus
-                Color edgeColor = active > 0.04f
-                    ? Ink.Mix(KitInk.Line, tile, Math.Min(1f, 0.75f * active))
-                    : KitInk.Line;
-                float edgeW = (1f + 0.65f * active) * s;
-                KitInk.StrokeRound(g, drawR, radius, edgeColor, edgeW);
+                // Crisp border: plum ink outline in Tactile, hairline normally in Calm
+                Color edgeColor = Ink.Tactile && !Ink.HighContrast
+                    ? (active > 0.04f ? Ink.Mix(KitInk.InkEdge, tile, Math.Min(0.65f, 0.45f * active)) : KitInk.InkEdge)
+                    : (active > 0.04f ? Ink.Mix(KitInk.Line, tile, Math.Min(1f, 0.75f * active)) : KitInk.Line);
+                float edgeW = (Ink.Tactile ? (1.5f + 0.35f * active) : (1f + 0.65f * active)) * s;
+                SkiaKit.DrawSquircleBox(g, drawR, radius, Color.Empty, edgeColor, edgeW);
 
                 // Icon tile
                 float pad = (c.Featured ? 14f : 13f) * s;
@@ -934,7 +930,7 @@ namespace Deskmate
                 }
                 else if (!SettingsArt.DrawTile(g, c.Id, iconRect))
                 {
-                    KitInk.FillRound(g, iconRect, (c.Featured ? 11f : 9f) * s, tile);
+                    SkiaKit.DrawSquircleBox(g, iconRect, (c.Featured ? 11f : 9f) * s, tile);
                     KitInk.Draw(g, Ink.Str(c.Glyph), Ink.Icons((c.Featured ? 19f : 16f) * s), Ink.On(tile), iconRect, ContentAlignment.MiddleCenter);
                 }
 
@@ -959,8 +955,8 @@ namespace Deskmate
                     {
                         var pillR = new RectangleF(pillX, pillY, pillW, pillH);
                         Color pillBg = Ink.Mix(cardBg, tile, Ink.Light ? 0.13f : 0.22f);
-                        KitInk.FillRound(g, pillR, pillH / 2f, pillBg);
-                        g.DrawString(c.Status, statusFont, KitInk.BrushOf(KitInk.Text), Rectangle.Round(pillR), cardTextCenter);
+                        SkiaKit.DrawSquircleBox(g, pillR, pillH / 2f, pillBg);
+                        KitInk.Draw(g, c.Status, statusFont, KitInk.Text, pillBg, pillR, ContentAlignment.MiddleCenter);
                         statusLeft = pillX - 6f * s;
                     }
                 }
@@ -974,8 +970,7 @@ namespace Deskmate
                     for (int k = 0; k < 3; k++)
                     {
                         var dr = new RectangleF(dx + k * (dot + dotGap), dy, dot, dot);
-                        g.FillEllipse(KitInk.BrushOf(k == 0 ? KitInk.Window : k == 1 ? KitInk.Group : KitInk.Accent), dr);
-                        g.DrawEllipse(KitInk.PenOf(KitInk.Line, 1f * s), dr);
+                        SkiaKit.DrawEllipseBox(g, dr, k == 0 ? KitInk.Window : k == 1 ? KitInk.Group : KitInk.Accent, KitInk.Line, 1f * s);
                     }
                 }
 
@@ -988,12 +983,22 @@ namespace Deskmate
                 // Larger text: wrapped boxes measured by LayoutCards
                 bool wrap = Ink.TextScale > 1f && c.TitleH > 0;
                 if (wrap) { titleH = c.TitleH; noteH = c.NoteH; }
-                g.DrawString(c.Title, titleFont, KitInk.BrushOf(KitInk.Text), Rectangle.Round(new RectangleF(tx, titleY, tw, titleH)), wrap ? cardTextWrap : cardTextLeft);
-                g.DrawString(c.Subtitle, noteFont, KitInk.BrushOf(KitInk.Sub), Rectangle.Round(new RectangleF(tx, titleY + titleH - s, tw, noteH)), wrap ? cardTextWrap : cardTextLeft);
+                var titleR = new RectangleF(tx, titleY, tw, titleH);
+                var noteR = new RectangleF(tx, titleY + titleH - s, tw, noteH);
+                if (wrap)
+                {
+                    KitInk.DrawWrap(g, c.Title, titleFont, KitInk.Text, cardBg, titleR, ContentAlignment.TopLeft);
+                    KitInk.DrawWrap(g, c.Subtitle, noteFont, KitInk.Sub, cardBg, noteR, ContentAlignment.TopLeft);
+                }
+                else
+                {
+                    KitInk.Draw(g, c.Title, titleFont, KitInk.Text, cardBg, titleR, ContentAlignment.MiddleLeft);
+                    KitInk.Draw(g, c.Subtitle, noteFont, KitInk.Sub, cardBg, noteR, ContentAlignment.MiddleLeft);
+                }
 
                 // Keyboard focus ring
                 if (kbFocus)
-                    KitInk.FocusRing(g, drawR, radius, KitInk.Window, s);
+                    SkiaKit.DrawFocusRing(g, drawR, radius, KitInk.Window, s);
             }
 
             protected override AccessibleObject CreateAccessibilityInstance() { return new HubAccess(this); }

@@ -330,7 +330,7 @@ namespace Deskmate
         }
     }
 
-    // Guest WebSocket client built on .NET 4.8 ClientWebSocket.
+    // Guest WebSocket client built on ClientWebSocket.
     sealed class PetLinkClient : IDisposable
     {
         ClientWebSocket ws;
@@ -351,7 +351,6 @@ namespace Deskmate
         {
             Stop();
             stopped = false;
-            ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             cts = new CancellationTokenSource();
             ws = new ClientWebSocket();
             ws.Options.KeepAliveInterval = TimeSpan.FromSeconds(20);

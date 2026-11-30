@@ -168,7 +168,7 @@ namespace Deskmate
             en.Add("Lokasi atau tautan rapat…", "Location or meeting link…");
             en.Add("Durasi", "Duration");
             en.Add("Waktu", "Time");
-            en.Add("Izin tulis Google Calendar belum aktif — putuskan lalu sambungkan ulang di Pengaturan › Tugas & Kalender.", "Google Calendar write permission is not active — disconnect and reconnect in Settings › Tasks & Calendar.");
+            en.Add("Izin tulis Google Calendar belum aktif. Putuskan lalu sambungkan ulang di Pengaturan › Tugas & Kalender.", "Google Calendar write permission is not active. Disconnect and reconnect in Settings › Tasks & Calendar.");
             en.Add("Fokuskan", "Focus");
             en.Add("Pulihkan", "Restore");
             en.Add("Pulihkan ukuran", "Restore size");
@@ -268,7 +268,7 @@ namespace Deskmate
             en.Add("Arsipkan", "Archive");
             en.Add("Checklist", "Checklist");
             en.Add("Label…", "Labels…");
-            en.Add("Izin Google Tasks/Drive belum aktif — putuskan lalu sambungkan ulang di Pengaturan › Tugas & Kalender.", "Google Tasks/Drive permissions are not active — disconnect and reconnect in Settings › Tasks & Calendar.");
+            en.Add("Izin Google Tasks/Drive belum aktif. Putuskan lalu sambungkan ulang di Pengaturan › Tugas & Kalender.", "Google Tasks/Drive permissions are not active. Disconnect and reconnect in Settings › Tasks & Calendar.");
             en.Add("Gagal memuat Google Tasks", "Failed to load Google Tasks");
             en.Add("Gagal membuat folder Google Drive", "Failed to create Google Drive folder");
             en.Add("Gagal memuat catatan Google Drive", "Failed to load Google Drive notes");

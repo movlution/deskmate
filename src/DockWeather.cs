@@ -76,7 +76,16 @@ namespace Deskmate
                 string label = Lang.T("Pilih kota");
                 var b = new RectangleF(Pad, buttonY, p.Measure(label, f) + 36, 36);
                 Hit(b, "setup");
-                p.FillRound(b, 12, hotId == "setup" ? KitInk.Deepen(p.T.Accent, p.T.OnAccent, 0.1f) : p.T.Accent);
+                bool hover = hotId == "setup", down = Down("setup");
+                Color fill = down ? KitInk.Deepen(p.T.Accent, p.T.OnAccent, 0.2f) : hover ? KitInk.Deepen(p.T.Accent, p.T.OnAccent, 0.1f) : p.T.Accent;
+                if (Ink.Tactile && !Ink.HighContrast)
+                {
+                    if (down) b.Offset(1.2f, 1.6f);
+                    else { var sh = b; sh.Offset(1.2f, 1.6f); p.FillRound(sh, 12, KitInk.HardShadow); }
+                    p.FillRound(b, 12, fill);
+                    p.StrokeRound(b, 12, KitInk.InkEdge, 1.25f);
+                }
+                else p.FillRound(b, 12, fill);
                 p.TextCenter(label, f, p.T.OnAccent, b.X + b.Width / 2, b.Y + b.Height / 2);
             }
 

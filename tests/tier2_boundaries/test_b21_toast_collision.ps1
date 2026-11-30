@@ -61,7 +61,7 @@ Describe "Tier 2 Boundary Suite: Feature 21 - Toast Notification Collision Bound
         Assert-NotNull $binPath "Deskmate binary must be found"
 
         $pinfo = New-Object System.Diagnostics.ProcessStartInfo
-        $pinfo.FileName = $binPath
+        $pinfo.FileName = (Get-DeskmateExecutable $binPath)
         $pinfo.Arguments = '--notify "CLI Long App Title Exceeding Normal Limits" "Comprehensive test payload with multiple detailed parameters"'
         $pinfo.UseShellExecute = $false
         $pinfo.CreateNoWindow = $true

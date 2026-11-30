@@ -24,7 +24,7 @@ namespace Deskmate
             "a11y.announce", "clipboard", "downloads", "class.island", "shelf", "shelf.keep", "shelf.expire", "convert", "shots", "drives", "guard",
             "meeting", "keys.caps", "keys.num", "keys.lang", "keys.combo", "keys.combo.sound", "keys.combo.sound.profile", "keys.combo.fever", "keys.combo.penalty", "keys.combo.enter", "keys.combo.rpg", "keys.combo.quest.chars", "keys.combo.quest.combos", "battery.unplug", "note.to", "dnd", "dnd.follow", "motion.reduce", "motion.feel", "motion.juice",
             "pray", "pray.city", "pray.before", "drink", "drink.every", "drink.goal", "eyes", "stretch", "stretch.every", "theme.pack",
-            "theme.voice", "weather", "clock.24", "look.custom", "look.bg", "look.text", "look.accent", "wall.sync", "sound.agent", "phone.notifs", "phone.otp",
+            "theme.voice", "weather", "clock.24", "style.preset", "look.pattern", "look.custom", "look.bg", "look.text", "look.accent", "wall.sync", "sound.agent", "phone.notifs", "phone.otp",
             "sound.drink", "sound.eyes", "sound.stretch", "sound.pray", "sound.pray.before", "ibadah.count",
             "notif.banner", NotifAppRulesKey, "share.mode", "idle.left", "idle.right", "tidy", "tidy.layout", "tidy.nudge", "ai.text", "ai.stt", "calendar.holidays",
             "ingat", "ingat.text", "ingat.ocr", "ingat.clip", "ingat.rapat", "ingat.pet", "ingat.ai", "ingat.embed", "ingat.embed.min", "ingat.block.apps", "ingat.block.sites", "ingat.keep.events", "ingat.keep.days", "ingat.chat", "ingat.typed", "ingat.assist",

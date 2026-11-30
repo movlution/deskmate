@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel;
 using System.Drawing;
 using System.Windows.Forms;
 
@@ -101,15 +102,43 @@ namespace Deskmate
                     g.Clear(KitInk.Under(this));
                     float s = Ui;
                     Color tile = Tile.IsEmpty ? KitInk.Accent : Tile;
-                    var card = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
                     float radius = 14f * s;
 
+                    if (Ink.Tactile && !Ink.HighContrast)
+                    {
+                        SkiaKit.DrawDeskPaperPattern(g, e.ClipRectangle, s);
+                        var plate = new RectangleF(0.75f * s, 0.75f * s, Width - 3f * s, Height - 3.5f * s);
+                        var sh = plate; sh.Offset(1.5f * s, 2.2f * s);
+                        SkiaKit.DrawSquircleBox(g, sh, radius, KitInk.HardShadow);
+                        Color cardTint = Ink.Mix(KitInk.Group, tile, Ink.Light ? 0.08f : 0.14f);
+                        SkiaKit.DrawSquircleBox(g, plate, radius, cardTint);
+                        RectangleF title, note, pill;
+                        float dots;
+                        if (TextLayout(s, Width, out title, out note, out pill, out dots))
+                        {
+                            if (Id == "look") SkiaKit.DrawAppearanceHeroArt(g, plate, radius, s);
+                            else SettingsArt.DrawScene(g, Id, plate, radius);
+                        }
+                        SkiaKit.DrawSquircleBox(g, plate, radius, Color.Empty, KitInk.InkEdge, 1.5f * s);
+                        DrawHeroContents(g, s, tile, title, note, pill, dots);
+                        return;
+                    }
+
+                    var card = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
                     // Plain Group surface: the scene art and tile carry the category, no wash, border, or bar
-                    KitInk.FillRound(g, card, radius, KitInk.Group);
-                    RectangleF title, note, pill;
-                    float dots;
-                    if (TextLayout(s, Width, out title, out note, out pill, out dots))
-                        SettingsArt.DrawScene(g, Id, card, radius);
+                    SkiaKit.DrawSquircleBox(g, card, radius, KitInk.Group);
+                    RectangleF title2, note2, pill2;
+                    float dots2;
+                    if (TextLayout(s, Width, out title2, out note2, out pill2, out dots2))
+                    {
+                        if (Id == "look") SkiaKit.DrawAppearanceHeroArt(g, card, radius, s);
+                        else SettingsArt.DrawScene(g, Id, card, radius);
+                    }
+                    DrawHeroContents(g, s, tile, title2, note2, pill2, dots2);
+                }
+
+                void DrawHeroContents(Graphics g, float s, Color tile, RectangleF title, RectangleF note, RectangleF pill, float dots)
+                {
 
                     // Elevated category icon tile
                     float iconSize = 46f * s;
@@ -120,10 +149,10 @@ namespace Deskmate
                     }
                     else
                     {
-                        KitInk.Lift(g, iconRect, 12f * s, s * 0.75f);
+                        SkiaKit.DrawLiftShadow(g, iconRect, 12f * s, s * 0.75f);
                         if (!SettingsArt.DrawTile(g, Id, iconRect))
                         {
-                            KitInk.FillRound(g, iconRect, 12f * s, tile);
+                            SkiaKit.DrawSquircleBox(g, iconRect, 12f * s, tile);
                             KitInk.Draw(g, Ink.Str(Glyph), Ink.Icons(22f * s), Ink.On(tile), iconRect, ContentAlignment.MiddleCenter);
                         }
                     }
@@ -132,10 +161,9 @@ namespace Deskmate
                     var sf = Ink.Semi(11 * s);
                     if (!pill.IsEmpty)
                     {
-                        Color pillBg = Ink.Mix(KitInk.Group, tile, Ink.Light ? 0.15f : 0.25f);
-                        Color pillEdge = Ink.Mix(KitInk.Line, tile, 0.35f);
-                        KitInk.FillRound(g, pill, pill.Height / 2f, pillBg);
-                        KitInk.StrokeRound(g, pill, pill.Height / 2f, pillEdge, 1f * s);
+                        Color pillBg = Ink.Over(Ink.Mix(KitInk.Group, tile, Ink.Light ? 0.15f : 0.25f), KitInk.Group);
+                        Color pillEdge = Ink.Tactile && !Ink.HighContrast ? KitInk.InkEdge : Ink.Mix(KitInk.Line, tile, 0.35f);
+                        SkiaKit.DrawSquircleBox(g, pill, pill.Height / 2f, pillBg, pillEdge, (Ink.Tactile && !Ink.HighContrast ? 1.15f : 1f) * s);
                         KitInk.Draw(g, Status, sf, KitInk.Text, pill, ContentAlignment.MiddleCenter);
                     }
                     if (dots > 0)
@@ -144,8 +172,8 @@ namespace Deskmate
                         for (int k = 0; k < 3; k++)
                         {
                             var dr = new RectangleF(dots + k * 14.5f * s, dy, dot, dot);
-                            g.FillEllipse(KitInk.BrushOf(k == 0 ? KitInk.Window : k == 1 ? KitInk.Group : KitInk.Accent), dr);
-                            g.DrawEllipse(KitInk.PenOf(KitInk.Line, 1f * s), dr);
+                            SkiaKit.DrawEllipseBox(g, dr, k == 0 ? KitInk.Window : k == 1 ? KitInk.Group : KitInk.Accent,
+                                Ink.Tactile && !Ink.HighContrast ? KitInk.InkEdge : KitInk.Line, 1f * s);
                         }
                     }
                     var tf = Ink.Semi(17.5f * s);
@@ -174,7 +202,7 @@ namespace Deskmate
                 {
                     this.ui = ui;
                     SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-                    BackColor = KitInk.Window;
+                    BackColor = Color.Transparent;
                     TabStop = false;
 
                     titleLabel = new Label
@@ -182,7 +210,7 @@ namespace Deskmate
                         Text = text,
                         Font = Ink.Semi(13f * ui),
                         ForeColor = KitInk.Text,
-                        BackColor = KitInk.Window,
+                        BackColor = Color.Transparent,
                         AutoSize = true,
                         UseMnemonic = false,
                     };
@@ -205,14 +233,15 @@ namespace Deskmate
                     KitInk.Smooth(g);
                     g.Clear(KitInk.Window);
                     float s = ui;
+                    SkiaKit.DrawDeskPaperPattern(g, e.ClipRectangle, s);
 
                     // Subtle trailing hairline rule after the text
                     float ruleX = titleLabel.Right + 10f * s;
                     float ruleY = Height / 2f;
                     if (ruleX < Width - 20f * s)
                     {
-                        Color ruleColor = Ink.Mix(KitInk.Window, KitInk.Line, 0.85f);
-                        g.DrawLine(KitInk.PenOf(ruleColor, 1f * s), ruleX, ruleY, Width - 4f * s, ruleY);
+                        Color ruleColor = Ink.Tactile ? Ink.Mix(KitInk.Window, KitInk.InkEdge, 0.25f) : Ink.Mix(KitInk.Window, KitInk.Line, 0.85f);
+                        SkiaKit.DrawLine(g, ruleColor, 1f * s, ruleX, ruleY, Width - 4f * s, ruleY);
                     }
                 }
             }
@@ -253,6 +282,7 @@ namespace Deskmate
                     return more;
                 }
 
+                [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
                 public int Selected
                 {
                     get { return selected; }
@@ -385,8 +415,7 @@ namespace Deskmate
                     var track = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
                     float trackRad = 11f * s;
                     Color trackBg = Ink.Light ? Ink.Mix(KitInk.Window, Color.Black, 0.055f) : Ink.Mix(KitInk.Window, KitInk.Text, 0.05f);
-                    KitInk.FillRound(g, track, trackRad, trackBg);
-                    KitInk.StrokeRound(g, track, trackRad, KitInk.Line, 1f * s);
+                    SkiaKit.DrawSquircleBox(g, track, trackRad, trackBg, Ink.Tactile && !Ink.HighContrast ? KitInk.InkEdge : KitInk.Line, (Ink.Tactile && !Ink.HighContrast ? 1.25f : 1f) * s);
 
                     float pos = glide < 0 ? selected : glide;
                     float segW = (Width - 6f * s) / Labels.Length;
@@ -394,10 +423,15 @@ namespace Deskmate
                     var pill = new RectangleF(pad + pos * segW, pad, segW, Height - pad * 2f);
                     Color activeTile = selected >= 0 && selected < Tiles.Length && !Tiles[selected].IsEmpty ? Tiles[selected] : KitInk.Accent;
                     Color pillBg = Ink.Mix(KitInk.Raised, activeTile, Ink.Light ? 0.08f : 0.16f);
-                    Color pillEdge = Ink.Mix(KitInk.Line, activeTile, 0.45f);
-                    KitInk.Lift(g, pill, 8f * s, s * 0.5f);
-                    KitInk.FillRound(g, pill, 8f * s, pillBg);
-                    KitInk.StrokeRound(g, pill, 8f * s, pillEdge, 1f * s);
+                    if (Ink.Tactile && !Ink.HighContrast)
+                        SkiaKit.DrawTactilePlate(g, pill, 8f * s, pillBg, s, 0f, KitInk.InkEdge, 1.25f, shadow: true);
+                    else if (Ink.HighContrast)
+                        SkiaKit.DrawSquircleBox(g, pill, 8f * s, pillBg, SystemColors.WindowText, 1f);
+                    else
+                    {
+                        SkiaKit.DrawLiftShadow(g, pill, 8f * s, s * 0.5f);
+                        SkiaKit.DrawSquircleBox(g, pill, 8f * s, pillBg);
+                    }
 
                     Font fActive = Ink.Semi(12.5f * s);
                     Font fIdle = Ink.Text(12.5f * s);
@@ -415,7 +449,7 @@ namespace Deskmate
                         bool isSel = i == selected;
                         bool isHot = i == hot && !isSel;
                         if (isHot)
-                            KitInk.FillRound(g, RectangleF.Inflate(r, -2f * s, -2f * s), 7f * s, Ink.Mix(trackBg, KitInk.Text, 0.05f));
+                            SkiaKit.DrawSquircleBox(g, RectangleF.Inflate(r, -2f * s, -2f * s), 7f * s, Ink.Mix(trackBg, KitInk.Text, 0.05f));
 
                         Color segTile = i < Tiles.Length && !Tiles[i].IsEmpty ? Tiles[i] : KitInk.Accent;
                         char glyph = i < Glyphs.Length ? Glyphs[i] : '\0';
@@ -617,7 +651,7 @@ namespace Deskmate
                     float s = Ui;
 
                     // Subtle top separator
-                    g.DrawLine(KitInk.PenOf(KitInk.Line, 1f * s), 0, 2f * s, Width - 1, 2f * s);
+                    SkiaKit.DrawLine(g, KitInk.Line, 1f * s, 0, 2f * s, Width - 1, 2f * s);
 
                     RectangleF l, m, r;
                     SlotRects(out l, out m, out r);
@@ -635,8 +669,7 @@ namespace Deskmate
                         : hover ? Ink.Mix(KitInk.Group, KitInk.Accent, Ink.Light ? 0.06f : 0.11f)
                         : KitInk.Group;
                     Color edge = hover || press ? Ink.Mix(KitInk.Line, KitInk.Accent, 0.55f) : KitInk.Line;
-                    KitInk.FillRound(g, r, rad, bg);
-                    KitInk.StrokeRound(g, r, rad, edge, 1f * s);
+                    SkiaKit.DrawSquircleBox(g, r, rad, bg, edge, 1f * s);
                     string label = Lang.T("Menu utama");
                     Font f = Ink.Semi(12f * s);
                     int tw = TextRenderer.MeasureText(label, f).Width;
@@ -655,8 +688,7 @@ namespace Deskmate
                         : hover ? Ink.Mix(KitInk.Group, accent, Ink.Light ? 0.06f : 0.12f)
                         : KitInk.Group;
                     Color edge = hover || press ? Ink.Mix(KitInk.Line, accent, 0.60f) : KitInk.Line;
-                    KitInk.FillRound(g, r, rad, bg);
-                    KitInk.StrokeRound(g, r, rad, edge, 1f * s);
+                    SkiaKit.DrawSquircleBox(g, r, rad, bg, edge, 1f * s);
 
                     float badge = 28f * s;
                     float by = r.Y + (r.Height - badge) / 2f;
@@ -693,7 +725,7 @@ namespace Deskmate
                         g.DrawIcon(KitWindow.AppIcon, Rectangle.Round(br));
                     else if (!SettingsArt.DrawTile(g, id, br))
                     {
-                        KitInk.FillRound(g, br, 8f * s, tile);
+                        SkiaKit.DrawSquircleBox(g, br, 8f * s, tile);
                         KitInk.Draw(g, Ink.Str(glyph), Ink.Icons(13.5f * s), Ink.On(tile), br, ContentAlignment.MiddleCenter);
                     }
                 }
@@ -763,11 +795,10 @@ namespace Deskmate
                     g.Clear(KitInk.Window);
                     float s = ui;
                     var card = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-                    KitInk.FillRound(g, card, 13f * s, KitInk.Group);
-                    KitInk.StrokeRound(g, card, 13f * s, KitInk.Line, 1f * s);
+                    SkiaKit.DrawSquircleBox(g, card, 13f * s, KitInk.Group, KitInk.Line, 1f * s);
                     float iconSz = 40f * s;
                     var ir = new RectangleF((Width - iconSz) / 2f, 20f * s, iconSz, iconSz);
-                    KitInk.FillRound(g, ir, 11f * s, KitInk.Hover);
+                    SkiaKit.DrawSquircleBox(g, ir, 11f * s, KitInk.Hover);
                     KitInk.Draw(g, "\uE721", Ink.Icons(18f * s), KitInk.Sub, ir, ContentAlignment.MiddleCenter);
                 }
             }

@@ -113,8 +113,8 @@ namespace Deskmate
             readonly Label count = new Label(), title = new Label(), body = new Label();
             readonly KitButton next = new KitButton(), back = new KitButton(), skip = new KitButton();
             readonly KitButton openSettings = new KitButton();
-            readonly System.Windows.Forms.Timer watch = new System.Windows.Forms.Timer { Interval = 200 };
-            readonly System.Windows.Forms.Timer glide = new System.Windows.Forms.Timer { Interval = 15 };
+            readonly Timer watch = new Timer { Interval = 200 };
+            readonly Timer glide = new Timer { Interval = 15 };
             readonly Icon brandIcon = KitWindow.LoadAppIcon(new Size(256, 256));
             int at;
             DateTime doneSince = DateTime.MinValue;
@@ -369,7 +369,7 @@ namespace Deskmate
                 KitInk.Smooth(g);
                 float s = Ui;
                 // Grabber stays in place when the card scrolls.
-                KitInk.FillRound(g, new RectangleF(ClientSize.Width / 2f - 18 * s, 8 * s, 36 * s, 4 * s), 2 * s, KitInk.Line);
+                SkiaKit.DrawSquircleBox(g, new RectangleF(ClientSize.Width / 2f - 18 * s, 8 * s, 36 * s, 4 * s), 2 * s, KitInk.Line);
             }
 
             void PaintStep(object sender, PaintEventArgs e)
@@ -380,14 +380,7 @@ namespace Deskmate
                 if (at == 0)
                     g.DrawIcon(brandIcon, new Rectangle((int)(24 * s), title.Top, (int)(52 * s), (int)(52 * s)));
                 // Progress: one dot per step
-                float r = 3f * s, gap = 6f * s, x = scroller.ClientSize.Width - 24 * s, y = count.Top + progressY;
-                for (int i = steps.Length - 1; i >= 0; i--)
-                {
-                    float wDot = i == at ? 14 * s : r * 2;
-                    x -= wDot;
-                    KitInk.FillRound(g, new RectangleF(x, y - r, wDot, r * 2), r, i == at ? KitInk.Accent : i < at ? KitInk.Sub : KitInk.Line);
-                    x -= gap;
-                }
+                SkiaKit.DrawTourProgress(g, scroller.ClientSize.Width - 24 * s, count.Top + progressY, s, steps.Length, at);
             }
         }
     }

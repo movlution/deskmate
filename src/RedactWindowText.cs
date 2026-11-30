@@ -60,7 +60,7 @@ namespace Deskmate
             if (inlineText == null) return;
             float imgFs = editingTextIndex >= 0 ? edits[editingTextIndex].FontSize : CurrentFontSize();
             float scrFs = Math.Max(12f, Math.Min(48f, imgFs * scale));
-            inlineText.Font = new Font(Ink.MenuFamily, scrFs, FontStyle.Bold, GraphicsUnit.Pixel);
+            inlineText.Font = Ink.MakeUiFont(scrFs, FontStyle.Bold, GraphicsUnit.Pixel);
             if (fillToggle.Checked)
             {
                 inlineText.BackColor = inkColor.Value;

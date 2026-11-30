@@ -8,7 +8,7 @@ using System.Drawing.Text;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Microsoft.Win32;
-using WinTimer = System.Windows.Forms.Timer;
+using WinTimer = Deskmate.Timer;
 
 namespace Deskmate
 {
@@ -129,6 +129,8 @@ namespace Deskmate
             Boot.Mark("ink");
             Anim.Read(settings);
             Fmt.H24 = settings.GetBool("clock.24", true);
+            Ink.SetStyle(settings.Get("style.preset", "tactile"));
+            Ink.SetPattern(settings.GetBool("look.pattern", true));
             Ink.Apply(ThemeLight());
             string savedAccent = settings.Get("accent", null), accentHex = savedAccent == null ? Ink.DefaultAccent : Ink.UpgradeAccent(savedAccent);
             if (savedAccent != null && accentHex != savedAccent) { settings.Set("accent", accentHex); settings.Save(); }
@@ -218,6 +220,8 @@ namespace Deskmate
             base.OnHandleCreated(e);
             motionPacer = new DockPacer(Handle, MotionFrameMsg, 0);
             if (animating) ScheduleMotionFrame();
+            // A recreated window registers for keystrokes again
+            if (rawKeys) rawKeys = WatchKeys();
             UpdateMonitor();
             var abd = new Native.APPBARDATA { cbSize = Marshal.SizeOf(typeof(Native.APPBARDATA)), hWnd = Handle, uCallbackMessage = AppBarMsg };
             Native.AppBarMessage(0, ref abd);
@@ -233,6 +237,8 @@ namespace Deskmate
                         (Native.GetWindowLong(hwnd, -20) & Native.WS_EX_TOPMOST) != 0 &&
                         !Native.IsFullscreenWindow(hwnd, monitorHandle) && !ExceptHidden()) RaiseIsland();
                     RefreshComboPause();
+                    // The new front window's input language is its own, not a change
+                    if (rawKeys && locksSoon != null) { locksSoon.Stop(); locksSoon.Start(); }
                 }
                 if (evt == DockSwitchStart || evt == DockSwitchEnd) UpdateDockSwitch(evt == DockSwitchStart, hwnd);
                 fsTimer.Stop(); fsTimer.Start(); NudgeFrost(); NudgeDock();
@@ -418,6 +424,7 @@ namespace Deskmate
             if (RapatOn) AbortRapat();
             FlushFocusStats();
             if (islandBackdrop != null) { islandBackdrop.Dispose(); islandBackdrop = null; }
+            if (cachedBackdropPath != null) { cachedBackdropPath.Dispose(); cachedBackdropPath = null; }
             DisposeControls();
             if (tray != null) { tray.Visible = false; tray.Dispose(); }
             base.OnFormClosed(e);
@@ -445,6 +452,10 @@ namespace Deskmate
                 case MotionFrameMsg:
                     MotionFrame();
                     return;
+                case 0x0047: // WM_WINDOWPOSCHANGED: keep GPU glass backdrop glued immediately behind the island
+                    base.WndProc(ref m);
+                    if (islandBackdrop != null && GpuGlassOn && windowShown && !dormant) islandBackdrop.SyncOrder(Handle);
+                    return;
                 case 0x0084: // WM_NCHITTEST: HTTRANSPARENT where nothing is drawn for the pointer
                     if (!OwnsPixel(new Point((short)(m.LParam.ToInt64() & 0xFFFF), (short)((m.LParam.ToInt64() >> 16) & 0xFFFF)))) { ThroughMargin(true); m.Result = (IntPtr)(-1); return; }
                     break;
@@ -468,6 +479,9 @@ namespace Deskmate
                     return;
                 case 0x0219: // WM_DEVICECHANGE
                     OnDeviceChange(m.WParam, m.LParam);
+                    break;
+                case 0x00FF: // WM_INPUT: keystrokes for lock keys, input language and Alt+Tab
+                    OnRawKey(m.LParam);
                     break;
                 case 0x031D: // WM_CLIPBOARDUPDATE
                     OnClipboardUpdate();

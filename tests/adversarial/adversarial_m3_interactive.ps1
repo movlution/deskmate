@@ -153,15 +153,14 @@ Describe "Adversarial Suite M3: Island HUD & Interactive State Stress Testing" {
         }
     }
 
-    It "S1.05: Static verification of OnGlass() and p.Shadow coverage in src/Island.cs" {
-        $islandSrc = Get-Content (Join-Path $PSScriptRoot "..\..\src\Island.cs") -Raw
+    It "S1.05: Static verification of OnGlass() and p.Shadow coverage in src/IslandRender.cs" {
+        $islandSrc = Get-Content (Join-Path $PSScriptRoot "..\..\src\IslandRender.cs") -Raw
         
-        # Verify lines 805, 847, 868, 872, 1243, 1246
-        Assert-True ($islandSrc -match "p\.T\s*=\s*GlassOn\s*\?\s*Ink\.Base\.OnGlass\(\)\s*:\s*Ink\.Base;") "Line 805/872 must assign OnGlass to p.T"
-        Assert-True ($islandSrc -match "DrawContent\(now,\s*GlassOn\s*\?\s*Ink\.Base\.OnGlass\(\)\s*:\s*Ink\.Base") "Line 847 must pass OnGlass to DrawContent"
-        Assert-True ($islandSrc -match "DrawContent\(now,\s*GlassOn\s*\?\s*Ink\.Flip\.OnGlass\(\)\s*:\s*Ink\.Flip") "Line 868 must pass Flip.OnGlass to DrawContent"
-        Assert-True ($islandSrc -match "if\s*\(GlassOn\s*&&\s*tone\s*!=\s*null\)\s*tone\s*=\s*tone\.OnGlass\(\);") "Line 1243 must defensively invoke OnGlass"
-        Assert-True ($islandSrc -match "p\.Shadow\s*=\s*GlassOn\s*&&\s*!LiquidOn\s*&&\s*tone\.Bg\.R\s*<\s*128\s*&&\s*current\s*!=\s*View\.Panel;") "Line 1246 must enable text drop shadow on pill"
+        Assert-True ($islandSrc -match "p\.T\s*=\s*GlassOn\s*\?\s*Ink\.Base\.OnGlass\(\)\s*:\s*Ink\.Base;") "IslandRender must assign OnGlass to p.T"
+        Assert-True ($islandSrc -match "DrawContent\(now,\s*GlassOn\s*\?\s*Ink\.Base\.OnGlass\(\)\s*:\s*Ink\.Base") "IslandRender must pass OnGlass to DrawContent"
+        Assert-True ($islandSrc -match "DrawContent\(now,\s*GlassOn\s*\?\s*Ink\.Flip\.OnGlass\(\)\s*:\s*Ink\.Flip") "IslandRender must pass Flip.OnGlass to DrawContent"
+        Assert-True ($islandSrc -match "if\s*\(GlassOn\s*&&\s*tone\s*!=\s*null\)\s*tone\s*=\s*tone\.OnGlass\(\);") "IslandRender must defensively invoke OnGlass"
+        Assert-True ($islandSrc -match "p\.Shadow\s*=\s*GlassOn\s*&&\s*\(GlassRecipe\.NeedsShadow\(Kind\)\s*\|\|\s*\(Kind\s*!=\s*GlassKind\.Liquid\s*&&\s*tone\.Bg\.R\s*<\s*128\s*&&\s*current\s*!=\s*View\.Panel\)\);") "IslandRender must enable text drop shadow on dark glass recipes/pills"
     }
 
 
@@ -169,16 +168,16 @@ Describe "Adversarial Suite M3: Island HUD & Interactive State Stress Testing" {
     # SUITE 2: Glass Pill Elevation Shadow (H <= 60) Stress Verification
     # =========================================================================
 
-    It "S2.01: Evaluates elevation shadow condition and strength factors in Island.cs" {
-        $islandSrc = Get-Content (Join-Path $PSScriptRoot "..\..\src\Island.cs") -Raw
+    It "S2.01: Evaluates elevation shadow condition and strength factors in IslandRender.cs" {
+        $islandSrc = Get-Content (Join-Path $PSScriptRoot "..\..\src\IslandRender.cs") -Raw
 
         # Check shadowStr logic
         $pattern = "float\s+shadowStr\s*=\s*\(GlassOn\s*&&\s*H\s*<=\s*60\)\s*\?\s*\(Ink\.Light\s*\?\s*0\.45f\s*:\s*0\.35f\)\s*:\s*1f;"
-        Assert-True ($islandSrc -match $pattern) "Island.cs must compute subtle elevation shadow (0.35/0.45) for GlassOn && H <= 60"
+        Assert-True ($islandSrc -match $pattern) "IslandRender.cs must compute subtle elevation shadow (0.35/0.45) for GlassOn && H <= 60"
         
         # Check bubble shadow scaling
         $bubblePattern = "if\s*\(!bubbleRect\.IsEmpty\)\s*DrawShadow\(bubbleRect,\s*br,\s*\(GlassOn\s*&&\s*H\s*<=\s*60\)\s*\?\s*0\.3f\s*:\s*0\.7f\);"
-        Assert-True ($islandSrc -match $bubblePattern) "Island.cs must scale bubble shadow down to 0.3f when GlassOn && H <= 60"
+        Assert-True ($islandSrc -match $bubblePattern) "IslandRender.cs must scale bubble shadow down to 0.3f when GlassOn && H <= 60"
     }
 
     It "S2.02: Empirically renders elevation shadow at strength 0.35f and verifies non-zero spread" {
@@ -292,9 +291,9 @@ Describe "Adversarial Suite M3: Island HUD & Interactive State Stress Testing" {
     # =========================================================================
 
     It "S3.01: Evaluates breath formula under Anim.Reduced == true (strictly 0.75f, 0 Hz frequency)" {
-        $islandSrc = Get-Content (Join-Path $PSScriptRoot "..\..\src\Island.cs") -Raw
+        $islandSrc = Get-Content (Join-Path $PSScriptRoot "..\..\src\IslandRender.cs") -Raw
         $haloPattern = "float\s+breath\s*=\s*Anim\.Reduced\s*\?\s*0\.75f\s*:\s*0\.55f\s*\+\s*0\.45f\s*\*\s*\(float\)Math\.Sin\(clock\.Elapsed\.TotalSeconds\s*\*\s*Math\.PI\s*\*\s*1\.3\);"
-        Assert-True ($islandSrc -match $haloPattern) "Island.cs line 1143 must use 0.75f static breath when Anim.Reduced is true"
+        Assert-True ($islandSrc -match $haloPattern) "IslandRender.cs must use 0.75f static breath when Anim.Reduced is true"
 
         # Mathematical simulation across diverse timestamps
         $animReduced = $true

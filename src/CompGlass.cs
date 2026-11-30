@@ -116,7 +116,7 @@ namespace Deskmate
                 int hr = D3D11CreateDevice(IntPtr.Zero, 1, IntPtr.Zero, 0x20, IntPtr.Zero, 0, 7, out d3dDev, out fl, out d3dCtx);
                 if (hr != 0) throw new COMException("D3D11CreateDevice", hr);
                 Guid iidDxgi = IID_IDXGIDevice;
-                hr = Marshal.QueryInterface(d3dDev, ref iidDxgi, out dxgiDev);
+                hr = Marshal.QueryInterface(d3dDev, in iidDxgi, out dxgiDev);
                 if (hr != 0) throw new COMException("IDXGIDevice", hr);
                 hr = D2D1CreateDevice(dxgiDev, IntPtr.Zero, out d2dDev);
                 if (hr != 0) throw new COMException("D2D1CreateDevice", hr);
@@ -299,7 +299,11 @@ namespace Deskmate
                 public SpriteVisual Visual;
                 public CompositionRoundedRectangleGeometry Geo;
                 public CompositionGeometricClip Clip;
+                public bool Visible;
+                public float LastX, LastY, LastW, LastH, LastR, LastRootW, LastRootH;
             }
+
+            const uint SwpNoRedraw = 0x0008;
 
             DesktopWindowTarget target;
             ContainerVisual root;
@@ -312,12 +316,14 @@ namespace Deskmate
 
             Bitmap maskBmp;
             Graphics maskG;
-            int maskW, maskH;
+            int maskW, maskH, lastRootW = -1, lastRootH = -1;
             string lastMaskKey = "";
             Rectangle lastBounds;
-            bool shown, disposed;
+            bool shown, disposed, maskVisOn;
             float lastBlur = -1, lastSat = -1, lastOp = -1;
             Color lastTint;
+            float lastMaskBlur = -1, lastMaskSat = -1;
+            Color lastMaskTint;
 
             Rectangle pillRegion;
             int pillDiameter = -1;
@@ -401,7 +407,7 @@ namespace Deskmate
             {
                 if (disposed || !shown || Handle == IntPtr.Zero || ownerHwnd == IntPtr.Zero) return;
                 if (Native.GetWindow(ownerHwnd, Native.GW_HWNDNEXT) != Handle)
-                    Native.SetWindowPos(Handle, ownerHwnd, lastBounds.X, lastBounds.Y, lastBounds.Width, lastBounds.Height, Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW);
+                    Native.SetWindowPos(Handle, ownerHwnd, lastBounds.X, lastBounds.Y, lastBounds.Width, lastBounds.Height, Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW | SwpNoRedraw);
             }
 
             public void Sync(
@@ -426,44 +432,59 @@ namespace Deskmate
 
                 EnsureCreated();
                 if (clipToPill) ClipToPill(pillList[0], bounds.Size);
-                if (!shown || lastBounds != bounds || Native.GetWindow(ownerHwnd, Native.GW_HWNDNEXT) != Handle)
-                {
-                    Native.SetWindowPos(Handle, ownerHwnd, bounds.X, bounds.Y, bounds.Width, bounds.Height, Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW);
-                    lastBounds = bounds;
-                    shown = true;
-                }
 
-                root.Size = new Vector2(bounds.Width, bounds.Height);
+                if (lastRootW != bounds.Width || lastRootH != bounds.Height)
+                {
+                    root.Size = new Vector2(bounds.Width, bounds.Height);
+                    lastRootW = bounds.Width;
+                    lastRootH = bounds.Height;
+                }
                 float op = spec.Opacity < 0f ? 0f : spec.Opacity > 1f ? 1f : spec.Opacity;
                 if (Math.Abs(op - lastOp) > 0.002f) { root.Opacity = op; lastOp = op; }
-                root.IsVisible = true;
+                if (!shown) root.IsVisible = true;
 
                 float blur = Math.Max(2f, Math.Min(48f, spec.Blur));
                 float sat = Math.Max(0.5f, Math.Min(2.0f, spec.Saturation));
-                bool blurChanged = Math.Abs(blur - lastBlur) > 0.05f;
-                bool satChanged = Math.Abs(sat - lastSat) > 0.01f;
-                bool tintChanged = spec.Tint.ToArgb() != lastTint.ToArgb();
 
                 if (customPath != null)
                 {
-                    for (int i = 0; i < pills.Count; i++) pills[i].Visual.IsVisible = false;
                     EnsureMask(bounds.Width, bounds.Height);
-                    ApplyBrushProps(maskBrush, blur, sat, spec.Tint, true);
-                    maskVisual.Size = root.Size;
-                    maskVisual.IsVisible = true;
+                    if (Math.Abs(blur - lastMaskBlur) > 0.05f || Math.Abs(sat - lastMaskSat) > 0.01f || spec.Tint.ToArgb() != lastMaskTint.ToArgb())
+                    {
+                        ApplyBrushProps(maskBrush, blur, sat, spec.Tint, true);
+                        lastMaskBlur = blur; lastMaskSat = sat; lastMaskTint = spec.Tint;
+                    }
                     string key = bounds.Width + "x" + bounds.Height + "|" + maskKey;
-                    if (key != lastMaskKey && RenderMask(bounds.Width, bounds.Height, customPath, customExtra, scale))
+                    bool maskReady = key == lastMaskKey;
+                    if (!maskReady && RenderMask(bounds.Width, bounds.Height, customPath, customExtra, scale))
+                    {
                         lastMaskKey = key;
+                        maskReady = true;
+                    }
+                    if (maskReady)
+                    {
+                        maskVisual.Size = root.Size;
+                        if (!maskVisOn) { maskVisual.IsVisible = true; maskVisOn = true; }
+                        for (int i = 0; i < pills.Count; i++)
+                            if (pills[i].Visible) { pills[i].Visual.IsVisible = false; pills[i].Visible = false; }
+                    }
                 }
                 else
                 {
-                    if (maskVisual != null) maskVisual.IsVisible = false;
-                    if (blurChanged || satChanged || tintChanged)
+                    if (Math.Abs(blur - lastBlur) > 0.05f || Math.Abs(sat - lastSat) > 0.01f || spec.Tint.ToArgb() != lastTint.ToArgb())
                     {
                         ApplyBrushProps(clipBrush, blur, sat, spec.Tint, false);
                         lastBlur = blur; lastSat = sat; lastTint = spec.Tint;
                     }
                     SyncPills(pillList, pillCount);
+                    if (maskVisual != null && maskVisOn) { maskVisual.IsVisible = false; maskVisOn = false; }
+                }
+
+                if (!shown || lastBounds != bounds || Native.GetWindow(ownerHwnd, Native.GW_HWNDNEXT) != Handle)
+                {
+                    Native.SetWindowPos(Handle, ownerHwnd, bounds.X, bounds.Y, bounds.Width, bounds.Height, Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW | SwpNoRedraw);
+                    lastBounds = bounds;
+                    shown = true;
                 }
             }
 
@@ -485,23 +506,40 @@ namespace Deskmate
                     var clip = compositor.CreateGeometricClip(geo);
                     v.Clip = clip;
                     root.Children.InsertAtTop(v);
-                    pills.Add(new PillLayer { Visual = v, Geo = geo, Clip = clip });
+                    pills.Add(new PillLayer { Visual = v, Geo = geo, Clip = clip, Visible = true, LastW = -1 });
                 }
+                float rw = lastRootW, rh = lastRootH;
                 for (int i = 0; i < pills.Count; i++)
                 {
                     var pl = pills[i];
                     if (i >= count || list == null || list[i].W <= 0.5f || list[i].H <= 0.5f)
                     {
-                        pl.Visual.IsVisible = false;
+                        if (pl.Visible) { pl.Visual.IsVisible = false; pl.Visible = false; }
                         continue;
                     }
                     var s = list[i];
                     float rad = Math.Max(0f, Math.Min(s.Radius, Math.Min(s.W, s.H) * 0.5f));
-                    pl.Visual.Size = root.Size;
-                    pl.Geo.Offset = new Vector2(s.X, s.Y);
-                    pl.Geo.Size = new Vector2(s.W, s.H);
-                    pl.Geo.CornerRadius = new Vector2(rad, rad);
-                    pl.Visual.IsVisible = true;
+                    if (pl.LastRootW != rw || pl.LastRootH != rh)
+                    {
+                        pl.Visual.Size = new Vector2(rw, rh);
+                        pl.LastRootW = rw; pl.LastRootH = rh;
+                    }
+                    if (Math.Abs(pl.LastX - s.X) > 0.05f || Math.Abs(pl.LastY - s.Y) > 0.05f)
+                    {
+                        pl.Geo.Offset = new Vector2(s.X, s.Y);
+                        pl.LastX = s.X; pl.LastY = s.Y;
+                    }
+                    if (Math.Abs(pl.LastW - s.W) > 0.05f || Math.Abs(pl.LastH - s.H) > 0.05f)
+                    {
+                        pl.Geo.Size = new Vector2(s.W, s.H);
+                        pl.LastW = s.W; pl.LastH = s.H;
+                    }
+                    if (Math.Abs(pl.LastR - rad) > 0.05f)
+                    {
+                        pl.Geo.CornerRadius = new Vector2(rad, rad);
+                        pl.LastR = rad;
+                    }
+                    if (!pl.Visible) { pl.Visual.IsVisible = true; pl.Visible = true; }
                 }
             }
 

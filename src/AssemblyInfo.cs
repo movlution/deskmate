@@ -1,4 +1,7 @@
 using System.Reflection;
+using System.Runtime.Versioning;
+
+[assembly: SupportedOSPlatform("windows10.0.19041.0")]
 
 // File properties shown by Windows
 [assembly: AssemblyTitle("Deskmate")]

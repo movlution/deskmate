@@ -235,7 +235,7 @@ namespace Deskmate
                 canvas = new Bitmap(w, h, w * 4, PixelFormat.Format32bppPArgb, bits);
                 g = Graphics.FromImage(canvas);
                 g.SmoothingMode = SmoothingMode.AntiAlias;
-                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
+                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
                 g.InterpolationMode = InterpolationMode.HighQualityBilinear;
                 g.PixelOffsetMode = PixelOffsetMode.HighQuality;
                 p.G = g;

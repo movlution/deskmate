@@ -139,8 +139,8 @@ namespace Deskmate
             AddHit(box, "convPick", PickConvertFiles);
             bool hover = Hover("convPick");
             p.FillRound(box, Ink.RadiusModule, Pressed("convPick") ? p.T.FillPressed : hover ? p.T.FillHover : p.T.Fill);
-            using (var pen = new Pen(Ink.A(p.T.Text, (hover ? 0.42f : 0.22f) * p.Alpha), 1.4f) { DashPattern = new[] { 4f, 3f } })
-            using (var path = Ink.Round(RectangleF.Inflate(box, -6, -6), 17)) g.DrawPath(pen, path);
+            using (var path = Ink.Round(RectangleF.Inflate(box, -6, -6), 17))
+                g.DrawPath(KitInk.DashPenOf(Ink.A(p.T.Text, (hover ? 0.42f : 0.22f) * p.Alpha), 1.4f, 4f, 3f), path);
             convArt = new RectangleF(box.X + 18, box.Y + 14, 150, box.Height - 28);
             if (convHeroPaint == null) convHeroPaint = PaintConvertArt;
             LiveRect(convArt, convHeroPaint);

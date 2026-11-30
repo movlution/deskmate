@@ -15,8 +15,8 @@ namespace Deskmate
         [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SystemParametersInfoW")]
         static extern bool SpiGetString(uint action, uint size, StringBuilder buf, uint ini);
 
-        readonly System.Windows.Forms.Timer wallDebounce = new System.Windows.Forms.Timer { Interval = 800 };
-        readonly System.Windows.Forms.Timer wallPoll = new System.Windows.Forms.Timer { Interval = 5000 };
+        readonly Timer wallDebounce = new Timer { Interval = 800 };
+        readonly Timer wallPoll = new Timer { Interval = 5000 };
         bool wallHooked;
         int wallBusy, wallGlassGen;
         // Dominant wallpaper hue, as read; null for greys
@@ -31,7 +31,7 @@ namespace Deskmate
 
         bool WallSyncOn { get { return settings.GetBool("wall.sync", false) && !CustomOn && !Ink.HighContrast; } }
         // Calm reads the wallpaper hue for window canvases even without wall.sync
-        bool WallWanted { get { return settings.GetBool("wall.sync", false) || MaterialName == "calm"; } }
+        bool WallWanted { get { return settings.GetBool("wall.sync", false) || (!Ink.Tactile && MaterialName == "calm"); } }
         // Software glass uses the wallpaper tint, never the window behind it
         bool WallGlassOn { get { return WallSyncOn && WallBackdrop.Ready; } }
 
@@ -195,7 +195,7 @@ namespace Deskmate
             Ink.VeilTint = veil;
 
             // Calm windows (Settings, editors) take a quiet canvas in the wallpaper hue
-            Color? canvas = MaterialName == "calm" && !CustomOn && wallPick.HasValue ? (Color?)CalmCanvas(wallPick.Value, Ink.Light) : null;
+            Color? canvas = !Ink.Tactile && MaterialName == "calm" && !CustomOn && wallPick.HasValue ? (Color?)CalmCanvas(wallPick.Value, Ink.Light) : null;
             bool canvasChanged = KitInk.Canvas != canvas;
             if (canvasChanged) { KitInk.Canvas = canvas; veilChanged = true; }
 

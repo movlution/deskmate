@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
@@ -118,6 +119,7 @@ namespace Deskmate
             }
 
             // Answers stay longer than chat lines; hovering still holds them
+            [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
             public double Seconds { set { remainingSec = value; } }
 
             public static Rectangle BoundsAbove(Rectangle area, Point anchor, Size size, int margin)
@@ -167,30 +169,8 @@ namespace Deskmate
                 KitInk.Smooth(g);
                 float inset = Math.Max(0.75f, 0.85f * scale);
                 var bodyRect = new RectangleF(inset, inset, ClientSize.Width - 2 * inset, bodyH - 2 * inset);
-                KitInk.StrokeRound(g, bodyRect, Math.Max(0, Px(Ink.RadiusCard) - inset), rim, Math.Max(1f, scale));
-                if (tailRoot >= 0 && tailAt >= 0)
-                {
-                    int half = Px(9);
-                    float joinY = bodyH - inset;
-                    float endY = ClientSize.Height - 1 - inset;
-                    using (var notch = new GraphicsPath())
-                    {
-                        notch.AddBezier(tailRoot - half + inset, joinY - Px(3), tailRoot - Px(3), joinY + Px(1),
-                            tailAt - Px(3), endY - Px(1), tailAt, endY);
-                        notch.AddBezier(tailAt, endY, tailAt + Px(3), endY - Px(1),
-                            tailRoot + Px(3), joinY + Px(1), tailRoot + half - inset, joinY - Px(3));
-                        notch.CloseFigure();
-                        g.FillPath(KitInk.BrushOf(BackColor), notch);
-                    }
-                    using (var leg = new GraphicsPath())
-                    {
-                        leg.AddBezier(tailRoot - half + inset * 0.5f, joinY, tailRoot - Px(3), joinY + Px(1.5f),
-                            tailAt - Px(3), endY - Px(1), tailAt, endY);
-                        leg.AddBezier(tailAt, endY, tailAt + Px(3), endY - Px(1),
-                            tailRoot + Px(3), joinY + Px(1.5f), tailRoot + half - inset * 0.5f, joinY);
-                        g.DrawPath(KitInk.PenOf(rim, Math.Max(1f, scale)), leg);
-                    }
-                }
+                SkiaKit.DrawSpeechBubble(g, bodyRect, Math.Max(0, Px(Ink.RadiusCard) - inset), BackColor, rim, Math.Max(1f, scale),
+                    tailRoot, tailAt, Px(9), bodyH - inset, ClientSize.Height - 1 - inset, scale);
             }
 
             protected override CreateParams CreateParams

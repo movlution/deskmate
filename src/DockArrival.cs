@@ -19,9 +19,8 @@ namespace Deskmate
             const float SheenTilt = 14f;
 
             readonly Stopwatch clock = new Stopwatch();
-            LinearGradientBrush sheen;
-            float sheenW;
-            Color tint;
+            Color sheenColor, tint;
+            float sheenW, sheenPeak;
             bool hasTint;
 
             public bool Active { get; private set; }
@@ -37,18 +36,11 @@ namespace Deskmate
                 if (Juice <= 0f) return false;
                 hasTint = tintSource != null && HuePick(tintSource, out tint);
                 // Low enough that Faint text keeps its floor under the band
-                float peak = Math.Min(0.07f, 0.045f * Juice);
+                sheenPeak = Math.Min(0.07f, 0.045f * Juice);
                 Color c = Ink.Sheen(255);
                 if (hasTint) c = Ink.Mix(c, tint, 0.3f);
+                sheenColor = c;
                 sheenW = width * 0.45f;
-                // Gradient brushes cannot clamp: the tile is longer than any sweep, so no second band shows
-                float span = 2f * (width + (float)Math.Tan(SheenTilt * Math.PI / 180) * height + 2f * sheenW);
-                sheen = new LinearGradientBrush(new RectangleF(0, 0, span, 64), Color.Transparent, Color.Transparent, LinearGradientMode.Horizontal);
-                sheen.InterpolationColors = new ColorBlend(4)
-                {
-                    Colors = new[] { Color.FromArgb(0, c), Color.FromArgb((int)(peak * 255), c), Color.FromArgb(0, c), Color.FromArgb(0, c) },
-                    Positions = new[] { 0f, sheenW / 2f / span, sheenW / span, 1f }
-                };
                 clock.Restart();
                 Active = true;
                 return true;
@@ -61,7 +53,7 @@ namespace Deskmate
             {
                 Active = false;
                 hasTint = false;
-                if (sheen != null) { sheen.Dispose(); sheen = null; }
+                sheenPeak = 0f;
             }
 
             public void Dispose() { End(); }
@@ -95,29 +87,23 @@ namespace Deskmate
             // Under the content, so text keeps its contrast; one pass, never repeated
             public void Sheen(Graphics g, GraphicsPath clip, float w, float h)
             {
-                if (!Active || sheen == null) return;
+                if (!Active || sheenPeak <= 0f) return;
                 SheenAt(g, clip, w, h, (float)((Elapsed - SheenFrom) / SheenSecs));
             }
 
             void SheenAt(Graphics g, GraphicsPath clip, float w, float h, float t)
             {
-                if (t <= 0f || t >= 1f) return;
+                if (t <= 0f || t >= 1f || sheenPeak <= 0f) return;
                 // Tilted, so the lower end of the band trails the top by reach; both ends start and finish clear of the card
                 float reach = (float)Math.Tan(SheenTilt * Math.PI / 180) * h;
                 float x = Ease.Lerp(-sheenW * 1.05f, w + reach + 4f, Ease.InOutCubic(t));
-                var st = g.Save();
-                g.SetClip(clip, CombineMode.Intersect);
-                sheen.ResetTransform();
-                sheen.RotateTransform(SheenTilt);
-                sheen.TranslateTransform(x, 0, MatrixOrder.Append);
                 // The colour lives in a tilted strip; filling the whole card spent half the pass on clear pixels
                 float run = sheenW / (float)Math.Cos(SheenTilt * Math.PI / 180) + 2f;
                 sheenBand[0] = new PointF(x - 1f, 0);
                 sheenBand[1] = new PointF(x + run, 0);
                 sheenBand[2] = new PointF(x + run - reach, h);
                 sheenBand[3] = new PointF(x - 1f - reach, h);
-                g.FillPolygon(sheen, sheenBand);
-                g.Restore(st);
+                SkiaKit.DrawArrivalSheen(g, clip, w, h, sheenColor, sheenPeak, sheenW, x, SheenTilt, true, sheenBand);
             }
         }
     }

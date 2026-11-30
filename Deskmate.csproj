@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <UseWPF>true</UseWPF>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <PlatformTarget>x64</PlatformTarget>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <ApplicationManifest>src\app.manifest</ApplicationManifest>
+    <ApplicationIcon>src\Deskmate.ico</ApplicationIcon>
+    <AssemblyName>Deskmate</AssemblyName>
+    <RootNamespace>Deskmate</RootNamespace>
+    <DefineConstants>$(DefineConstants);HAS_SKIA</DefineConstants>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="src\*.cs" />
+    <Compile Include="$(ExtraCompile)" Condition="'$(ExtraCompile)' != ''" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="src\Deskmate.ico" LogicalName="Deskmate.ico" />
+    <EmbeddedResource Include="src\SettingsIcons.png" LogicalName="SettingsIcons.png" />
+    <EmbeddedResource Include="src\SettingsScenes.png" LogicalName="SettingsScenes.png" />
+    <EmbeddedResource Include="src\DockIcons.png" LogicalName="DockIcons.png" />
+    <EmbeddedResource Include="src\fonts\Inter-Regular.ttf" LogicalName="Inter-Regular.ttf" />
+    <EmbeddedResource Include="src\fonts\Inter-Medium.ttf" LogicalName="Inter-Medium.ttf" />
+    <EmbeddedResource Include="src\fonts\Inter-SemiBold.ttf" LogicalName="Inter-SemiBold.ttf" />
+    <EmbeddedResource Include="src\fonts\Inter-Bold.ttf" LogicalName="Inter-Bold.ttf" />
+    <EmbeddedResource Include="src\fonts\Inter-Italic.ttf" LogicalName="Inter-Italic.ttf" />
+    <EmbeddedResource Include="src\fonts\Inter-BoldItalic.ttf" LogicalName="Inter-BoldItalic.ttf" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="SkiaSharp" Version="4.158.0" />
+    <PackageReference Include="System.Management" Version="10.0.0" />
+  </ItemGroup>
+</Project>

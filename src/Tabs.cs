@@ -707,7 +707,7 @@ namespace Deskmate
                 try
                 {
                     bg.SmoothingMode = SmoothingMode.AntiAlias;
-                    bg.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
+                    bg.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
                     bg.PixelOffsetMode = PixelOffsetMode.HighQuality;
                     bg.ScaleTransform(scale, scale);
                     g = bg;
@@ -739,22 +739,21 @@ namespace Deskmate
             g.ScaleTransform(TabGlyph, TabGlyph);
             cx = 0;
             cy = 0;
-            var pen = p.P(c, 1.7f);
             switch (i)
             {
                 case PageHome:
                     // Overview: a 2x2 grid of tiles
                     for (int gy = 0; gy < 2; gy++)
                         for (int gx = 0; gx < 2; gx++)
-                            using (var tile = Ink.Round(new RectangleF(cx - 7.5f + gx * 8.5f, cy - 7.5f + gy * 8.5f, 6.5f, 6.5f), 2f)) g.DrawPath(p.P(c, 1.5f), tile);
+                            p.StrokeRound(new RectangleF(cx - 7.5f + gx * 8.5f, cy - 7.5f + gy * 8.5f, 6.5f, 6.5f), 2f, c, 1.5f);
                     break;
                 case PageClass:
                     p.Icon('\uE821', 15f, c, cx, cy);
                     break;
                 case PageShelf:
                     // Tray with a lip
-                    using (var tray = Ink.Round(new RectangleF(cx - 8, cy - 5.5f, 16, 12), 3.5f)) g.DrawPath(pen, tray);
-                    g.DrawLines(pen, new[] { new PointF(cx - 8, cy + 0.5f), new PointF(cx - 3.2f, cy + 0.5f), new PointF(cx - 2, cy + 2.6f), new PointF(cx + 2, cy + 2.6f), new PointF(cx + 3.2f, cy + 0.5f), new PointF(cx + 8, cy + 0.5f) });
+                    p.StrokeRound(new RectangleF(cx - 8, cy - 5.5f, 16, 12), 3.5f, c, 1.7f);
+                    p.DrawLines(c, 1.7f, new[] { new PointF(cx - 8, cy + 0.5f), new PointF(cx - 3.2f, cy + 0.5f), new PointF(cx - 2, cy + 2.6f), new PointF(cx + 2, cy + 2.6f), new PointF(cx + 3.2f, cy + 0.5f), new PointF(cx + 8, cy + 0.5f) });
                     break;
                 case PageVoice:
                     p.Icon(Ink.IcoMic, 15f, c, cx, cy);
@@ -767,28 +766,24 @@ namespace Deskmate
                     break;
                 case PageConvert:
                     // Two opposing arrows
-                    g.DrawLine(pen, cx - 7, cy - 3.5f, cx + 7, cy - 3.5f);
-                    g.DrawLines(pen, new[] { new PointF(cx + 3.5f, cy - 7), new PointF(cx + 7, cy - 3.5f), new PointF(cx + 3.5f, cy) });
-                    g.DrawLine(pen, cx + 7, cy + 3.5f, cx - 7, cy + 3.5f);
-                    g.DrawLines(pen, new[] { new PointF(cx - 3.5f, cy), new PointF(cx - 7, cy + 3.5f), new PointF(cx - 3.5f, cy + 7) });
+                    p.DrawLine(c, 1.7f, cx - 7, cy - 3.5f, cx + 7, cy - 3.5f);
+                    p.DrawLines(c, 1.7f, new[] { new PointF(cx + 3.5f, cy - 7), new PointF(cx + 7, cy - 3.5f), new PointF(cx + 3.5f, cy) });
+                    p.DrawLine(c, 1.7f, cx + 7, cy + 3.5f, cx - 7, cy + 3.5f);
+                    p.DrawLines(c, 1.7f, new[] { new PointF(cx - 3.5f, cy), new PointF(cx - 7, cy + 3.5f), new PointF(cx - 3.5f, cy + 7) });
                     break;
                 case PageControl:
                     // Two sliders
-                    g.DrawLine(pen, cx - 7.5f, cy - 3.5f, cx + 7.5f, cy - 3.5f);
-                    g.DrawLine(pen, cx - 7.5f, cy + 3.5f, cx + 7.5f, cy + 3.5f);
+                    p.DrawLine(c, 1.7f, cx - 7.5f, cy - 3.5f, cx + 7.5f, cy - 3.5f);
+                    p.DrawLine(c, 1.7f, cx - 7.5f, cy + 3.5f, cx + 7.5f, cy + 3.5f);
                     p.Circle(cx - 2.5f, cy - 3.5f, 2.6f, c);
                     p.Circle(cx + 3.5f, cy + 3.5f, 2.6f, c);
                     break;
                 case PageMusic:
-                    g.DrawLine(pen, cx - 3.5f, cy + 4.5f, cx - 3.5f, cy - 5.5f);
-                    g.DrawLine(pen, cx + 5.5f, cy + 3f, cx + 5.5f, cy - 7f);
-                    using (var beam = new GraphicsPath())
-                    {
-                        beam.AddPolygon(new[] { new PointF(cx - 4.3f, cy - 5.6f), new PointF(cx + 6.3f, cy - 7.4f), new PointF(cx + 6.3f, cy - 4.4f), new PointF(cx - 4.3f, cy - 2.6f) });
-                        g.FillPath(p.B(c), beam);
-                    }
-                    g.FillEllipse(p.B(c), cx - 8.6f, cy + 2.4f, 5.6f, 4.4f);
-                    g.FillEllipse(p.B(c), cx + 0.4f, cy + 0.9f, 5.6f, 4.4f);
+                    p.DrawLine(c, 1.7f, cx - 3.5f, cy + 4.5f, cx - 3.5f, cy - 5.5f);
+                    p.DrawLine(c, 1.7f, cx + 5.5f, cy + 3f, cx + 5.5f, cy - 7f);
+                    p.FillPolygon(c, new[] { new PointF(cx - 4.3f, cy - 5.6f), new PointF(cx + 6.3f, cy - 7.4f), new PointF(cx + 6.3f, cy - 4.4f), new PointF(cx - 4.3f, cy - 2.6f) });
+                    SkiaKit.DrawEllipseBox(g, new RectangleF(cx - 8.6f, cy + 2.4f, 5.6f, 4.4f), Ink.A(c, p.Alpha));
+                    SkiaKit.DrawEllipseBox(g, new RectangleF(cx + 0.4f, cy + 0.9f, 5.6f, 4.4f), Ink.A(c, p.Alpha));
                     break;
                 case PageAgents:
                     // Spark turns while an agent works
@@ -797,12 +792,12 @@ namespace Deskmate
                     {
                         double a = (spin + k * 45) * Math.PI / 180;
                         float len = k % 2 == 0 ? 8f : 5.2f;
-                        g.DrawLine(p.P(c, 2f), cx + (float)Math.Cos(a) * 1.6f, cy + (float)Math.Sin(a) * 1.6f, cx + (float)Math.Cos(a) * len, cy + (float)Math.Sin(a) * len);
+                        p.DrawLine(c, 2f, cx + (float)Math.Cos(a) * 1.6f, cy + (float)Math.Sin(a) * 1.6f, cx + (float)Math.Cos(a) * len, cy + (float)Math.Sin(a) * len);
                     }
                     break;
                 default:
-                    using (var bubble = Ink.Round(new RectangleF(cx - 8.5f, cy - 7f, 17, 12.5f), 4.6f)) g.DrawPath(pen, bubble);
-                    g.DrawLines(pen, new[] { new PointF(cx - 5.5f, cy + 5.4f), new PointF(cx - 6.8f, cy + 9f), new PointF(cx - 1.8f, cy + 5.4f) });
+                    p.StrokeRound(new RectangleF(cx - 8.5f, cy - 7f, 17, 12.5f), 4.6f, c, 1.7f);
+                    p.DrawLines(c, 1.7f, new[] { new PointF(cx - 5.5f, cy + 5.4f), new PointF(cx - 6.8f, cy + 9f), new PointF(cx - 1.8f, cy + 5.4f) });
                     for (int d = -1; d <= 1; d++) p.Circle(cx + d * 3.6f, cy - 0.8f, 1.15f, c);
                     break;
             }
@@ -811,7 +806,7 @@ namespace Deskmate
 
         // Click always switches; hover may too; the wheel always does
         bool TabsByHover { get { return settings.Get("tabs.trigger", "click") == "hover"; } }
-        readonly System.Windows.Forms.Timer tabHover = new System.Windows.Forms.Timer { Interval = 140 };
+        readonly Timer tabHover = new Timer { Interval = 140 };
         bool tabHoverWired;
 
         // Pointer rests on a tab a moment: open it
@@ -884,16 +879,15 @@ namespace Deskmate
                 if (album)
                 {
                     // Lyrics glyph: ragged text lines
-                    var pen = p.P(c, 1.7f);
-                    g.DrawLine(pen, cx - 7, cy - 5, cx + 7, cy - 5);
-                    g.DrawLine(pen, cx - 7, cy, cx + 3, cy);
-                    g.DrawLine(pen, cx - 7, cy + 5, cx + 5.5f, cy + 5);
+                    p.DrawLine(c, 1.7f, cx - 7, cy - 5, cx + 7, cy - 5);
+                    p.DrawLine(c, 1.7f, cx - 7, cy, cx + 3, cy);
+                    p.DrawLine(c, 1.7f, cx - 7, cy + 5, cx + 5.5f, cy + 5);
                 }
                 else
                 {
                     // Record glyph
-                    g.DrawEllipse(p.P(c, 1.7f), cx - 8, cy - 8, 16, 16);
-                    g.DrawArc(p.P(c, 1.2f), cx - 5, cy - 5, 10, 10, 200, 70);
+                    p.DrawArcRing(new RectangleF(cx - 8, cy - 8, 16, 16), c, 1.7f, Color.Empty, 0f, 0f, 0f);
+                    p.DrawArcRing(new RectangleF(cx - 5, cy - 5, 10, 10), Color.Empty, 0f, c, 1.2f, 200f, 70f);
                     p.Circle(cx, cy, 2f, c);
                 }
             }

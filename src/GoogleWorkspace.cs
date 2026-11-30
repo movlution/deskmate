@@ -46,7 +46,7 @@ namespace Deskmate
             }
             if (r.Status == 403)
             {
-                error = Lang.T("Izin Google Tasks/Drive belum aktif — putuskan lalu sambungkan ulang di Pengaturan › Tugas & Kalender.");
+                error = Lang.T("Izin Google Tasks/Drive belum aktif. Putuskan lalu sambungkan ulang di Pengaturan › Tugas & Kalender.");
                 return r;
             }
             return r;

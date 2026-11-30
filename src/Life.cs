@@ -96,7 +96,7 @@ namespace Deskmate
         void StartUpdateCheck()
         {
             if (!settings.GetBool("update.check", true) || Settings.TestMode) return;
-            var t = new System.Windows.Forms.Timer { Interval = 60000 };
+            var t = new Timer { Interval = 60000 };
             t.Tick += delegate { t.Interval = 24 * 3600 * 1000; CheckUpdate(false); };
             t.Start();
         }

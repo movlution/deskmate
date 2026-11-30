@@ -5,7 +5,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Threading;
 using System.Windows.Forms;
-using WinTimer = System.Windows.Forms.Timer;
+using WinTimer = Deskmate.Timer;
 
 namespace Deskmate
 {

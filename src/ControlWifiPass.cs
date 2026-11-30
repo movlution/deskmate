@@ -5,7 +5,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Threading;
 using System.Windows.Forms;
-using WinTimer = System.Windows.Forms.Timer;
+using WinTimer = Deskmate.Timer;
 
 namespace Deskmate
 {
@@ -16,6 +16,7 @@ namespace Deskmate
             readonly Wifi.Net net;
             readonly Action<Wifi.Net, string> done;
             readonly KitText box = new KitText();
+            readonly Panel eyeHost = new Panel();
             readonly KitButton eye = new KitButton();
             readonly KitButton join = new KitButton { Primary = true };
             readonly KitButton cancel = new KitButton();
@@ -59,7 +60,8 @@ namespace Deskmate
                     if (e.KeyCode == Keys.Escape) { e.SuppressKeyPress = true; Close(); }
                 };
                 Controls.Add(box);
-                Controls.Add(eye);
+                eyeHost.Controls.Add(eye);
+                Controls.Add(eyeHost);
                 Controls.Add(cancel);
                 Controls.Add(join);
                 Deactivate += delegate { if (!IsDisposed) Close(); };
@@ -99,7 +101,9 @@ namespace Deskmate
                 box.SetBounds((int)(28 * s), (int)(well.Y + (well.Height - boxH) / 2), width - (int)(86 * s), (int)boxH);
                 Native.SetCue(box.Handle, Lang.T("Kata sandi"));
                 eye.Font = Ink.Icons(14f * s);
-                eye.SetBounds((int)(well.Right - 4 * s) - eyeD, (int)(well.Y + (well.Height - eyeD) / 2), eyeD, eyeD);
+                eyeHost.BackColor = KitInk.Group;
+                eyeHost.SetBounds((int)(well.Right - 4 * s) - eyeD, (int)(well.Y + (well.Height - eyeD) / 2), eyeD, eyeD);
+                eye.SetBounds(0, 0, eyeD, eyeD);
                 // Dismiss left, confirm right, both on the field's edges
                 int rowY = (int)(well.Bottom + 12 * s), rowH = join.PreferredControlHeight((int)(36 * s), s);
                 int jw = Math.Max((int)(104 * s), TextRenderer.MeasureText(join.Text, join.Font).Width + (int)(32 * s));
@@ -124,8 +128,7 @@ namespace Deskmate
                 float s = Ui;
                 KitInk.Draw(g, Ink.Str(Ink.IcoLock), Ink.Icons(12.5f * s), KitInk.Sub, new RectangleF(head.X, head.Y, 18 * s, head.Height), ContentAlignment.MiddleCenter);
                 KitInk.Draw(g, net.Ssid, Ink.Text(13f * s), KitInk.Text, new RectangleF(head.X + 22 * s, head.Y, head.Width - 22 * s, head.Height), ContentAlignment.MiddleLeft);
-                KitInk.FillRound(g, well, 12 * s, KitInk.Group);
-                KitInk.StrokeRound(g, well, 12 * s, KitInk.Faint, 1.2f);
+                SkiaKit.DrawSquircleBox(g, well, 12 * s, KitInk.Group, Ink.Tactile && !Ink.HighContrast ? KitInk.InkEdge : KitInk.Faint, 1.3f * s);
             }
 
             void Commit()

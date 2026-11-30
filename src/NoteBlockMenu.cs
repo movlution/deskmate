@@ -140,23 +140,26 @@ namespace Deskmate
         void DrawBlock(object sender, DrawItemEventArgs e)
         {
             bool selected = (e.State & DrawItemState.Selected) != 0;
-            using (var background = new SolidBrush(selected ? KitInk.Hover : KitInk.Window))
-                e.Graphics.FillRectangle(background, e.Bounds);
-            if (e.Index < 0) return;
+            bool hc = Ink.HighContrast;
+            Color selectBg = hc ? SystemColors.Highlight : KitInk.Hover;
+            Color selectFg = hc ? SystemColors.HighlightText : KitInk.Text;
+            Color selectSub = hc ? SystemColors.HighlightText : KitInk.Sub;
+            Color outline = hc ? SystemColors.WindowText : Ink.Tactile ? KitInk.InkEdge : Color.Empty;
+            if (e.Index < 0)
+            {
+                SkiaKit.DrawListRow(e.Graphics, e.Bounds, false, false, null, "", "", rowFont, hintFont,
+                    true, false, KitInk.Window, selectBg, KitInk.Text, KitInk.Sub, selectFg, selectSub, Color.Empty);
+                return;
+            }
             var block = results.Items[e.Index] as Block;
             if (block == null)
             {
-                TextRenderer.DrawText(e.Graphics, results.Items[e.Index].ToString(), rowFont, e.Bounds, KitInk.Sub,
-                    TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix);
+                SkiaKit.DrawListRow(e.Graphics, e.Bounds, selected, false, null, results.Items[e.Index].ToString(), "",
+                    rowFont, hintFont, true, false, KitInk.Window, selectBg, KitInk.Text, KitInk.Sub, selectFg, selectSub, outline);
                 return;
             }
-            int iconWidth = (int)(e.Bounds.Height * 1.5f);
-            var icon = new Rectangle(e.Bounds.X, e.Bounds.Y, iconWidth, e.Bounds.Height);
-            var label = new Rectangle(icon.Right, e.Bounds.Y, Math.Max(0, e.Bounds.Width - iconWidth), e.Bounds.Height);
-            TextRenderer.DrawText(e.Graphics, block.Hint, hintFont, icon, KitInk.Sub,
-                TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix);
-            TextRenderer.DrawText(e.Graphics, block.Label, rowFont, label, KitInk.Text,
-                TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            SkiaKit.DrawListRow(e.Graphics, e.Bounds, selected, false, block.Hint, block.Label, "",
+                rowFont, hintFont, false, false, KitInk.Window, selectBg, KitInk.Text, KitInk.Sub, selectFg, selectSub, outline);
         }
 
     }

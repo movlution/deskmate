@@ -125,12 +125,12 @@ namespace Deskmate
 
                 if (pressed && Enabled) r.Offset(0, 0.75f * s);
                 float radius = Radius(r, s);
-                KitInk.FillRound(g, r, radius, bg);
+                SkiaKit.DrawSquircleBox(g, r, radius, bg);
                 KitInk.Draw(g, Text, Font, fg, r, ContentAlignment.MiddleCenter);
                 if (RingOn)
                 {
                     float grow = 2.5f * s;
-                    KitInk.FocusRing(g, RectangleF.Inflate(r, grow, grow), radius + grow, under, s);
+                    SkiaKit.DrawFocusRing(g, RectangleF.Inflate(r, grow, grow), radius + grow, under, s);
                 }
             }
         }
@@ -297,51 +297,22 @@ namespace Deskmate
                 // Subtle unified inner rim around the bubble body and pointer tail.
                 float inset = Math.Max(0.75f, 0.85f * scale);
                 var bodyRect = new RectangleF(inset, inset, ClientSize.Width - 2 * inset, bodyH - 2 * inset);
-                KitInk.StrokeRound(g, bodyRect, Math.Max(0, Px(Ink.RadiusCard) - inset), rim, Math.Max(1f, scale));
-                if (tailRoot >= 0 && tailAt >= 0)
-                {
-                    int half = Px(10);
-                    float joinY = bodyH - inset;
-                    float endY = ClientSize.Height - 1 - inset;
-                    using (var notch = new GraphicsPath())
-                    {
-                        notch.AddBezier(tailRoot - half + inset, joinY - Px(3), tailRoot - Px(3), joinY + Px(1),
-                            tailAt - Px(3), endY - Px(1), tailAt, endY);
-                        notch.AddBezier(tailAt, endY, tailAt + Px(3), endY - Px(1),
-                            tailRoot + Px(3), joinY + Px(1), tailRoot + half - inset, joinY - Px(3));
-                        notch.CloseFigure();
-                        g.FillPath(KitInk.BrushOf(BackColor), notch);
-                    }
-                    using (var leg = new GraphicsPath())
-                    {
-                        leg.AddBezier(tailRoot - half + inset * 0.5f, joinY, tailRoot - Px(3), joinY + Px(1.5f),
-                            tailAt - Px(3), endY - Px(1), tailAt, endY);
-                        leg.AddBezier(tailAt, endY, tailAt + Px(3), endY - Px(1),
-                            tailRoot + Px(3), joinY + Px(1.5f), tailRoot + half - inset * 0.5f, joinY);
-                        g.DrawPath(KitInk.PenOf(rim, Math.Max(1f, scale)), leg);
-                    }
-                }
+                SkiaKit.DrawSpeechBubble(g, bodyRect, Math.Max(0, Px(Ink.RadiusCard) - inset), BackColor, rim, Math.Max(1f, scale),
+                    tailRoot, tailAt, Px(10), bodyH - inset, ClientSize.Height - 1 - inset, scale);
 
-                KitInk.FillRound(g, new RectangleF(pad, Px(16), Px(30), Px(30)), Px(9), sticker);
+                SkiaKit.DrawSquircleBox(g, new RectangleF(pad, Px(16), Px(30), Px(30)), Px(9), sticker);
 
                 var mark = Kind == RemindKind.Drink ? Drop : Kind == RemindKind.Eyes ? Eye : Stretch;
                 // Draw on whole screen pixels so the miniature stays crisp at fractional DPI.
                 int unit = Math.Max(1, (int)Math.Round(2 * scale));
                 int x = pad + Px(15) - 7 * unit / 2, y = Px(31) - 7 * unit / 2;
-                for (int row = 0; row < mark.Length; row++)
-                    for (int col = 0; col < mark[row].Length; col++)
-                    {
-                        char pixel = mark[row][col];
-                        if (pixel == '.') continue;
-                        g.FillRectangle(KitInk.BrushOf(pixel == '#' ? tint : sticker),
-                            x + col * unit, y + row * unit, unit, unit);
-                    }
+                SkiaKit.DrawPixelSprite(g, mark, x, y, unit, tint, sticker);
 
                 if (time == null) return;
                 var track = CountdownTrack();
                 var fill = new RectangleF(track.X, track.Y, track.Width * seconds / (float)WellnessSeconds, track.Height);
-                KitInk.FillRound(g, track, track.Height / 2f, timerTrack);
-                KitInk.FillRound(g, fill, Math.Min(fill.Height, fill.Width) / 2f, tint);
+                SkiaKit.DrawSquircleBox(g, track, track.Height / 2f, timerTrack);
+                SkiaKit.DrawSquircleBox(g, fill, Math.Min(fill.Height, fill.Width) / 2f, tint);
             }
 
             // Clamp the body to the monitor; keep the tail aligned with the pet as it walks.

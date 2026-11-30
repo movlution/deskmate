@@ -16,7 +16,7 @@ namespace Deskmate
         // Forward slashes survive Git Bash
         public static string Command()
         {
-            return "\"" + System.Reflection.Assembly.GetEntryAssembly().Location.Replace('\\', '/') + "\" --statusline";
+            return "\"" + AppExe.Path.Replace('\\', '/') + "\" --statusline";
         }
 
         static bool IsOurs(object line)
@@ -155,7 +155,7 @@ namespace Deskmate
             Save(store);
         }
 
-        // Client path: no JavaScriptSerializer load
+        // Client path: lightweight LiteJson parse
         public static string Previous(string name)
         {
             object store = null;

@@ -311,6 +311,9 @@ namespace Deskmate
 
             // Walking or mid-hop: frames run on vsync
             public bool Moving { get { return Mode == PetMode.Walk || hopT >= 0 || Manipulating; } }
+            // Walking on the ground at a steady speed: the picture changes only when X crosses a pixel
+            public bool PlainWalk { get { return Mode == PetMode.Walk && hopT < 0 && !dockHop && !Manipulating && !throwing && !held && !Playing; } }
+            public double WalkPxPerSec { get { return Speed * Scale; } }
             public bool Holding { get { return held; } }
             public bool Throwing { get { return throwing; } }
             public bool Manipulating { get { return Mode == PetMode.Held; } }
@@ -698,7 +701,7 @@ namespace Deskmate
             static readonly int FrameMsg = Taskbar.RegisterWindowMessage("DeskmatePetFrame");
             readonly PetBrain brain = new PetBrain(Environment.TickCount);
             readonly Stopwatch clock = Stopwatch.StartNew();
-            readonly System.Windows.Forms.Timer rest = new System.Windows.Forms.Timer(), watch = new System.Windows.Forms.Timer { Interval = 1000 };
+            readonly Timer rest = new Timer(), watch = new Timer { Interval = 1000 };
             DockPacer pacer;
             // floor: dock top edge in screen px, or Empty; lane: walkable left edges (X..Right) on ground Y
             Rectangle work, floor, lane;
@@ -1243,6 +1246,9 @@ namespace Deskmate
                 if (petPressed || brain.Moving || climbT >= 0 || (emote != null && emote.Active))
                 {
                     rest.Stop();
+                    // A plain walk moves one pixel every 1000/speed ms; vsync frames in between show the same picture
+                    bool plain = !petPressed && climbT < 0 && (emote == null || !emote.Active) && brain.PlainWalk;
+                    pacer.MinimumFrameMs = plain ? Math.Min(33, Math.Max(5.5, 1000.0 / Math.Max(1, brain.WalkPxPerSec) - 2)) : 5.5;
                     pacer.Want();
                     pacer.Done(true);
                     return;

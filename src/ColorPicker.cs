@@ -177,30 +177,11 @@ namespace Deskmate
 
             protected override void OnPaint(PaintEventArgs e)
             {
-                var g = e.Graphics;
-                KitInk.Smooth(g);
-                g.Clear(KitInk.Window);
-                if (view == null) return;
-                int side = Grab * Zoom;
-                g.InterpolationMode = InterpolationMode.NearestNeighbor;
-                g.PixelOffsetMode = PixelOffsetMode.Half;
-                g.DrawImage(view, new Rectangle(Pad, Pad, side, side));
-
-                // Dual-stroke high-contrast reticle: outer dark stroke + inner light stroke
-                int mid = Pad + (Grab / 2) * Zoom;
-                g.DrawRectangle(KitInk.PenOf(Color.FromArgb(160, 0, 0, 0), 1f), mid - 1, mid - 1, Zoom + 2, Zoom + 2);
-                g.DrawRectangle(KitInk.PenOf(Color.White, 1.5f), mid, mid, Zoom, Zoom);
-
-                // Swatch with theme-aware border
-                g.FillRectangle(KitInk.BrushOf(color), Pad, Pad + side + 7, 14, 14);
-                g.DrawRectangle(KitInk.PenOf(KitInk.Line, 1f), Pad, Pad + side + 7, 14, 14);
-
-                // Type scale token and theme-aware text
-                var f = Ink.Semi(13f);
-                TextRenderer.DrawText(g, Island.HexOf(color), f, new Point(Pad + 20, Pad + side + 5), KitInk.Text);
-
-                // Subtle outline around borderless loupe window
-                g.DrawRectangle(KitInk.PenOf(KitInk.Line, 1f), 0, 0, Width - 1, Height - 1);
+                Color outerReticle = Ink.HighContrast ? SystemColors.WindowText : Ink.Scrim(160);
+                Color innerReticle = Ink.HighContrast ? SystemColors.Window : Ink.Sheen(255);
+                Color border = Ink.HighContrast ? SystemColors.WindowText : Ink.Tactile ? KitInk.InkEdge : KitInk.Line;
+                SkiaKit.DrawLoupe(e.Graphics, Width, Height, view, color, Island.HexOf(color), Ink.Semi(13f),
+                    Pad, Grab, Zoom, KitInk.Window, border, KitInk.Text, outerReticle, innerReticle);
             }
 
             protected override void Dispose(bool disposing)

@@ -62,8 +62,10 @@ namespace Deskmate
                     return true;
                 case Keys.Left:
                 case Keys.Right:
-                    if (current == View.Panel) StepTab(key == Keys.Left ? -1 : 1);
-                    else MoveFocus(key == Keys.Left ? -1 : 1);
+                    int dir = key == Keys.Left ? -1 : 1;
+                    if (NudgeFocused(dir)) return true;
+                    if (current == View.Panel) StepTab(dir);
+                    else MoveFocus(dir);
                     return true;
                 case Keys.Up:
                 case Keys.Down:

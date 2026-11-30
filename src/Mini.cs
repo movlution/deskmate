@@ -3,7 +3,7 @@ using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Forms;
-using WinTimer = System.Windows.Forms.Timer;
+using WinTimer = Deskmate.Timer;
 
 namespace Deskmate
 {
@@ -556,7 +556,7 @@ namespace Deskmate
         void Hair(RectangleF r, float f, Color c)
         {
             p.FillRound(r, r.Height / 2, p.T.Faint);
-            if (f > 0.001f) p.FillRound(r, r.Height / 2, p.Split(r.X, r.Width, r.X + Math.Max(r.Height, r.Width * f), c, Color.Transparent));
+            if (f > 0.001f) p.FillRoundSplit(r, r.Height / 2, r.X + Math.Max(r.Height, r.Width * f), c, Color.Transparent);
         }
 
         // Unknown progress: the line breathes

@@ -77,10 +77,11 @@ namespace Deskmate
                     try { Taskbar.Restore(new Settings()); } catch (Exception) { }
                 };
                 Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
-                // Opt in to .NET 4.8 accessibility, for screen reader notifications
+                // Opt in to modern WinForms accessibility for screen reader notifications
                 AppContext.SetSwitch("Switch.UseLegacyAccessibilityFeatures", false);
                 AppContext.SetSwitch("Switch.UseLegacyAccessibilityFeatures.2", false);
                 AppContext.SetSwitch("Switch.UseLegacyAccessibilityFeatures.3", false);
+                Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
                 Application.Run(new Island());

@@ -234,22 +234,7 @@ namespace Deskmate
 
         static Bitmap BakeBackdrop(Bitmap src, int pw, int ph, Color tone, Color wash)
         {
-            var baked = new Bitmap(pw, ph, PixelFormat.Format32bppPArgb);
-            using (var bg = Graphics.FromImage(baked))
-            using (var soft = Blur(src, Math.Max(8, pw / 8), Math.Max(8, ph / 8)))
-            using (var attr = new ImageAttributes())
-            {
-                attr.SetColorMatrix(new ColorMatrix { Matrix33 = 0.55f });
-                bg.InterpolationMode = InterpolationMode.HighQualityBilinear;
-                bg.PixelOffsetMode = PixelOffsetMode.Half;
-                bg.DrawImage(soft, new Rectangle(0, 0, pw, ph), 0, 0, soft.Width, soft.Height, GraphicsUnit.Pixel, attr);
-                // Cover wash; frost plate inherits it
-                if (wash.A > 0)
-                    using (var wb = new SolidBrush(Color.FromArgb(56, wash))) bg.FillRectangle(wb, 0, 0, pw, ph);
-                using (var lg = new LinearGradientBrush(new RectangleF(0, -1, pw, ph + 2), Ink.A(tone, 0.2f), Ink.A(tone, 0.92f), 90f))
-                    bg.FillRectangle(lg, 0, 0, pw, ph);
-            }
-            return baked;
+            return SkiaKit.BakeMusicBackdrop(src, pw, ph, tone, wash);
         }
 
         // Panel closed: its big bitmaps go
@@ -283,35 +268,6 @@ namespace Deskmate
             }
             finally { src.UnlockBits(a); copy.UnlockBits(b); }
             return copy;
-        }
-
-        // Cheap blur: shrink, then upscale
-        static Bitmap Blur(Bitmap src, int w, int h)
-        {
-            var out1 = new Bitmap(w, h, PixelFormat.Format32bppPArgb);
-            using (var tiny = new Bitmap(10, 10, PixelFormat.Format32bppPArgb))
-            using (var mid = new Bitmap(40, 40, PixelFormat.Format32bppPArgb))
-            {
-                using (var gt = Graphics.FromImage(tiny))
-                {
-                    gt.InterpolationMode = InterpolationMode.HighQualityBilinear;
-                    gt.DrawImage(src, new Rectangle(0, 0, 10, 10));
-                }
-                using (var gm = Graphics.FromImage(mid))
-                {
-                    gm.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                    gm.PixelOffsetMode = PixelOffsetMode.Half;
-                    gm.DrawImage(tiny, new Rectangle(-4, -4, 48, 48));
-                }
-                using (var go = Graphics.FromImage(out1))
-                {
-                    go.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                    go.PixelOffsetMode = PixelOffsetMode.Half;
-                    float side = Math.Max(w, h) * 1.15f;
-                    go.DrawImage(mid, new RectangleF((w - side) / 2, (h - side) / 2, side, side));
-                }
-            }
-            return out1;
         }
 
         void DrawMusicPage(float w, float h, DateTime now)
@@ -529,25 +485,8 @@ namespace Deskmate
             {
                 if (discCache != null) discCache.Dispose();
                 int px = (int)Math.Ceiling(r * 2 * scale) + 2;
-                discCache = new Bitmap(px, px, PixelFormat.Format32bppPArgb);
-                using (var dg = Graphics.FromImage(discCache))
-                {
-                    dg.SmoothingMode = SmoothingMode.AntiAlias;
-                    dg.ScaleTransform(scale, scale);
-                    using (var dp = new Painter { G = dg })
-                    {
-                    float c = r + 1 / scale;
-                    dp.Circle(c, c, r, Color.FromArgb(255, 14, 14, 14));
-                    for (float gr = r * 0.44f; gr < r * 0.97f; gr += 2.6f)
-                        dg.DrawEllipse(dp.P(Color.FromArgb(gr % 7.8f < 2.6f ? 26 : 13, 255, 255, 255), 0.8f), c - gr, c - gr, gr * 2, gr * 2);
-                    using (var sheen = new SolidBrush(Color.FromArgb(30, 255, 255, 255)))
-                    {
-                        dg.FillPie(sheen, c - r, c - r, r * 2, r * 2, -60, 28);
-                        dg.FillPie(sheen, c - r, c - r, r * 2, r * 2, 120, 28);
-                    }
-                    dg.DrawEllipse(dp.P(Color.FromArgb(60, 255, 255, 255), 1f), c - r, c - r, r * 2, r * 2);
-                    }
-                }
+                discCache = SkiaKit.CreateVinylDiscBitmap(px, r, scale, Ink.VinylDisc,
+                    Ink.Sheen(26), Ink.Sheen(13), Ink.Sheen(30), Ink.Sheen(60));
                 discKey = key;
             }
         }
@@ -556,13 +495,7 @@ namespace Deskmate
         {
             var dst = new RectangleF(cx - r - 1 / scale, cy - r - 1 / scale, discCache.Width / scale, discCache.Height / scale);
             if (p.Alpha >= 0.99f) g.DrawImage(discCache, dst);
-            else
-                using (var fade = new ImageAttributes())
-                {
-                    fade.SetColorMatrix(new ColorMatrix { Matrix33 = p.Alpha });
-                    g.DrawImage(discCache, new[] { dst.Location, new PointF(dst.Right, dst.Y), new PointF(dst.X, dst.Bottom) },
-                        new RectangleF(0, 0, discCache.Width, discCache.Height), GraphicsUnit.Pixel, fade);
-                }
+            else SkiaKit.DrawBitmapAlpha(g, discCache, dst, p.Alpha);
             float lr = r * 0.36f;
             // Label spins alone; cover redrawn on top
             LiveRect(new RectangleF(cx - lr, cy - lr, lr * 2, lr * 2), mediaInfo.Playing ? LiveFps : 0, t =>
@@ -576,22 +509,10 @@ namespace Deskmate
         void PaintLabel(float cx, float cy, float lr, float angle, InterpolationMode mode)
         {
             var label = Label(lr);
-            if (label != null)
-            {
-                var st = g.Save();
-                g.TranslateTransform(cx, cy);
-                g.RotateTransform(angle);
-                g.InterpolationMode = InterpolationMode.Bilinear;
-                var attr = new ImageAttributes();
-                attr.SetColorMatrix(new ColorMatrix { Matrix33 = p.Alpha });
-                g.DrawImage(label, new[] { new PointF(-lr, -lr), new PointF(lr, -lr), new PointF(-lr, lr) },
-                    new RectangleF(0, 0, label.Width, label.Height), GraphicsUnit.Pixel, attr);
-                attr.Dispose();
-                g.Restore(st);
-            }
+            if (label != null) SkiaKit.DrawRotatedImage(g, label, cx, cy, lr, angle, p.Alpha);
             else p.Circle(cx, cy, lr, p.T.Sub);
             g.InterpolationMode = mode;
-            p.Circle(cx, cy, 3f, Color.FromArgb(255, 14, 14, 14));
+            p.Circle(cx, cy, 3f, Ink.VinylDisc);
         }
 
         readonly System.Collections.Generic.Dictionary<int, Bitmap> labels = new System.Collections.Generic.Dictionary<int, Bitmap>();
@@ -617,17 +538,7 @@ namespace Deskmate
 
         static Bitmap BakeLabel(Bitmap src, int px)
         {
-            var label = new Bitmap(px, px, PixelFormat.Format32bppPArgb);
-            using (var lg = Graphics.FromImage(label))
-            using (var path = new GraphicsPath())
-            using (var tb = new TextureBrush(src, WrapMode.Clamp))
-            {
-                lg.SmoothingMode = SmoothingMode.AntiAlias;
-                path.AddEllipse(0, 0, px, px);
-                tb.ScaleTransform((float)px / src.Width, (float)px / src.Height);
-                lg.FillPath(tb, path);
-            }
-            return label;
+            return SkiaKit.CreateVinylLabelBitmap(src, px);
         }
 
         // Prebake every cover size off-thread

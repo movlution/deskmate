@@ -30,7 +30,7 @@ namespace Deskmate
             AccessibleName = Lang.T("Catatan");
             var document = new Documents.FlowDocument
             {
-                FontFamily = new Media.FontFamily("Segoe UI"),
+                FontFamily = new Media.FontFamily("Inter, Segoe UI Variable Text, Segoe UI"),
                 FontSize = 14,
                 PagePadding = new Wpf.Thickness(14, 8, 14, 14)
             };

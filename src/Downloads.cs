@@ -23,7 +23,7 @@ namespace Deskmate
         const char IcoDownload = '';
 
         readonly Dictionary<string, Download> downloads = new Dictionary<string, Download>(StringComparer.OrdinalIgnoreCase);
-        readonly System.Windows.Forms.Timer downloadTimer = new System.Windows.Forms.Timer { Interval = 700 };
+        readonly Timer downloadTimer = new Timer { Interval = 700 };
         FileSystemWatcher downloadWatcher;
         string downloadDir;
 

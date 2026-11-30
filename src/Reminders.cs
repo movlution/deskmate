@@ -640,7 +640,7 @@ namespace Deskmate
             Switch(sw, WellIds[i], settings.GetBool(WellKeys[i], false), wellActs[i]);
             string title = i == 0 ? Lang.T("Minum air") : i == 1 ? Lang.T("Istirahat mata 20-20-20") : Lang.T("Peregangan");
             p.Text(title, Ink.Body, p.T.Text, tx, cy, right - tx, StringAlignment.Near);
-            if (separator) p.G.DrawLine(p.P(p.T.Line, 1f), tx, r.Bottom - 0.5f, r.Right - 12, r.Bottom - 0.5f);
+            if (separator) p.DrawLine(p.T.Line, 1f, tx, r.Bottom - 0.5f, r.Right - 12, r.Bottom - 0.5f);
         }
 
         // Dots up to 12, else a bar
@@ -657,7 +657,7 @@ namespace Deskmate
             }
             var bar = new RectangleF(right - 96, cy - 2.5f, 96, 5);
             p.FillRound(bar, 2.5f, p.T.Quaternary);
-            if (n > 0) p.FillRound(bar, 2.5f, p.Split(bar.X, bar.Width, bar.X + bar.Width * n / goal, p.T.Accent, Color.Transparent));
+            if (n > 0) p.FillRoundSplit(bar, 2.5f, bar.X + bar.Width * n / goal, p.T.Accent, Color.Transparent);
             return 96;
         }
     }

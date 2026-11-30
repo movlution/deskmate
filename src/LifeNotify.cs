@@ -14,12 +14,14 @@ namespace Deskmate
 
         void OnVolume(float level, bool mute, bool first)
         {
+            bool recentOwn = !first && (dragId == "ctlVol" || (DateTime.UtcNow - volSetUtc).TotalMilliseconds < 800);
+            if (!first && (dragId == "ctlVol" || (DateTime.UtcNow - volSetUtc).TotalMilliseconds < 350)) return;
             vol = level;
             muted = mute;
             volBar.Target = level;
             volRoller.Set(mute ? "0" : ((int)Math.Round(level * 100)).ToString());
             if (first || !volKnown) { volKnown = true; volBar.Snap(level); return; }
-            if (!expanded) ShowToast(View.Volume, 1.5, 1, false, true);
+            if (!expanded && !recentOwn) ShowToast(View.Volume, 1.5, 1, false, true);
             Kick();
         }
 

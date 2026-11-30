@@ -1,4 +1,4 @@
-param([string]$BinaryPath = 'Deskmate.UIUX.exe')
+param([string]$BinaryPath = 'bin\Release\net10.0-windows10.0.19041.0\Deskmate.dll')
 # Contact sheet of every shared Kit control, dark and light, enabled / disabled / focused.
 # Output: assets\brand\controls-preview.png
 $env:DESKMATE_TEST_BINARY = (Resolve-Path $BinaryPath).Path

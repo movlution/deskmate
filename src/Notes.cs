@@ -216,8 +216,7 @@ namespace Deskmate
                 KitInk.Smooth(g);
                 float s = Ui;
                 // Text well with a quiet focus ring
-                KitInk.FillRound(g, well, 12 * s, KitInk.Group);
-                KitInk.StrokeRound(g, well, 12 * s, KitInk.Faint, 1.2f);
+                SkiaKit.DrawSquircleBox(g, well, 12 * s, KitInk.Group, Ink.Tactile && !Ink.HighContrast ? KitInk.InkEdge : KitInk.Faint, (Ink.Tactile && !Ink.HighContrast ? 1.3f : 1.2f) * s);
                 // One destination: say where it goes
                 if (seg.Items.Length == 1)
                     KitInk.Draw(g, Lang.T("Disimpan ke Rak"), seg.Font, KitInk.Sub,

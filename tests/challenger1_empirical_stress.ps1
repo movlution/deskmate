@@ -65,6 +65,7 @@ function Test-WeakRegistryPruning {
     for ($i = 0; $i -lt $count; $i++) {
         $dummy = [Activator]::CreateInstance($wType)
     }
+    $dummy = $null
 }
 
 Test-WeakRegistryPruning -wType $kitWindowType -count 50

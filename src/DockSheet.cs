@@ -20,6 +20,8 @@ namespace Deskmate
             protected readonly Painter p = new Painter();
             protected float scale = 1, W = 360, H = 400;
             protected string hotId, pressId;
+            bool dragging;
+            PointF downAt;
             string tipText;
             RectangleF tipAt;
             protected bool menuOpen;
@@ -103,6 +105,8 @@ namespace Deskmate
             {
                 if (m.Msg == FrameMsg && FrameMsg != 0) { OnFrame(); return; }
                 base.WndProc(ref m);
+                if (m.Msg == 0x0047 && sheetBackdrop != null && Visible && !leaving)
+                    sheetBackdrop.SyncOrder(Handle);
             }
 
             // Sinks and fades, then closes
@@ -157,12 +161,16 @@ namespace Deskmate
             protected virtual void Backdrop(RectangleF r) { }
             protected virtual void Clicked(string id, MouseButtons button) { }
             protected virtual bool Drag(string id, PointF at) { return false; }
+            protected virtual string DragTarget(string id, PointF from, PointF at) { return null; }
             protected virtual void Wheel(string id, int delta) { }
             protected virtual void HoverMoved(string id) { }
             // Own motion; true while running
             protected virtual bool Animating(float dt) { return false; }
             // App icon whose dominant colour tints the arrival sheen and hairline
             protected virtual Image TintSource() { return null; }
+
+            bool renderQueued;
+            double lastRenderSec = -1;
 
             protected void Animate()
             {
@@ -175,7 +183,23 @@ namespace Deskmate
             {
                 if (IsDisposed) return;
                 if (pacerActive && pacer != null) return;
-                Render();
+                double now = clock.Elapsed.TotalSeconds;
+                if (!renderQueued && (now - lastRenderSec) >= 0.011)
+                {
+                    Render();
+                    return;
+                }
+                if (renderQueued) return;
+                renderQueued = true;
+                try
+                {
+                    BeginInvoke(new Action(delegate
+                    {
+                        renderQueued = false;
+                        if (!IsDisposed && !(pacerActive && pacer != null)) Render();
+                    }));
+                }
+                catch (Exception) { renderQueued = false; }
             }
 
             // Fixed sheets fit their complete layout; a scrolling sheet can offer a shorter viewport.
@@ -223,11 +247,13 @@ namespace Deskmate
                     frost.Request(new Rectangle(baseX, baseY, pw, ph), Ink.Veil, Ink.Light, isle != null ? isle.Kind : GlassKind.Frost, false);
                 }
                 if (Anim.Reduced) open.Snap(1);
-                else { open.Snap(0); open.Target = 1; }
+                else { open.Snap(0.12f); open.Target = 1; }
                 lastStep = DateTime.UtcNow;
                 double tSetup = tw.Elapsed.TotalMilliseconds;
                 Render();
                 double tRender = tw.Elapsed.TotalMilliseconds;
+                // Position and show the GPU glass backdrop before showing the sheet so frame 0 never flashes transparent
+                SyncSheetBackdrop(baseX - stagePad, baseY + Rise() - stagePad, true);
                 Show();
                 Present();
                 arrive.Restart();
@@ -236,9 +262,10 @@ namespace Deskmate
                 // Test runs leave the user's focus alone
                 if (!DockWindow.Dry)
                 {
-                    // Keyboard opens too: take focus
+                    // Keyboard opens too: take focus, then immediately re-glue the glass backdrop underneath
                     ShellApp.Activate(Handle);
                     Activate();
+                    if (sheetBackdrop != null) sheetBackdrop.SyncOrder(Handle);
                 }
                 if (Environment.GetEnvironmentVariable("DESKMATE_FPS") == "1")
                     Log.Write("sheet open " + Kind + " opening=" + tOpening.ToString("0.0") + " setup=" + (tSetup - tOpening).ToString("0.0") + " render=" + (tRender - tSetup).ToString("0.0") +
@@ -254,6 +281,7 @@ namespace Deskmate
                 if (software && canvasPad > 0)
                 {
                     EndArrival();
+                    stagePad = 0;
                     MakeCanvas(cw, ch);
                 }
                 bool live = software && !(isle != null && isle.WallGlassOn);
@@ -306,7 +334,6 @@ namespace Deskmate
             {
                 if (!arrive.Active) return false;
                 bool settled = open.Settled;
-                if (settled) stagePad = 0;
                 if (settled && arrive.Finished) { EndArrival(); return false; }
                 return true;
             }
@@ -314,7 +341,6 @@ namespace Deskmate
             void EndArrival()
             {
                 arrive.End();
-                stagePad = 0;
             }
 
             // Staggered arrival of the block drawn after this call; ends with the next call or when Draw returns
@@ -547,15 +573,20 @@ namespace Deskmate
                 canvas = new Bitmap(bw, bh, bw * 4, PixelFormat.Format32bppPArgb, bits);
                 g = Graphics.FromImage(canvas);
                 g.SmoothingMode = SmoothingMode.AntiAlias;
-                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
+                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
                 g.InterpolationMode = InterpolationMode.HighQualityBilinear;
                 g.PixelOffsetMode = PixelOffsetMode.HighQuality;
                 p.G = g;
             }
 
+            GraphicsPath cardPath;
+            int cardPathW, cardPathH;
+            float cardPathScale;
+
             void Free()
             {
                 ClearSheetFlyers();
+                if (cardPath != null) { cardPath.Dispose(); cardPath = null; cardPathW = cardPathH = 0; }
                 if (g == null) return;
                 g.Dispose();
                 canvas.Dispose();
@@ -568,6 +599,7 @@ namespace Deskmate
             protected void Render()
             {
                 if (g == null || IsDisposed) return;
+                lastRenderSec = clock.Elapsed.TotalSeconds;
                 hits.Clear();
                 revealOn = false;
                 p.T = dock.Glass ? Ink.Base.OnGlass() : Ink.Base;
@@ -576,8 +608,10 @@ namespace Deskmate
                 float fade = Ease.Clamp01(open.Value);
                 p.Alpha = fade;
                 g.ResetTransform();
+                bool moving = !open.Settled || arrive.Active;
+                g.InterpolationMode = moving ? InterpolationMode.Bilinear : InterpolationMode.HighQualityBilinear;
                 // The card is drawn where the pop puts it; at rest that is the canvas margin, so pixels match a plain canvas
-                float pop = stagePad > 0 ? ArriveScale() : 1f;
+                float pop = stagePad > 0 && arrive.Active && !open.Settled ? ArriveScale() : 1f;
                 stageS = pop;
                 stageDx = canvasPad + (cw - cw * pop) / 2;
                 stageDy = canvasPad + (ch - ch * pop);
@@ -587,12 +621,18 @@ namespace Deskmate
                 bool gpu = dock.Glass && CompGlass.Available && !(isle != null && isle.WallGlassOn);
                 bool glass = !gpu && plate != null && dock.Glass;
                 GlassKind kind = isle != null ? isle.Kind : GlassKind.Frost;
-                using (var path = Ink.Round(r, 20))
+                if (cardPath == null || cardPathW != cw || cardPathH != ch || Math.Abs(cardPathScale - scale) > 0.0005f)
+                {
+                    if (cardPath != null) cardPath.Dispose();
+                    cardPath = Ink.Round(r, 20);
+                    cardPathW = cw; cardPathH = ch; cardPathScale = scale;
+                }
+                var path = cardPath;
                 {
                     if (gpu)
                     {
                         g.Clear(Color.Transparent);
-                        float veil = GlassRecipe.Overlay(kind, true, false);
+                        float veil = Math.Max(GlassRecipe.Overlay(kind, true, false), GlassRecipe.PanelScrim(kind, Ink.Light, true));
                         g.FillPath(p.B(Ink.A(Ink.Veil, Math.Max(0.02f, veil * fade))), path);
                     }
                     else if (glass)
@@ -637,12 +677,10 @@ namespace Deskmate
                     if (!glass) g.SetClip(path, CombineMode.Intersect);
                     // Solid paper sheets stay one flat tone; only the night keeps a faint top light
                     int topWash = dock.Glass ? GlassRecipe.TopWash(kind, Ink.Light) : (Ink.Light ? 0 : 22);
-                    using (var lg = new LinearGradientBrush(new RectangleF(r.X, r.Y - 1, r.Width, 58), Color.FromArgb((int)(fade * topWash), p.T.Highlight), Color.FromArgb(0, p.T.Highlight), 90f))
-                    {
-                        // No wrap: a tiled gradient leaves a bright seam
-                        lg.WrapMode = WrapMode.TileFlipXY;
-                        g.FillRectangle(lg, r.X, r.Y, r.Width, 54);
-                    }
+                    if (topWash > 0)
+                        SkiaKit.DrawLinearGradientRect(g, new RectangleF(r.X, r.Y, r.Width, 54),
+                            new PointF(r.X, r.Y - 1), new PointF(r.X, r.Y + 57),
+                            new[] { Color.FromArgb((int)(fade * topWash), p.T.Highlight), Color.FromArgb(0, p.T.Highlight) });
                     Backdrop(r);
                     arrive.Sheen(g, path, cw / scale, ch / scale);
                     g.Restore(st);
@@ -660,7 +698,17 @@ namespace Deskmate
                         g.Restore(cs);
                     }
                     int borderA = dock.Glass ? GlassRecipe.Border(kind, Ink.Light) : (Ink.Light ? 70 : 40);
-                    g.DrawPath(p.P(Color.FromArgb(borderA, arrive.Edge(p.T.Highlight)), 1f), path);
+                    if (Ink.Tactile && !dock.Glass && !Ink.HighContrast)
+                    {
+                        var stEdge = g.Save();
+                        g.SetClip(path, CombineMode.Intersect);
+                        g.DrawPath(p.P(KitInk.InkEdge, 2.6f), path);
+                        g.Restore(stEdge);
+                    }
+                    else
+                    {
+                        g.DrawPath(p.P(Color.FromArgb(borderA, arrive.Edge(p.T.Highlight)), 1f), path);
+                    }
                 }
                 using (new Ink.LayoutText(true))
                 {
@@ -690,10 +738,10 @@ namespace Deskmate
             CompGlass.CompBackdrop sheetBackdrop;
             readonly CompGlass.PillSpec[] sheetPills = new CompGlass.PillSpec[1];
 
-            void SyncSheetBackdrop(int x, int y)
+            void SyncSheetBackdrop(int x, int y, bool forceVisible = false)
             {
                 float fade = Ease.Clamp01(open.Value);
-                if (!dock.Glass || !CompGlass.Available || (isle != null && isle.WallGlassOn) || !Visible || fade <= 0.01f)
+                if (!dock.Glass || !CompGlass.Available || (isle != null && isle.WallGlassOn) || (!Visible && !forceVisible) || fade <= 0.01f)
                 {
                     if (sheetBackdrop != null) sheetBackdrop.HideBackdrop();
                     return;
@@ -720,7 +768,7 @@ namespace Deskmate
                 float shelfA = dock.Glass ? GlassRecipe.Shelf(kind) : 0.35f;
                 g.FillRectangle(p.B(Ink.A(Ink.Veil, shelfA)), r.X, H - height, r.Width, height);
                 // Solid: a hairline marks the footer
-                if (!dock.Glass) g.DrawLine(p.P(p.T.Line, 1f), r.X, H - height, r.Right, H - height);
+                if (!dock.Glass) p.DrawLine(Ink.Tactile && !Ink.HighContrast ? KitInk.InkEdge : p.T.Line, Ink.Tactile ? 1.2f : 1f, r.X, H - height, r.Right, H - height);
             }
 
             protected void Hit(RectangleF r, string id) { hits.Add(new KeyValuePair<RectangleF, string>(r, id)); }
@@ -738,8 +786,27 @@ namespace Deskmate
             {
                 base.OnMouseMove(e);
                 if (leaving) return;
-                if (e.Button == MouseButtons.None && pressId != null) pressId = null;
-                if (pressId != null && e.Button == MouseButtons.Left && Drag(pressId, Local(e.Location))) { RequestRender(); return; }
+                if (e.Button == MouseButtons.None && (pressId != null || dragging)) { pressId = null; dragging = false; }
+                if (pressId != null && e.Button == MouseButtons.Left)
+                {
+                    var at = Local(e.Location);
+                    if (!dragging)
+                    {
+                        string promoted = DragTarget(pressId, downAt, at);
+                        if (promoted != null)
+                        {
+                            pressId = promoted;
+                            dragging = Drag(pressId, at);
+                            if (dragging) Capture = true;
+                        }
+                    }
+                    else if (Drag(pressId, at))
+                    {
+                        RequestRender();
+                        return;
+                    }
+                    if (dragging) { RequestRender(); return; }
+                }
                 string id = HitAt(e.Location);
                 HoverMoved(id);
                 if (id == hotId) return;
@@ -750,7 +817,7 @@ namespace Deskmate
             protected override void OnMouseLeave(EventArgs e)
             {
                 base.OnMouseLeave(e);
-                if (leaving) return;
+                if (leaving || dragging) return;
                 hotId = null;
                 pressId = null;
                 HoverMoved(null);
@@ -758,26 +825,42 @@ namespace Deskmate
                 RequestRender();
             }
 
+            protected override void OnMouseCaptureChanged(EventArgs e)
+            {
+                base.OnMouseCaptureChanged(e);
+                if (!Capture && dragging)
+                {
+                    dragging = false;
+                    pressId = null;
+                    RequestRender();
+                }
+            }
+
             protected override void OnMouseDown(MouseEventArgs e)
             {
                 base.OnMouseDown(e);
                 if (leaving) return;
+                downAt = Local(e.Location);
                 pressId = HitAt(e.Location);
-                if (pressId != null && e.Button == MouseButtons.Left) Drag(pressId, Local(e.Location));
+                dragging = pressId != null && e.Button == MouseButtons.Left && Drag(pressId, downAt);
+                if (dragging) Capture = true;
                 if (pressId != null || squish.Count > 0) Animate();
-                Render();
+                RequestRender();
             }
 
             protected override void OnMouseUp(MouseEventArgs e)
             {
                 base.OnMouseUp(e);
                 if (leaving) return;
+                bool wasDragging = dragging;
+                dragging = false;
+                if (Capture) Capture = false;
                 string id = HitAt(e.Location), was = pressId;
                 pressId = null;
                 if (squish.Count > 0) Animate();
-                if (id == null || id != was) { Render(); return; }
+                if (wasDragging || id == null || id != was) { RequestRender(); return; }
                 Clicked(id, e.Button);
-                if (!IsDisposed) Render();
+                if (!IsDisposed) RequestRender();
             }
 
             protected override void OnMouseWheel(MouseEventArgs e)
@@ -785,7 +868,7 @@ namespace Deskmate
                 base.OnMouseWheel(e);
                 if (leaving) return;
                 Wheel(HitAt(e.Location), e.Delta);
-                Render();
+                RequestRender();
             }
 
             protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
@@ -833,7 +916,14 @@ namespace Deskmate
                 Color fill = on ? (down ? KitInk.Deepen(p.T.Accent, p.T.OnAccent, 0.22f) : hover ? KitInk.Deepen(p.T.Accent, p.T.OnAccent, 0.1f) : p.T.Accent)
                                 : down ? p.T.FillPressed : hover ? p.T.FillHover : p.T.Fill;
                 var sq = Squish(id, circle, 0.08f);
-                if (on) p.Circle(cx, cy, r, fill);
+                if (on)
+                {
+                    if (Ink.Tactile && !Ink.HighContrast && !down)
+                        p.Circle(cx + 1f, cy + 1.5f, r, KitInk.HardShadow);
+                    p.Circle(cx, cy, r, fill);
+                    if (Ink.Tactile && !Ink.HighContrast)
+                        p.StrokeRound(circle, r, KitInk.InkEdge, 1.25f);
+                }
                 else p.Module(circle, r, fill);
                 p.Icon(glyph, 17f, on ? p.T.OnAccent : available ? p.T.Text : p.T.Quaternary, cx, cy);
                 Unsquish(circle, sq);
@@ -858,15 +948,15 @@ namespace Deskmate
                 float radius = Math.Min(Ink.RadiusModule, r.Height / 2), cy = r.Y + r.Height / 2;
                 float at = r.X + r.Width * value, ix = r.X + 25;
                 p.Module(r, radius, hover ? p.T.FillHover : p.T.Fill);
-                if (value > 0.001f) p.FillRound(r, radius, p.Split(r.X, r.Width, at, p.T.Accent, Color.Transparent));
+                if (value > 0.001f) p.FillRoundSplit(r, radius, at, p.T.Accent, Color.Transparent);
                 if (iconId != null)
                 {
                     Hit(new RectangleF(r.X + 3, r.Y + 3, 44, r.Height - 6), iconId);
                     if (hotId == iconId) p.Circle(ix, cy, 16, pressId == iconId ? Ink.A(p.T.Text, 0.1f) : Ink.A(p.T.Text, 0.14f));
                 }
-                p.Icon(glyph, 17f, p.Split(r.X, r.Width, at, p.T.OnAccent, p.T.Text), ix, cy);
-                if (label != null) p.Text(label, Ink.Semi(13.5f), p.Split(r.X, r.Width, at, p.T.OnAccent, p.T.Text), r.X + 46, cy, r.Width - 110, StringAlignment.Near);
-                if (tail != null) p.Text(tail, Ink.Semi(12.5f), p.Split(r.X, r.Width, at, Ink.A(p.T.OnAccent, 0.72f), p.T.Sub), r.Right - 16, cy, 60, StringAlignment.Far);
+                p.SplitIcon(glyph, 17f, at, p.T.OnAccent, p.T.Text, ix, cy);
+                if (label != null) p.SplitText(label, Ink.Semi(13.5f), at, p.T.OnAccent, p.T.Text, r.X + 46, cy, r.Width - 110, StringAlignment.Near);
+                if (tail != null) p.SplitText(tail, Ink.Semi(12.5f), at, Ink.A(p.T.OnAccent, 0.72f), p.T.Sub, r.Right - 16, cy, 60, StringAlignment.Far);
             }
 
             protected static float SliderValue(RectangleF r, PointF at) { return Ease.Clamp01((at.X - r.X) / r.Width); }

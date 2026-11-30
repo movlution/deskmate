@@ -179,45 +179,29 @@ namespace Deskmate
         public bool Header;
     }
 
-    // Menus in island colours, rounded corners
+    // Menus in island/kit colours: warm Tactile edge or Calm tonal surface, High Contrast aware
     class MenuLook : ToolStripProfessionalRenderer
     {
-        static Color Bg { get { return Opaque(Ink.Mix(Ink.Base.Bg, Ink.Base.Text, 0.06f)); } }
-        static Color Text { get { return Opaque(Ink.Base.Text); } }
-        static Color Sub { get { return Opaque(Ink.Mix(Ink.Base.Bg, Ink.Base.Text, Ink.Light ? 0.70f : 0.62f)); } }
-        static Color Hover { get { return Opaque(Ink.Mix(Ink.Base.Bg, Ink.Base.Text, 0.16f)); } }
-        static Color Line { get { return Opaque(Ink.Mix(Ink.Base.Bg, Ink.Base.Text, 0.14f)); } }
+        static Color Bg { get { return Ink.HighContrast ? Opaque(SystemColors.Window) : Opaque(Ink.Tactile ? KitInk.Group : Ink.Mix(Ink.Base.Bg, Ink.Base.Text, 0.06f)); } }
+        static Color Text { get { return Ink.HighContrast ? Opaque(SystemColors.WindowText) : Opaque(Ink.Base.Text); } }
+        static Color Sub { get { return Ink.HighContrast ? Opaque(SystemColors.WindowText) : Opaque(Ink.Mix(Bg, Ink.Base.Text, Ink.Light ? 0.70f : 0.64f)); } }
+        static Color DisabledInk { get { return Ink.HighContrast ? Opaque(SystemColors.GrayText) : Sub; } }
+        static Color Hover { get { return Ink.HighContrast ? Opaque(SystemColors.Highlight) : Opaque(Ink.Mix(Bg, Ink.Base.Text, Ink.Tactile ? 0.12f : 0.16f)); } }
+        static Color HoverInk { get { return Ink.HighContrast ? Opaque(SystemColors.HighlightText) : Text; } }
+        static Color Line { get { return Ink.HighContrast ? Opaque(SystemColors.WindowText) : Opaque(Ink.Tactile ? KitInk.InkEdge : Ink.Mix(Bg, Ink.Base.Text, 0.14f)); } }
 
         static Color Opaque(Color c) { return Color.FromArgb(255, c.R, c.G, c.B); }
 
         public MenuLook() : base(new Colors()) { RoundedEdges = false; }
 
-        public static readonly Font MenuFont = new Font(Ink.MenuFamily, 9.5f);
-        static readonly Font HeaderFont = new Font(Ink.MenuFamily, 9.5f, FontStyle.Bold);
-        static readonly Font IconFont = new Font(Ink.IconFamily, 12.5f);
-        static StringFormat glyphFormat;
-
-        static StringFormat GlyphFormat
-        {
-            get
-            {
-                if (glyphFormat == null)
-                {
-                    glyphFormat = (StringFormat)StringFormat.GenericTypographic.Clone();
-                    glyphFormat.FormatFlags |= StringFormatFlags.NoWrap;
-                    glyphFormat.Alignment = StringAlignment.Center;
-                    glyphFormat.LineAlignment = StringAlignment.Center;
-                }
-                return glyphFormat;
-            }
-        }
-
+        public static readonly Font MenuFont = Ink.MakeUiFont(9.5f, FontStyle.Regular, GraphicsUnit.Point);
+        static readonly Font HeaderFont = Ink.MakeUiFont(9.5f, FontStyle.Bold, GraphicsUnit.Point);
 
         protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e) { e.Graphics.Clear(Bg); }
 
         protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
         {
-            using (var pen = new Pen(Line)) e.Graphics.DrawRectangle(pen, 0, 0, e.AffectedBounds.Width - 1, e.AffectedBounds.Height - 1);
+            SkiaKit.DrawMenuBorder(e.Graphics, e.AffectedBounds.Width, e.AffectedBounds.Height, Line);
         }
 
         protected override void OnRenderImageMargin(ToolStripRenderEventArgs e) { }
@@ -229,19 +213,24 @@ namespace Deskmate
             if (!e.Item.Selected || !e.Item.Enabled) return;
             var r = new RectangleF(4, 1, e.Item.Width - 8, e.Item.Height - 2);
             var meta = e.Item.Tag as MenuItemMeta;
-            Color fill = (meta != null && meta.Danger) ? Color.FromArgb(36, Ink.Base.Negative) : Hover;
-            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var path = Ink.Round(r, 6))
-            using (var b = new SolidBrush(fill)) e.Graphics.FillPath(b, path);
+            Color fill = Ink.HighContrast ? SystemColors.Highlight : (meta != null && meta.Danger) ? Color.FromArgb(36, Ink.Base.Negative) : Hover;
+            Color border = Ink.HighContrast ? SystemColors.WindowText : Color.Empty;
+            SkiaKit.DrawMenuItemBackground(e.Graphics, r, fill, border);
         }
 
         protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
         {
             var meta = e.Item.Tag as MenuItemMeta;
+            bool selected = e.Item.Selected && e.Item.Enabled;
             if (meta != null && meta.Header)
             {
                 e.TextColor = Text;
                 e.TextFont = HeaderFont;
+            }
+            else if (selected && Ink.HighContrast)
+            {
+                e.TextColor = HoverInk;
+                e.TextFont = MenuFont;
             }
             else if (meta != null && meta.Danger && e.Item.Enabled)
             {
@@ -250,7 +239,7 @@ namespace Deskmate
             }
             else
             {
-                e.TextColor = e.Item.Enabled ? Text : Sub;
+                e.TextColor = e.Item.Enabled ? Text : DisabledInk;
                 e.TextFont = MenuFont;
             }
 
@@ -262,22 +251,12 @@ namespace Deskmate
 
             if (e.Item.Image != null)
             {
-                var prevSmooth = e.Graphics.SmoothingMode;
-                var prevInterp = e.Graphics.InterpolationMode;
-                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                e.Graphics.DrawImage(e.Item.Image, new Rectangle(10, (e.Item.Height - 16) / 2, 16, 16));
-                e.Graphics.SmoothingMode = prevSmooth;
-                e.Graphics.InterpolationMode = prevInterp;
+                SkiaKit.DrawMenuLeadingImage(e.Graphics, e.Item.Height, e.Item.Image);
             }
             else if (meta != null && meta.Glyph != '\0')
             {
-                Color gc = (meta.Danger && e.Item.Enabled) ? Ink.Base.Negative : (e.Item.Enabled ? Text : Sub);
-                var prevHint = e.Graphics.TextRenderingHint;
-                e.Graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-                using (var b = new SolidBrush(gc))
-                    e.Graphics.DrawString(meta.Glyph.ToString(), IconFont, b, 18f, e.Item.Height / 2f, GlyphFormat);
-                e.Graphics.TextRenderingHint = prevHint;
+                Color gc = (selected && Ink.HighContrast) ? HoverInk : (meta.Danger && e.Item.Enabled) ? Ink.Base.Negative : (e.Item.Enabled ? Text : DisabledInk);
+                SkiaKit.DrawMenuLeadingGlyph(e.Graphics, e.Item.Height, meta.Glyph, Ink.IconFamily, gc);
             }
 
             base.OnRenderItemText(e);
@@ -286,7 +265,8 @@ namespace Deskmate
         protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
         {
             int y = e.Item.Height / 2;
-            using (var pen = new Pen(Line)) e.Graphics.DrawLine(pen, 10, y, e.Item.Width - 10, y);
+            Color sep = Ink.Tactile && !Ink.HighContrast ? KitInk.Line : Line;
+            SkiaKit.DrawLine(e.Graphics, sep, 1f, 10, y, e.Item.Width - 10, y);
         }
 
         protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e)
@@ -297,14 +277,18 @@ namespace Deskmate
                 ? new Rectangle(12, (e.Item.Height - 12) / 2, 12, 12)
                 : e.ImageRectangle;
             float cx = r.X + r.Width / 2f, cy = r.Y + r.Height / 2f, s = Math.Min(r.Width, r.Height) * 0.7f;
-            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var pen = new Pen(Text, 1.6f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
-                e.Graphics.DrawLines(pen, new[] { new PointF(cx - s * 0.42f, cy), new PointF(cx - s * 0.12f, cy + s * 0.3f), new PointF(cx + s * 0.45f, cy - s * 0.32f) });
+            Color checkInk = (e.Item.Selected && e.Item.Enabled && Ink.HighContrast) ? HoverInk : Text;
+            SkiaKit.DrawLines(e.Graphics, checkInk, 1.6f, new[]
+            {
+                new PointF(cx - s * 0.42f, cy),
+                new PointF(cx - s * 0.12f, cy + s * 0.3f),
+                new PointF(cx + s * 0.45f, cy - s * 0.32f)
+            });
         }
 
         protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
         {
-            e.ArrowColor = Sub;
+            e.ArrowColor = (e.Item.Selected && e.Item.Enabled && Ink.HighContrast) ? HoverInk : (e.Item.Enabled ? Sub : DisabledInk);
             base.OnRenderArrow(e);
         }
 

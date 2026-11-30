@@ -147,7 +147,7 @@ namespace Deskmate
             float radius = Math.Min(Ink.RadiusModule, r.Height / 2), cy = r.Y + r.Height / 2;
             float at = r.X + r.Width * value, ix = r.X + 25;
             p.Module(r, radius, hover ? p.T.FillHover : p.T.Fill);
-            if (value > 0.001f) p.FillRound(r, radius, p.Split(r.X, r.Width, at, p.T.Accent, Color.Transparent));
+            if (value > 0.001f) p.FillRoundSplit(r, radius, at, p.T.Accent, Color.Transparent);
             // Icon button over the drag area
             if (iconId != null)
             {
@@ -155,9 +155,9 @@ namespace Deskmate
                 if (Hover(iconId)) p.Circle(ix, cy, 16, Pressed(iconId) ? Ink.A(p.T.Text, 0.1f) : Ink.A(p.T.Text, 0.14f));
             }
             // Ink flips over the level
-            p.Icon(glyph, 17f, p.Split(r.X, r.Width, at, p.T.OnAccent, p.T.Text), ix, cy);
-            if (label != null) p.Text(label, Ink.Semi(13.5f), p.Split(r.X, r.Width, at, p.T.OnAccent, p.T.Text), r.X + 46, cy, r.Width - 110, StringAlignment.Near);
-            if (tail != null) p.Text(tail, Ink.Semi(12.5f), p.Split(r.X, r.Width, at, Ink.A(p.T.OnAccent, 0.72f), p.T.Sub), r.Right - 16, cy, 60, StringAlignment.Far);
+            p.SplitIcon(glyph, 17f, at, p.T.OnAccent, p.T.Text, ix, cy);
+            if (label != null) p.SplitText(label, Ink.Semi(13.5f), at, p.T.OnAccent, p.T.Text, r.X + 46, cy, r.Width - 110, StringAlignment.Near);
+            if (tail != null) p.SplitText(tail, Ink.Semi(12.5f), at, Ink.A(p.T.OnAccent, 0.72f), p.T.Sub, r.Right - 16, cy, 60, StringAlignment.Far);
         }
 
         // Round toggle with caption below; optional secondary click on caption chip
@@ -174,18 +174,27 @@ namespace Deskmate
             // Accent stays solid with a subtle outer halo; off gets module light
             if (on)
             {
+                if (Ink.Tactile && !Ink.HighContrast && !down)
+                    p.Circle(cx + 1f, cy + 1.5f, r, KitInk.HardShadow);
                 p.Circle(cx, cy, r, fill);
-                p.StrokeRound(RectangleF.Inflate(circle, 2f, 2f), r + 2f, Ink.A(p.T.Accent, 0.28f), 1.4f);
+                if (Ink.Tactile && !Ink.HighContrast)
+                    p.StrokeRound(circle, r, KitInk.InkEdge, 1.25f);
+                else
+                    p.StrokeRound(RectangleF.Inflate(circle, 2f, 2f), r + 2f, Ink.A(p.T.Accent, 0.28f), 1.4f);
             }
-            else p.Module(circle, r, fill);
+            else
+            {
+                p.Module(circle, r, fill);
+            }
             p.Icon(glyph, 17f, on ? p.T.OnAccent : available ? p.T.Text : p.T.Quaternary, cx, cy);
             Unsquish(circle, s);
             if (!hasChip)
             {
-                if (available) { p.TextCenter(label, Ink.Caption, p.T.Sub, cx, cy + r + 13); return; }
+                float capW = Math.Max(d + 4f, hw - 6f);
+                if (available) { p.Text(label, Ink.Caption, p.T.Sub, cx, cy + r + 13, capW, StringAlignment.Center); return; }
                 // Missing hardware reads differently from off: the name plus why it is dim
-                p.TextCenter(label, Ink.Caption, p.T.Faint, cx, cy + r + 11);
-                p.TextCenter(Lang.T("Tidak tersedia"), Ink.Caption, p.T.Faint, cx, cy + r + 25);
+                p.Text(label, Ink.Caption, p.T.Faint, cx, cy + r + 11, capW, StringAlignment.Center);
+                p.Text(Lang.T("Tidak tersedia"), Ink.Caption, p.T.Faint, cx, cy + r + 25, capW, StringAlignment.Center);
                 return;
             }
             string chipId = expandId ?? (id + "More");
@@ -204,8 +213,9 @@ namespace Deskmate
         void SegThumb(RectangleF r, float radius)
         {
             bool light = p.T.Bg.GetBrightness() >= 0.5f;
-            KitInk.Lift(p.G, r, radius, 1f);
+            SkiaKit.DrawLiftShadow(p.G, r, radius, 1f);
             p.FillRound(r, radius, light ? Color.White : Ink.Mix(p.T.Bg, p.T.Text, 0.22f));
+            if (Ink.Tactile && !Ink.HighContrast) p.StrokeRound(r, radius, KitInk.InkEdge, 1.2f);
         }
 
         void Pill(RectangleF r, string id, string label, PillKind kind, Action act) { Pill(r, id, label, kind, act, true); }
@@ -231,11 +241,34 @@ namespace Deskmate
             else if (kind == PillKind.Primary)
             {
                 Color fill = !enabled ? p.T.Quaternary : down ? KitInk.Deepen(p.T.Accent, p.T.OnAccent, 0.2f) : hover ? KitInk.Deepen(p.T.Accent, p.T.OnAccent, 0.1f) : p.T.Accent;
+                if (Ink.Tactile && enabled)
+                {
+                    var plate = r;
+                    if (down) plate.Offset(1.2f, 1.6f);
+                    else { var sh = r; sh.Offset(1.2f, 1.6f); p.FillRound(sh, radius, KitInk.HardShadow); }
+                    p.FillRound(plate, radius, fill);
+                    p.StrokeRound(plate, radius, KitInk.InkEdge, 1.25f);
+                    p.TextCenter(label, Ink.Semi(13f), p.T.OnAccent, plate.X + plate.Width / 2, plate.Y + plate.Height / 2);
+                    Unsquish(r, s);
+                    return;
+                }
                 p.FillRound(r, radius, fill);
                 ink = enabled ? p.T.OnAccent : p.T.Faint;
             }
             else if (kind == PillKind.Secondary)
             {
+                if (Ink.Tactile && enabled)
+                {
+                    Color fill = Ink.Over(down ? p.T.FillPressed : hover ? p.T.FillHover : p.T.Fill, p.T.Bg);
+                    var plate = r;
+                    if (down) plate.Offset(1.2f, 1.6f);
+                    else { var sh = r; sh.Offset(1.2f, 1.6f); p.FillRound(sh, radius, KitInk.HardShadow); }
+                    p.FillRound(plate, radius, fill);
+                    p.StrokeRound(plate, radius, KitInk.InkEdge, 1.2f);
+                    p.TextCenter(label, Ink.Semi(13f), p.T.Text, plate.X + plate.Width / 2, plate.Y + plate.Height / 2);
+                    Unsquish(r, s);
+                    return;
+                }
                 p.Module(r, radius, down ? p.T.FillPressed : hover ? p.T.FillHover : p.T.Fill);
                 ink = enabled ? p.T.Text : p.T.Faint;
             }
@@ -359,7 +392,7 @@ namespace Deskmate
             var track = new RectangleF(r.X, y, r.Width, th);
             p.FillRound(track, th / 2, p.T.Quaternary);
             float f = Ease.Clamp01(fraction);
-            if (f > 0.001f) p.FillRound(track, th / 2, p.Split(track.X, track.Width, track.X + track.Width * f, fill, Color.Transparent));
+            if (f > 0.001f) p.FillRoundSplit(track, th / 2, track.X + track.Width * f, fill, Color.Transparent);
             int ls = (int)(posMs / 1000), rs = (int)Math.Max(0, (durMs - posMs) / 1000);
             if (ls != clockLeftS) { clockLeftS = ls; clockLeft = Fmt.Clock(posMs); }
             if (rs != clockRightS) { clockRightS = rs; clockRight = "-" + Fmt.Clock(durMs - posMs); }
@@ -400,7 +433,7 @@ namespace Deskmate
                 p.Text(title, Ink.Body, p.T.Text, tx, cy - 9, right - tx, StringAlignment.Near);
                 p.Text(subtitle, Ink.Callout, p.T.Sub, tx, cy + 10, right - tx, StringAlignment.Near);
             }
-            if (separator) p.G.DrawLine(p.P(p.T.Line, 1f), tx, r.Bottom - 0.5f, r.Right - 12, r.Bottom - 0.5f);
+            if (separator) p.DrawLine(p.T.Line, 1f, tx, r.Bottom - 0.5f, r.Right - 12, r.Bottom - 0.5f);
         }
 
         // Title 2 heading, sentence case
@@ -473,9 +506,8 @@ namespace Deskmate
         void Ring(float cx, float cy, float r, float fraction, Color c, float width)
         {
             var box = new RectangleF(cx - r, cy - r, r * 2, r * 2);
-            p.G.DrawEllipse(p.P(p.T.Quaternary, width), box);
             float sweep = 360f * Ease.Clamp01(fraction);
-            if (sweep > 0.5f) p.G.DrawArc(p.P(c, width), box, -90, sweep);
+            p.DrawArcRing(box, p.T.Quaternary, width, sweep > 0.5f ? c : Color.Empty, width, -90, sweep);
         }
 
         // Compact HUD: icon, thick bar, rolling percent

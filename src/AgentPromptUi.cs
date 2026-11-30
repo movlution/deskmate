@@ -111,7 +111,7 @@ namespace Deskmate
                     if (g != null)
                     {
                         var r = new RectangleF(x, y + (h - capH) / 2, cw, capH);
-                        KitInk.FillRound(g, r, 6 * s, Ink.Mix(KitInk.Group, KitInk.Text, Ink.Light ? 0.1f : 0.13f));
+                        SkiaKit.DrawSquircleBox(g, r, 6 * s, Ink.Mix(KitInk.Group, KitInk.Text, Ink.Light ? 0.1f : 0.13f));
                         KitInk.Draw(g, p[0], cf, KitInk.Sub, r, ContentAlignment.MiddleCenter);
                         var label = new RectangleF(r.Right + 2 * s, y, labelW, h);
                         if (labelW < lw) KitInk.DrawWrap(g, p[1], lf, KitInk.Faint, label, ContentAlignment.MiddleLeft);
@@ -288,7 +288,7 @@ namespace Deskmate
                     var r = Row(k);
                     bool lit = i == hover || (i == sel && keys);
                     bool litAbove = k > 0 && (i - 1 == hover || (i - 1 == sel && keys));
-                    if (k > 0 && !lit && !litAbove) g.DrawLine(KitInk.PenOf(KitInk.Line, 1f), 16 * s, r.Y, Width - 16 * s, r.Y);
+                    if (k > 0 && !lit && !litAbove) SkiaKit.DrawLine(g, KitInk.Line, 1f, 16 * s, r.Y, Width - 16 * s, r.Y);
                     if (lit) Fill(g, new RectangleF(6 * s, r.Y + 2 * s, Width - 12 * s, r.Height - 4 * s), 9 * s, KitInk.Hover);
                     float end = Width - 16 * s;
                     if (Removable && lit)
@@ -297,9 +297,10 @@ namespace Deskmate
                         var xb = XBox(r);
                         if (i == hover && overX) Fill(g, xb, xb.Height / 2, KitInk.Line);
                         float cx = xb.X + xb.Width / 2, cy = xb.Y + xb.Height / 2, a = 4 * s;
-                        var pen = KitInk.PenOf(i == hover && overX ? KitInk.Text : KitInk.Sub, 1.6f * s);
-                        g.DrawLine(pen, cx - a, cy - a, cx + a, cy + a);
-                        g.DrawLine(pen, cx - a, cy + a, cx + a, cy - a);
+                        Color xc = i == hover && overX ? KitInk.Text : KitInk.Sub;
+                        float xw = 1.6f * s;
+                        SkiaKit.DrawLine(g, xc, xw, cx - a, cy - a, cx + a, cy + a);
+                        SkiaKit.DrawLine(g, xc, xw, cx - a, cy + a, cx + a, cy - a);
                         end = xb.X - 8 * s;
                     }
                     else if (i < Trail.Count && Trail[i].Length > 0)

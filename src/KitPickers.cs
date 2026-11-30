@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
@@ -55,12 +56,14 @@ namespace Deskmate
 
         protected override void Dispose(bool disposing) { if (disposing) pulse.Dispose(); base.Dispose(disposing); }
 
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public int SelectedIndex
         {
             get { return selected; }
             set { if (selected == value) return; selected = value; ringIndex = value; ringSpring.Snap(value); popSpring.Snap(1f); pulse.Stop(); Invalidate(); }
         }
 
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public string SelectedHex
         {
             get { return selected >= 0 && selected < Presets.Length ? Presets[selected][1] : ""; }
@@ -170,16 +173,14 @@ namespace Deskmate
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
-            KitInk.Smooth(g);
             var under = KitInk.Under(this);
             g.Clear(under);
             var table = Ink.Light && PresetsLight != null && PresetsLight.Length == Presets.Length ? PresetsLight : Presets;
-            float s = Ui, r = 8.5f * s;
+            float s = Ui;
             bool live = Enabled;
-
+            var dots = new Color[Presets.Length];
             for (int i = 0; i < Presets.Length; i++)
             {
-                var pt = Center(i);
                 Color dotColor;
                 string hex = table[i][1];
                 // Grafit: the graphite between canvas and ink
@@ -189,52 +190,22 @@ namespace Deskmate
                     try { dotColor = ColorTranslator.FromHtml(hex); }
                     catch (Exception) { dotColor = KitInk.Text; }
                 }
-                if (!live) dotColor = Ink.Mix(dotColor, under, 0.55f);
-
-                if (i == hovered && i != selected && live)
-                {
-                    float ringR = r + 3.5f * s;
-                    g.DrawEllipse(KitInk.PenOf(Color.FromArgb(110, dotColor), 1.5f * s), pt.X - ringR, pt.Y - ringR, ringR * 2, ringR * 2);
-                }
-
-                float dotR = r;
-                if (i == selected && pulse.Running && !Anim.Reduced) dotR *= popSpring.Value;
-                else if (i == hovered && live) dotR += 0.8f * s;
-                g.FillEllipse(KitInk.BrushOf(dotColor), pt.X - dotR, pt.Y - dotR, dotR * 2, dotR * 2);
-                if (i == selected)
-                {
-                    // A check keeps the selection readable without relying on colour alone
-                    Color check = Ink.On(dotColor);
-                    var pen = KitInk.PenOf(check, 1.9f * s);
-                    float x = pt.X - 2.8f * s, y = pt.Y + 0.2f * s;
-                    g.DrawLine(pen, x, y, x + 1.5f * s, y + 1.6f * s);
-                    g.DrawLine(pen, x + 1.5f * s, y + 1.6f * s, x + 4.1f * s, y - 1.8f * s);
-                }
+                dots[i] = live ? dotColor : Ink.Mix(dotColor, under, 0.55f);
             }
 
-            // Gliding selection ring around the chosen swatch
-            if (selected >= 0 && selected < Presets.Length)
+            bool hasSel = selected >= 0 && selected < Presets.Length;
+            float idx = pulse.Running ? ringIndex : selected;
+            Color selRingCol = KitInk.Accent;
+            if (hasSel)
             {
-                float idx = pulse.Running ? ringIndex : selected;
-                float step = ItemStep;
-                float totalW = step * Presets.Length;
-                float startX = (Width - totalW) / 2f + step / 2f;
-                var rpt = new PointF(startX + idx * step, Height / 2f);
                 string hex = table[selected][1];
-                Color ringColor = string.IsNullOrEmpty(hex) ? Ink.Mix(under, KitInk.Text, 0.6f) : KitInk.Accent;
-                if (!string.IsNullOrEmpty(hex)) { try { ringColor = ColorTranslator.FromHtml(hex); } catch (Exception) { } }
-                if (!live) ringColor = Ink.Mix(ringColor, under, 0.55f);
-                float ringR = r + 3.5f * s;
-                g.DrawEllipse(KitInk.PenOf(ringColor, 2f * s), rpt.X - ringR, rpt.Y - ringR, ringR * 2, ringR * 2);
+                selRingCol = string.IsNullOrEmpty(hex) ? Ink.Mix(under, KitInk.Text, 0.6f) : KitInk.Accent;
+                if (!string.IsNullOrEmpty(hex)) { try { selRingCol = ColorTranslator.FromHtml(hex); } catch (Exception) { } }
+                if (!live) selRingCol = Ink.Mix(selRingCol, under, 0.55f);
             }
-
-            // Focus rides on the swatch the arrows move
-            if (Focused && ShowFocusCues && !KitInk.ByMouse && Presets.Length > 0)
-            {
-                var pt = Center(Math.Max(0, selected));
-                float ringR = r + 5.5f * s;
-                KitInk.FocusRing(g, new RectangleF(pt.X - ringR, pt.Y - ringR, ringR * 2, ringR * 2), ringR, under, s);
-            }
+            float pop = pulse.Running && !Anim.Reduced ? popSpring.Value : 1f;
+            bool focus = Focused && ShowFocusCues && !KitInk.ByMouse && Presets.Length > 0;
+            SkiaKit.DrawPalette(g, Width, Height, s, under, dots, selected, hovered, live, pop, idx, hasSel, selRingCol, focus, selected, Presets.Length);
         }
     }
 
@@ -350,14 +321,19 @@ namespace Deskmate
 
         protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); StartAnim(true); }
         protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); StartAnim(true); }
-        protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); Focus(); dragging = true; Capture = true; Set(At(e.X)); StartAnim(true); }
+        protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (e.Button != MouseButtons.Left) return; Focus(); dragging = true; Capture = true; Set(At(e.X)); StartAnim(true); }
         protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); if (dragging) Set(At(e.X)); }
+        protected override void OnMouseCaptureChanged(EventArgs e)
+        {
+            base.OnMouseCaptureChanged(e);
+            if (!Capture && dragging) { dragging = false; StartAnim(true); }
+        }
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
             bool wasDragging = dragging;
             dragging = false;
-            Capture = false;
+            if (Capture) Capture = false;
             StartAnim(true);
             if (wasDragging) { var c = Committed; if (c != null) c(); }
         }
@@ -379,33 +355,18 @@ namespace Deskmate
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
-            KitInk.Smooth(g);
-            g.Clear(KitInk.Under(this));
+            var under = KitInk.Under(this);
+            g.Clear(under);
             if (!hasDisplay || !AnimRunning) { displayValue = Value; thumbSpring.Snap(Value); hasDisplay = true; }
             float ht = AnimRunning ? hoverT : ((dragging || Hovered) && Enabled ? 1f : 0f);
             float s = Ui, f = Ease.Clamp01((displayValue - Minimum) / Math.Max(1f, Maximum - Minimum));
             var t = Track;
-            Fill(g, t, t.Height / 2, KitInk.Line);
-            Fill(g, new RectangleF(t.X, t.Y, Math.Max(t.Height, t.Width * f), t.Height), t.Height / 2, Enabled ? KitInk.Accent : KitInk.Disabled);
-            float r = (8f + (dragging ? 1.5f : 1.1f) * ht) * s, cx = t.X + t.Width * f, cy = t.Y + t.Height / 2;
-            var knob = new RectangleF(cx - r, cy - r, r * 2, r * 2);
-            if (Ink.HighContrast)
-            {
-                KitInk.FillRound(g, knob, r, SystemColors.ButtonFace);
-                KitInk.ControlEdge(g, knob, r, Enabled ? SystemColors.ControlText : SystemColors.GrayText);
-            }
-            else if (Enabled)
-            {
-                KitInk.Lift(g, knob, r, s * (1f + 0.25f * ht));
-                KitInk.FillRound(g, knob, r, KitInk.Knob);
-                // Paper knob needs an edge on the ivory canvas
-                if (Ink.Light) KitInk.StrokeRound(g, RectangleF.Inflate(knob, -0.5f, -0.5f), r - 0.5f, KitInk.Line, 1f);
-            }
-            else KitInk.FillRound(g, knob, r, KitInk.Disabled);
+            float r = (8f + (dragging ? 1.5f : 1.1f) * ht) * s;
+            bool focus = Focused && ShowFocusCues && !KitInk.ByMouse;
+            SkiaKit.DrawSlider(g, Width, Height, s, under, t, f, r, ht, Enabled ? KitInk.Accent : KitInk.Disabled, KitInk.Line, KitInk.Knob, Enabled, Ink.HighContrast, focus);
             if (ShowValue)
                 TextRenderer.DrawText(g, Format(Value), Ink.Text(12f * s), new Rectangle(0, 0, (int)LabelW, Height), Enabled ? KitInk.Sub : KitInk.DisabledText,
                     TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
-            Ring(g, new RectangleF(1, 1, Width - 3, Height - 3), Ink.RadiusControl * s);
         }
 
         protected override void Dispose(bool disposing) { if (disposing && pulse != null) pulse.Dispose(); base.Dispose(disposing); }

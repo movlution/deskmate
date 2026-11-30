@@ -303,19 +303,10 @@ namespace Deskmate
             static readonly bool[] Look1 = { true, false, true, true, true, false, true, false, false, false, false };
         }
 
-        // Dark on white with the quiet zone
+        // Dark on white with the quiet zone for universal scanner legibility
         public static Bitmap Render(bool[,] dark, int px)
         {
-            int n = dark.GetLength(0), side = (n + 8) * px;
-            var bmp = new Bitmap(side, side, PixelFormat.Format32bppArgb);
-            using (var g = Graphics.FromImage(bmp))
-            {
-                g.Clear(Color.White);
-                for (int y = 0; y < n; y++)
-                    for (int x = 0; x < n; x++)
-                        if (dark[y, x]) g.FillRectangle(Brushes.Black, (x + 4) * px, (y + 4) * px, px, px);
-            }
-            return bmp;
+            return SkiaKit.RenderQrBitmap(dark, px, Color.White, Tone.Night);
         }
     }
 
@@ -327,7 +318,7 @@ namespace Deskmate
 
         Bitmap image;
         IntPtr hidden;
-        readonly System.Windows.Forms.Timer watch = new System.Windows.Forms.Timer { Interval = 1000 };
+        readonly Timer watch = new Timer { Interval = 1000 };
         // True while the code is still the one drawn
         public Func<bool> StillValid;
         public event Action Expired;
@@ -357,15 +348,8 @@ namespace Deskmate
 
         protected override void OnPaint(System.Windows.Forms.PaintEventArgs e)
         {
-            var g = e.Graphics;
-            g.Clear(Color.White);
-            if (image == null) return;
-            // Whole pixels per module keep edges sharp
-            int scale = Math.Max(1, Math.Min(Width, Height) / image.Width);
-            int side = image.Width * scale, x = (Width - side) / 2, y = (Height - side) / 2;
-            g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
-            g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
-            g.DrawImage(image, new Rectangle(x, y, side, side));
+            Color border = Ink.HighContrast ? SystemColors.WindowText : Ink.Tactile ? KitInk.InkEdge : Color.Empty;
+            SkiaKit.DrawQrControl(e.Graphics, Width, Height, image, Color.White, border);
         }
 
         protected override void Dispose(bool disposing)

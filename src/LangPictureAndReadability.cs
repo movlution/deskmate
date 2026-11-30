@@ -254,6 +254,44 @@ namespace Deskmate
             en.Add("Transkrip gagal; audionya tetap ada", "Transcript failed; the audio is kept");
             en.Add("Transkrip rapat gagal ditulis, jadi rekaman audionya disimpan di sini.", "The meeting transcript could not be written, so the audio recording is kept here.");
             en.Add("Pesan: {0}", "Message: {0}");
+            // Start command deck & fast search
+            AddOnce(en, "Loadout", "Loadout");
+            AddOnce(en, "Katalog", "Catalog");
+            AddOnce(en, "Katalog aplikasi", "App catalog");
+            AddOnce(en, "Slot cepat", "Quick slots");
+            AddOnce(en, "Jejak terbaru", "Recent trail");
+            AddOnce(en, "Berkas & aplikasi terbaru", "Recent files & apps");
+            AddOnce(en, "Hasil target", "Target results");
+            AddOnce(en, "{0} target ditemukan", "{0} targets found");
+            AddOnce(en, "{0} aplikasi terindeks", "{0} apps indexed");
+            AddOnce(en, "Semua ({0})", "All ({0})");
+            AddOnce(en, "Lihat semua", "View all");
+            AddOnce(en, "Sering dipakai", "Most used");
+            AddOnce(en, "Sering dipakai · {0}×", "Frequently used · {0}×");
+            AddOnce(en, "Tersemat di Loadout", "Pinned to Loadout");
+            AddOnce(en, "Aplikasi terpasang", "Installed apps");
+            AddOnce(en, "Cari cepat aplikasi, akronim, atau pengaturan…", "Quick search apps, acronyms, or settings…");
+            AddOnce(en, "Luncurkan", "Launch");
+            AddOnce(en, "Semat", "Pin");
+            AddOnce(en, "Lepas pin", "Unpin");
+            AddOnce(en, "Admin", "Admin");
+            AddOnce(en, "Siap diluncurkan", "Ready to launch");
+            AddOnce(en, "Klik kanan untuk opsi", "Right-click for options");
+            AddOnce(en, "Pilih aplikasi atau ketik nama", "Pick an app or type a name");
+            AddOnce(en, "Tidak ada target", "No targets found");
+            AddOnce(en, "Cari langsung di File Explorer", "Search directly in File Explorer");
+            AddOnce(en, "Cari di berkas", "Search files");
+            AddOnce(en, "Ganti tab", "Switch tab");
+            AddOnce(en, "Akurasi", "Accuracy");
+            AddOnce(en, "Persis", "Exact");
+            AddOnce(en, "Awalan", "Prefix");
+            AddOnce(en, "Akronim", "Acronym");
+            AddOnce(en, "Kata", "Word");
+            AddOnce(en, "Alias", "Alias");
+            AddOnce(en, "Cocok", "Match");
+            AddOnce(en, "APLIKASI", "APP");
+            AddOnce(en, "PENGATURAN", "SETTINGS");
+            AddOnce(en, "BERKAS", "FILE");
         }
     }
 }

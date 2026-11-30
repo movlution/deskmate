@@ -99,8 +99,21 @@ namespace Deskmate
         {
             AddHit(r, id, act);
             bool hover = Hover(id), down = Pressed(id);
-            if (down) r.Inflate(-1.5f, -1.5f);
-            p.FillRound(r, 18, down ? p.T.FillPressed : hover ? p.T.FillHover : p.T.Fill);
+            if (Ink.Tactile && !Ink.HighContrast)
+            {
+                Color fill = Ink.Over(down ? p.T.FillPressed : hover ? p.T.FillHover : p.T.Fill, p.T.Bg);
+                var plate = r;
+                if (down) plate.Offset(1.2f, 1.6f);
+                else { var sh = r; sh.Offset(1.2f, 1.6f); p.FillRound(sh, 18, KitInk.HardShadow); }
+                p.FillRound(plate, 18, fill);
+                p.StrokeRound(plate, 18, KitInk.InkEdge, 1.2f);
+                r = plate;
+            }
+            else
+            {
+                if (down) r.Inflate(-1.5f, -1.5f);
+                p.FillRound(r, 18, down ? p.T.FillPressed : hover ? p.T.FillHover : p.T.Fill);
+            }
             // Centred: mark, name, hint
             float cx = r.X + r.Width / 2;
             // Recording: a red dot, not the glyph

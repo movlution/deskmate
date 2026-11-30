@@ -319,8 +319,7 @@ namespace Deskmate
 
         static byte[] Derive(string c)
         {
-            using (var kdf = new Rfc2898DeriveBytes(Encoding.UTF8.GetBytes(c.Replace("-", "")), Encoding.UTF8.GetBytes("tepi.phone.v1"), 60000, HashAlgorithmName.SHA256))
-                return kdf.GetBytes(32);
+            return Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes(c.Replace("-", "")), Encoding.UTF8.GetBytes("tepi.phone.v1"), 60000, HashAlgorithmName.SHA256, 32);
         }
 
         static byte[] Sub(byte[] k, string label)

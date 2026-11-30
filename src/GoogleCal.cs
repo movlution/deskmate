@@ -331,7 +331,7 @@ namespace Deskmate
         static string RandomBase64Url(int byteCount)
         {
             var bytes = new byte[byteCount];
-            using (var rng = new RNGCryptoServiceProvider()) rng.GetBytes(bytes);
+            RandomNumberGenerator.Fill(bytes);
             return Base64Url(bytes);
         }
 

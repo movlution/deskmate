@@ -580,8 +580,14 @@ namespace Deskmate
             {
                 var g = e.Graphics;
                 g.Clear(KitInk.Window);
+                SkiaKit.DrawDeskPaperPattern(g, e.ClipRectangle, s);
                 KitInk.Smooth(g);
-                foreach (var r in groups) KitInk.FillRound(g, r, 12 * s, KitInk.Group);
+                foreach (var r in groups)
+                {
+                    if (!e.ClipRectangle.IntersectsWith(Rectangle.Round(r))) continue;
+                    Color edge = Ink.Tactile && !Ink.HighContrast ? KitInk.InkEdge : Color.Empty;
+                    SkiaKit.DrawSquircleBox(g, r, 12 * s, KitInk.Group, edge, 1.35f * s);
+                }
                 var cap = Ink.Small(12f * s);
                 foreach (var c in captions) TextRenderer.DrawText(g, c.Value, cap, new Point((int)(14 * s), (int)c.Key), KitInk.Sub, TextFormatFlags.NoPrefix);
                 Font title = TitleFont, detail = DetailFont, icons = Ink.Icons(15f * s);
@@ -602,8 +608,11 @@ namespace Deskmate
                         if (hasGlyph)
                         {
                             var tile = new RectangleF(14 * s, y + 13 * s, 30 * s, 30 * s);
-                            KitInk.FillRound(g, tile, 8 * s, KitInk.Hover);
-                            KitInk.Draw(g, row[2], icons, KitInk.Text, tile, ContentAlignment.MiddleCenter);
+                            if (e.ClipRectangle.IntersectsWith(Rectangle.Round(tile)))
+                            {
+                                SkiaKit.DrawSquircleBox(g, tile, 8 * s, KitInk.Hover);
+                                KitInk.Draw(g, row[2], icons, KitInk.Text, tile, ContentAlignment.MiddleCenter);
+                            }
                         }
                         TextRenderer.DrawText(g, row[0], title, new Rectangle((int)tx, (int)(y + 13 * s), tw, (int)th + 2), KitInk.Text, Wrap);
                         TextRenderer.DrawText(g, row[1], detail, new Rectangle((int)tx, (int)(y + 16 * s + th), tw, Height), KitInk.Sub, Wrap);

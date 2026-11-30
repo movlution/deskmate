@@ -21,24 +21,23 @@ Describe "Feature 1: Font Family Typo Corrections & Type Scale Resolution" {
         }
     }
 
-    It "Verifies Display Semibold resolves to Segoe UI Variable Display family without fallback failure" {
+    It "Verifies Display Semibold resolves to Inter SemiBold (or Segoe UI fallback) without fallback failure" {
         $fDisplayIndex = Get-DeskmateStaticField "Ink" "FDisplay"
         $families = Get-DeskmateStaticField "Ink" "families"
         $displayFamily = $families[$fDisplayIndex]
 
         Assert-NotNull $displayFamily "Display family name must not be null"
-        # Must resolve to Segoe UI Variable Display (with GDI+ 31-char limit) or Segoe UI Semibold
-        Assert-True ($displayFamily -match "Segoe UI Variable Display|Segoe UI Semibold|Segoe UI") "Display family [$displayFamily] must resolve to Segoe UI family"
+        Assert-True ($displayFamily -match "^Inter|Segoe UI Variable Display|Segoe UI Semibold|Segoe UI") "Display family [$displayFamily] must resolve to Inter or Segoe UI family"
         Assert-NotEqual $displayFamily ([System.Drawing.SystemFonts]::MessageBoxFont.FontFamily.Name) "Display family should resolve properly and not fall back to generic MessageBoxFont"
     }
 
-    It "Verifies Small Semibold resolves to Segoe UI Variable Small family without fallback failure" {
+    It "Verifies Small Semibold resolves to Inter SemiBold (or Segoe UI fallback) without fallback failure" {
         $fSmallSemiIndex = Get-DeskmateStaticField "Ink" "FSmallSemi"
         $families = Get-DeskmateStaticField "Ink" "families"
         $smallSemiFamily = $families[$fSmallSemiIndex]
 
         Assert-NotNull $smallSemiFamily "Small Semibold family name must not be null"
-        Assert-True ($smallSemiFamily -match "Segoe UI Variable Small|Segoe UI Semibold|Segoe UI") "Small Semibold family [$smallSemiFamily] must resolve to Segoe UI family"
+        Assert-True ($smallSemiFamily -match "^Inter|Segoe UI Variable Small|Segoe UI Semibold|Segoe UI") "Small Semibold family [$smallSemiFamily] must resolve to Inter or Segoe UI family"
         Assert-NotEqual $smallSemiFamily ([System.Drawing.SystemFonts]::MessageBoxFont.FontFamily.Name) "Small Semibold family should resolve properly and not fall back to generic MessageBoxFont"
     }
 
@@ -61,17 +60,16 @@ Describe "Feature 1: Font Family Typo Corrections & Type Scale Resolution" {
     }
 
     It "Verifies font instances can be created with Bold, Regular, and Semibold weights without throwing GDI+ exception" {
-        $fSmall = Get-DeskmateStaticField "Ink" "FSmall"
-        $families = Get-DeskmateStaticField "Ink" "families"
-        $familyName = $families[$fSmall]
-
-        $regular = New-Object System.Drawing.Font($familyName, 12, [System.Drawing.FontStyle]::Regular)
-        $bold = New-Object System.Drawing.Font($familyName, 12, [System.Drawing.FontStyle]::Bold)
+        $regular = Invoke-DeskmateStaticMethod "Ink" "MakeUiFont" @([single]12, [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
+        $bold = Invoke-DeskmateStaticMethod "Ink" "MakeUiFont" @([single]12, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
+        $semi = Invoke-DeskmateStaticMethod "Ink" "Semi" @([single]12)
 
         Assert-NotNull $regular "Regular font instance must be valid"
         Assert-NotNull $bold "Bold font instance must be valid"
+        Assert-NotNull $semi "Semibold font instance must be valid"
         Assert-Equal $regular.Size 12 "Regular font size must be 12"
         Assert-Equal $bold.Size 12 "Bold font size must be 12"
+        Assert-Equal $semi.Size 12 "Semibold font size must be 12"
 
         $regular.Dispose()
         $bold.Dispose()

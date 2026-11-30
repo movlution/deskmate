@@ -124,15 +124,12 @@ namespace Deskmate
                 var st = g.Save();
                 g.TranslateTransform(cf.X, cf.Y);
                 g.RotateTransform(cf.Angle * 57.29578f);
-                using (var b = new SolidBrush(Ink.A(cf.Color, a)))
+                if (cf.Round)
+                    SkiaKit.DrawEllipseBox(g, new RectangleF(-cf.W * 0.5f, -cf.H * 0.5f, cf.W, cf.H), Ink.A(cf.Color, a));
+                else
                 {
-                    if (cf.Round)
-                        g.FillEllipse(b, -cf.W * 0.5f, -cf.H * 0.5f, cf.W, cf.H);
-                    else
-                    {
-                        float rh = cf.H * flipScale;
-                        g.FillRectangle(b, -cf.W * 0.5f, -rh * 0.5f, cf.W, rh);
-                    }
+                    float rh = cf.H * flipScale;
+                    SkiaKit.DrawPlateBox(g, new RectangleF(-cf.W * 0.5f, -rh * 0.5f, cf.W, rh), 0f, Ink.A(cf.Color, a));
                 }
                 g.Restore(st);
             }
@@ -457,13 +454,9 @@ namespace Deskmate
             float glowAlpha = Math.Min(0.42f, 0.14f + tier * 0.04f + comboRankFlash * 0.22f) * p.Alpha;
             float gw = Math.Max(4f, w - 4f), gh = Math.Max(4f, h - 4f);
             var glowRect = new RectangleF(2, 2, gw, gh);
-            using (var lg = new LinearGradientBrush(
+            p.FillRoundLinear(glowRect, gh / 2f,
                 new PointF(0, 0), new PointF(Math.Max(8f, w), 0),
-                Ink.A(tc, glowAlpha),
-                Ink.A(tc, glowAlpha * 0.35f)))
-            {
-                p.FillRound(glowRect, gh / 2f, lg);
-            }
+                new[] { Ink.A(tc, glowAlpha), Ink.A(tc, glowAlpha * 0.35f) });
 
             // 2. Expanding shockwave ring on rank-up / milestone
             if (!Anim.Reduced && comboRing.Value > 0.01f && comboRing.Value < 0.99f)
@@ -761,7 +754,7 @@ namespace Deskmate
                 float rad = (i & 1) == 0 ? r : r * 0.36f;
                 pts[i] = new PointF(cx + (float)Math.Cos(a) * rad, cy + (float)Math.Sin(a) * rad);
             }
-            g.FillPolygon(p.B(c), pts);
+            p.FillPolygon(c, pts);
         }
 
         void DrawComboDiamond(float cx, float cy, float r, Color c)
@@ -773,7 +766,7 @@ namespace Deskmate
                 new PointF(cx, cy + r),
                 new PointF(cx - r * 0.75f, cy)
             };
-            g.FillPolygon(p.B(c), pts);
+            p.FillPolygon(c, pts);
         }
     }
 }

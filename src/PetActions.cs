@@ -59,13 +59,10 @@ namespace Deskmate
                 "..###..", "..###..", "..###..", "..###..", ".......", "..###..", "..###.."
             };
 
-            // Whole screen pixels keep the icon crisp at fractional DPI
+            // Whole screen pixels keep the icon crisp at fractional DPI via SkiaKit
             public static void Paint(Graphics g, string[] icon, Color ink, int x, int y, int unit)
             {
-                var brush = KitInk.BrushOf(ink);
-                for (int row = 0; row < 7; row++)
-                    for (int col = 0; col < 7; col++)
-                        if (icon[row][col] == '#') g.FillRectangle(brush, x + col * unit, y + row * unit, unit, unit);
+                SkiaKit.DrawPixelSprite(g, icon, x, y, unit, ink);
             }
         }
 
@@ -247,8 +244,8 @@ namespace Deskmate
                 var g = e.Graphics;
                 KitInk.Smooth(g);
                 float inset = Math.Max(0.75f, 0.85f * scale);
-                KitInk.StrokeRound(g, new RectangleF(inset, inset, ClientSize.Width - 2 * inset, bodyH - 2 * inset),
-                    Math.Max(0, Px(Ink.RadiusCard) - inset), rim, Math.Max(1f, scale));
+                SkiaKit.DrawSquircleBox(g, new RectangleF(inset, inset, ClientSize.Width - 2 * inset, bodyH - 2 * inset),
+                    Math.Max(0, Px(Ink.RadiusCard) - inset), Color.Empty, rim, Math.Max(1f, scale));
 
                 int unit = Math.Max(1, (int)Math.Round(2 * scale));
                 for (int i = 0; i < cells.Length; i++)
@@ -257,7 +254,7 @@ namespace Deskmate
                     var r = cells[i];
                     bool pressed = a.Enabled && i == down && i == hot;
                     if (a.Enabled && (i == hot || pressed))
-                        KitInk.FillRound(g, r, Px(Ink.RadiusControl), pressed ? press : hover);
+                        SkiaKit.DrawSquircleBox(g, r, Px(Ink.RadiusControl), pressed ? press : hover);
                     int dy = pressed ? Math.Max(1, Px(0.75f)) : 0;
                     Color ink = a.Enabled ? (i == hot ? tint : fore) : faint;
 

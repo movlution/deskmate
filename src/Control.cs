@@ -5,7 +5,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Threading;
 using System.Windows.Forms;
-using WinTimer = System.Windows.Forms.Timer;
+using WinTimer = Deskmate.Timer;
 
 namespace Deskmate
 {
@@ -27,7 +27,7 @@ namespace Deskmate
                 if (controlMode != next) { prevControlMode = controlMode; controlMode = next; }
             }
         }
-        DateTime devicesUtc = DateTime.MinValue, audioToastUtc = DateTime.MinValue, startedUtc = DateTime.UtcNow;
+        DateTime devicesUtc = DateTime.MinValue, audioToastUtc = DateTime.MinValue, startedUtc = DateTime.UtcNow, volSetUtc = DateTime.MinValue, brightSetUtc = DateTime.MinValue;
         int brightLevel = -1;
         readonly Spring brightBar = new Spring(0.5f, 320, 30, 0.001f);
         readonly Roller brightRoller = new Roller();
@@ -51,6 +51,7 @@ namespace Deskmate
 
         void StartControls()
         {
+            ControlActs();
             brightness.Changed += (level, own) => Post(() => OnBrightness(level, own));
             radios.Changed += () => Post(Kick);
             volume.DevicesChanged += (list, def) => Post(() => { audioDevices = list; audioDefault = def; Kick(); });
@@ -122,6 +123,7 @@ namespace Deskmate
         void OnBrightness(int level, bool own)
         {
             bool first = brightLevel < 0;
+            if (!first && own && (dragId == "ctlBright" || (DateTime.UtcNow - brightSetUtc).TotalMilliseconds < 600)) return;
             brightLevel = level;
             brightBar.Target = level / 100f;
             brightRoller.Set(level.ToString());
@@ -256,6 +258,9 @@ namespace Deskmate
             };
             setVol = delegate (float f)
             {
+                f = Ease.Clamp01(f);
+                volSetUtc = DateTime.UtcNow;
+                if (muted && f > 0.001f) { muted = false; volume.SetMute(false); }
                 vol = f;
                 volBar.Target = f;
                 volBar.Snap(f);
@@ -263,6 +268,8 @@ namespace Deskmate
             };
             setBright = delegate (float f)
             {
+                f = Ease.Clamp01(f);
+                brightSetUtc = DateTime.UtcNow;
                 brightLevel = (int)Math.Round(f * 100);
                 brightBar.Snap(f);
                 brightness.Set(brightLevel);

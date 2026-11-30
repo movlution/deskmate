@@ -13,6 +13,7 @@ namespace Deskmate
         int edgeStart;
         string edgeKey;
         int edgeSig = -1;
+        [ThreadStatic] static Pen edgeStrokePen;
         DateTime celebrateUtc = DateTime.MinValue;
 
         bool EdgeOn { get { return settings.GetBool("edge.light", true); } }
@@ -130,8 +131,10 @@ namespace Deskmate
         void Stroke(List<PointF> pts, Color c, float width)
         {
             if (pts.Count < 2) return;
-            using (var pen = new Pen(c, width) { StartCap = LineCap.Flat, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
-                g.DrawLines(pen, pts.ToArray());
+            var pen = edgeStrokePen;
+            if (pen == null) edgeStrokePen = pen = new Pen(c, Math.Max(0.1f, width)) { StartCap = LineCap.Flat, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+            else { pen.Color = c; pen.Width = Math.Max(0.1f, width); }
+            g.DrawLines(pen, pts.ToArray());
         }
 
         void Glow(List<PointF> a, List<PointF> b, float strength)
@@ -256,7 +259,7 @@ namespace Deskmate
                 var st = g.Save();
                 g.TranslateTransform(x, y);
                 g.RotateTransform((float)(i * 47 + t * 360 * (i % 2 == 0 ? 1 : -1)));
-                using (var b = new SolidBrush(Ink.A(ink[i % ink.Length], fade * p.Alpha))) g.FillRectangle(b, -3f, -1.5f, 6f, 3f);
+                g.FillRectangle(KitInk.BrushOf(Ink.A(ink[i % ink.Length], fade * p.Alpha)), -3f, -1.5f, 6f, 3f);
                 g.Restore(st);
             }
         }

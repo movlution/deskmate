@@ -104,8 +104,7 @@ namespace Deskmate
         // 8.3 path: no quotes for Codex
         internal static string Exe()
         {
-            var asm = System.Reflection.Assembly.GetEntryAssembly() ?? System.Reflection.Assembly.GetExecutingAssembly();
-            string path = asm.Location;
+            string path = AppExe.Path;
             if (path.IndexOf(' ') < 0) return path;
             var sb = new StringBuilder(520);
             if (GetShortPathName(path, sb, sb.Capacity) > 0 && sb.ToString().IndexOf(' ') < 0) return sb.ToString();

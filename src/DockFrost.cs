@@ -302,24 +302,16 @@ namespace Deskmate
                 var data = tiny.LockBits(new Rectangle(0, 0, tiny.Width, tiny.Height), ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);
                 Marshal.Copy(px, 0, data.Scan0, Math.Min(px.Length, data.Stride * tiny.Height));
                 tiny.UnlockBits(data);
-                var img = new Bitmap(j.Rect.Width, j.Rect.Height, PixelFormat.Format32bppPArgb);
-                using (var pg = Graphics.FromImage(img))
+                Color frostTint = Color.Empty;
+                if (j.Kind == GlassKind.Frost)
                 {
-                    pg.CompositingMode = CompositingMode.SourceCopy;
-                    pg.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                    pg.PixelOffsetMode = PixelOffsetMode.Half;
-                    float f = j.Div / 2f;
-                    pg.DrawImage(tiny, new RectangleF(-f, -f, j.Rect.Width + f * 2, j.Rect.Height + f * 2));
-                    pg.CompositingMode = CompositingMode.SourceOver;
-                    if (j.Kind == GlassKind.Frost)
-                    {
-                        int len = Math.Min(px.Length, tiny.Width * 4 * tiny.Height);
-                        float a = ComputeFrostTint(px, len, j.Bg, j.Light) + GlassRecipe.FrostExtra;
-                        if (a > 0.92f) a = 0.92f;
-                        Color frost = GlassRecipe.FrostTint(j.Bg, j.Light);
-                        using (var tint = new SolidBrush(Ink.A(frost, a))) pg.FillRectangle(tint, 0, 0, j.Rect.Width, j.Rect.Height);
-                    }
+                    int len = Math.Min(px.Length, tiny.Width * 4 * tiny.Height);
+                    float a = ComputeFrostTint(px, len, j.Bg, j.Light) + GlassRecipe.FrostExtra;
+                    if (a > 0.92f) a = 0.92f;
+                    frostTint = Ink.A(GlassRecipe.FrostTint(j.Bg, j.Light), a);
                 }
+                var img = new Bitmap(j.Rect.Width, j.Rect.Height, PixelFormat.Format32bppPArgb);
+                SkiaKit.ComposeFrostBitmap(tiny, img, j.Div / 2f, frostTint, true);
                 if (j.Core) WallBackdrop.FadeCore(img, j.CoreBar, j.CoreRadius);
                 else WallBackdrop.Fade(img, GlassRecipe.WallOpacity(j.Kind, true, j.NeedImage));
                 return img;
@@ -377,14 +369,7 @@ namespace Deskmate
                 Marshal.Copy(px, 0, data.Scan0, Math.Min(px.Length, data.Stride * th));
                 tiny.UnlockBits(data);
                 var img = Rent(dw, dh);
-                using (var pg = Graphics.FromImage(img))
-                {
-                    pg.CompositingMode = CompositingMode.SourceCopy;
-                    pg.InterpolationMode = InterpolationMode.Bilinear;
-                    pg.PixelOffsetMode = PixelOffsetMode.Half;
-                    float f = j.Div / 2f;
-                    pg.DrawImage(tiny, new RectangleF(-f, -f, dw + f * 2, dh + f * 2));
-                }
+                SkiaKit.ComposeFrostBitmap(tiny, img, j.Div / 2f, Color.Empty, false);
                 if (j.Core) WallBackdrop.FadeCore(img, j.CoreBar, j.CoreRadius);
                 else WallBackdrop.Fade(img, GlassRecipe.WallOpacity(j.Kind, true, j.NeedImage));
                 return img;
@@ -422,12 +407,19 @@ namespace Deskmate
 
             readonly IntPtr hwnd;
             readonly int msg;
-            readonly double minimumFrameMs;
+            double minimumFrameMs;
             readonly AutoResetEvent wake = new AutoResetEvent(false);
             volatile bool run = true, want;
             int posted;
 
-            public DockPacer(IntPtr hwnd, int msg, double minimumFrameMs = 12)
+            // Callers that know nothing changes for a while (a pet a pixel away) can ask for fewer frames
+            public double MinimumFrameMs
+            {
+                get { return Volatile.Read(ref minimumFrameMs); }
+                set { Volatile.Write(ref minimumFrameMs, value); }
+            }
+
+            public DockPacer(IntPtr hwnd, int msg, double minimumFrameMs = 5.5)
             {
                 this.hwnd = hwnd;
                 this.msg = msg;
@@ -468,7 +460,7 @@ namespace Deskmate
                     if (Native.DwmFlush() != 0) Thread.Sleep(15);
                     if (!run || !want) continue;
                     double now = sw.Elapsed.TotalMilliseconds;
-                    if (now - last < minimumFrameMs) continue;
+                    if (now - last < MinimumFrameMs) continue;
                     if (Interlocked.CompareExchange(ref posted, 1, 0) != 0) continue;
                     last = now;
                     if (!PostMessage(hwnd, msg, IntPtr.Zero, IntPtr.Zero)) Interlocked.Exchange(ref posted, 0);

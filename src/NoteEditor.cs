@@ -31,6 +31,7 @@ namespace Deskmate
         string styledText;
         Font styledFont;
         Color styledColor;
+        Font cachedBaseFont, fmtH1, fmtH2, fmtH3, fmtBold, fmtItalic, fmtBoldItalic, fmtDone, fmtMono;
         internal Action OpenBlockMenu;
 
         public NoteEditor()
@@ -197,7 +198,7 @@ namespace Deskmate
             if (ole == IntPtr.Zero) return;
             try
             {
-                if (Marshal.QueryInterface(ole, ref id, out document) != 0) return;
+                if (Marshal.QueryInterface(ole, in id, out document) != 0) return;
                 // ITextDocument derives from IDispatch. Undo is the 16th document method.
                 IntPtr slot = Marshal.ReadIntPtr(Marshal.ReadIntPtr(document), (7 + 15) * IntPtr.Size);
                 var undo = (DocumentUndo)Marshal.GetDelegateForFunctionPointer(slot, typeof(DocumentUndo));
@@ -215,6 +216,40 @@ namespace Deskmate
             }
         }
 
+        void EnsureFormatFonts()
+        {
+            if (ReferenceEquals(Font, cachedBaseFont) && fmtH1 != null) return;
+            DisposeFormatFonts();
+            cachedBaseFont = Font;
+            fmtH1 = new Font(Font.FontFamily, Font.Size * 1.52f, FontStyle.Bold);
+            fmtH2 = new Font(Font.FontFamily, Font.Size * 1.3f, FontStyle.Bold);
+            fmtH3 = new Font(Font.FontFamily, Font.Size * 1.12f, FontStyle.Bold);
+            fmtBold = new Font(Font, FontStyle.Bold);
+            fmtItalic = new Font(Font, FontStyle.Italic);
+            fmtBoldItalic = new Font(Font, FontStyle.Bold | FontStyle.Italic);
+            fmtDone = new Font(Font, FontStyle.Strikeout);
+            fmtMono = new Font(FontFamily.GenericMonospace, Font.Size);
+        }
+
+        void DisposeFormatFonts()
+        {
+            cachedBaseFont = null;
+            if (fmtH1 != null) { fmtH1.Dispose(); fmtH1 = null; }
+            if (fmtH2 != null) { fmtH2.Dispose(); fmtH2 = null; }
+            if (fmtH3 != null) { fmtH3.Dispose(); fmtH3 = null; }
+            if (fmtBold != null) { fmtBold.Dispose(); fmtBold = null; }
+            if (fmtItalic != null) { fmtItalic.Dispose(); fmtItalic = null; }
+            if (fmtBoldItalic != null) { fmtBoldItalic.Dispose(); fmtBoldItalic = null; }
+            if (fmtDone != null) { fmtDone.Dispose(); fmtDone = null; }
+            if (fmtMono != null) { fmtMono.Dispose(); fmtMono = null; }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) DisposeFormatFonts();
+            base.Dispose(disposing);
+        }
+
         void FormatText(string text)
         {
             int start = SelectionStart, length = SelectionLength;
@@ -224,14 +259,8 @@ namespace Deskmate
             if (redraw) Send(Handle, SetRedraw, IntPtr.Zero, IntPtr.Zero);
             try
             {
-                using (var h1 = new Font(Font.FontFamily, Font.Size * 1.52f, FontStyle.Bold))
-                using (var h2 = new Font(Font.FontFamily, Font.Size * 1.3f, FontStyle.Bold))
-                using (var h3 = new Font(Font.FontFamily, Font.Size * 1.12f, FontStyle.Bold))
-                using (var bold = new Font(Font, FontStyle.Bold))
-                using (var italic = new Font(Font, FontStyle.Italic))
-                using (var boldItalic = new Font(Font, FontStyle.Bold | FontStyle.Italic))
-                using (var done = new Font(Font, FontStyle.Strikeout))
-                using (var mono = new Font(FontFamily.GenericMonospace, Font.Size))
+                EnsureFormatFonts();
+                Font h1 = fmtH1, h2 = fmtH2, h3 = fmtH3, bold = fmtBold, italic = fmtItalic, boldItalic = fmtBoldItalic, done = fmtDone, mono = fmtMono;
                 {
                     PaintRange(0, text.Length, Font, ForeColor);
                     int offset = 0;

@@ -456,7 +456,7 @@ namespace Deskmate
                 float f = Ease.Clamp01((float)(mediaInfo.Position(t) / mediaInfo.DurationMs));
                 p.FillRound(line, 1, Ink.A(p.T.Text, 0.1f));
                 Color tone = MusicAccent(t, Color.Empty);
-                p.FillRound(line, 1, p.Split(line.X, line.Width, line.X + line.Width * f, tone.A > 0 ? Ink.A(tone, 0.6f) : Ink.A(p.T.Text, 0.3f), Color.Transparent));
+                p.FillRoundSplit(line, 1, line.X + line.Width * f, tone.A > 0 ? Ink.A(tone, 0.6f) : Ink.A(p.T.Text, 0.3f), Color.Transparent);
             });
         }
 
@@ -1024,8 +1024,7 @@ namespace Deskmate
         {
             float f = (float)Ease.Clamp01((float)((t.DeadlineUtc - DateTime.UtcNow).TotalHours / 6));
             var rect = new RectangleF(cx - r, cy - r, r * 2, r * 2);
-            g.DrawEllipse(p.P(p.T.Line, 2f), rect);
-            if (f > 0.003f) g.DrawArc(p.P(p.T.Text, 2.2f), rect, -90, -360 * f);
+            p.DrawArcRing(rect, p.T.Line, 2f, f > 0.003f ? p.T.Text : Color.Empty, 2.2f, -90, -360 * f);
         }
 
         void DrawTask(float w, float h, DateTime now)

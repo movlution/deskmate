@@ -398,7 +398,7 @@ namespace Deskmate
                     var b = On(it.Bubble);
                     float r = Math.Min(17 * s, b.Height / 2), tail = 6 * s;
                     // The corner nearest the speaker stays sharp
-                    g.FillPath(KitInk.BrushOf(m.Mine ? KitInk.Accent : DeskmateFill), m.Mine ? Corners(b, r, r, tail, r) : Corners(b, tail, r, r, r));
+                    SkiaKit.DrawChatBubble(g, b, m.Mine ? r : tail, r, m.Mine ? tail : r, r, m.Mine ? KitInk.Accent : DeskmateFill);
                     float inset = m.Fix != null ? 22 * s : 0;
                     if (m.Fix != null) KitInk.Draw(g, Ink.Str(IcoFail), Ink.Icons(13f * s), KitInk.Sub, new RectangleF(b.X + 11 * s, b.Y, 20 * s, Math.Min(b.Height, 38 * s)), ContentAlignment.MiddleCenter);
                     var tr = new RectangleF(b.X + 14 * s + inset, b.Y + 9 * s, b.Width - 28 * s - inset + 2, b.Height - 18 * s + 2);
@@ -409,7 +409,7 @@ namespace Deskmate
                 {
                     var first = On(!it.Bubble.IsEmpty ? it.Bubble : it.Chips.Count > 0 ? it.Chips[0] : it.Box);
                     first.Inflate(3 * s, 3 * s);
-                    KitInk.StrokeRound(g, first, Math.Min(20 * s, first.Height / 2), KitInk.Text, 2f);
+                    SkiaKit.DrawSquircleBox(g, first, Math.Min(20 * s, first.Height / 2), Color.Empty, KitInk.Text, 2f);
                 }
             }
 
@@ -418,7 +418,7 @@ namespace Deskmate
             void DrawChip(Graphics g, RectangleF c, ChatAct a)
             {
                 float s = Ui;
-                KitInk.StrokeRound(g, c, c.Height / 2, KitInk.Line, Math.Max(1f, 1.2f * s));
+                SkiaKit.DrawSquircleBox(g, c, c.Height / 2, Color.Empty, KitInk.Line, Math.Max(1f, 1.2f * s));
                 Color ink = a.Undone ? KitInk.Sub : KitInk.Text;
                 KitInk.Draw(g, Ink.Str(a.Glyph), Ink.Icons(14f * s), ink, new RectangleF(c.X + 10 * s, c.Y, 22 * s, c.Height), ContentAlignment.MiddleCenter);
                 var tr = new RectangleF(c.X + 38 * s, c.Y, c.Width - 48 * s, c.Height);
@@ -436,14 +436,10 @@ namespace Deskmate
             void DrawTyping(Graphics g, RectangleF b)
             {
                 float s = Ui, r = Math.Min(17 * s, b.Height / 2);
-                var fill = DeskmateFill;
-                g.FillPath(KitInk.BrushOf(fill), Corners(b, 6 * s, r, r, r));
-                for (int k = 0; k < 3; k++)
-                {
-                    float a = Anim.Reduced ? 0.6f : 0.3f + 0.7f * Math.Max(0, (float)Math.Sin(win.Phase - k * 0.8f));
-                    float cx = b.X + b.Width / 2 + (k - 1) * 11 * s, cy = b.Y + b.Height / 2;
-                    g.FillEllipse(KitInk.BrushOf(Ink.Mix(fill, KitInk.Text, a)), cx - 3.5f * s, cy - 3.5f * s, 7 * s, 7 * s);
-                }
+                float a0 = Anim.Reduced ? 0.6f : 0.3f + 0.7f * Math.Max(0, (float)Math.Sin(win.Phase));
+                float a1 = Anim.Reduced ? 0.6f : 0.3f + 0.7f * Math.Max(0, (float)Math.Sin(win.Phase - 0.8f));
+                float a2 = Anim.Reduced ? 0.6f : 0.3f + 0.7f * Math.Max(0, (float)Math.Sin(win.Phase - 1.6f));
+                SkiaKit.DrawChatTyping(g, b, r, 6 * s, DeskmateFill, a0, a1, a2, s, KitInk.Text);
             }
 
             // Copy shows over its message, or its keyboard focus
@@ -461,7 +457,7 @@ namespace Deskmate
                 if (t.Item >= 0)
                 {
                     bool done = copied != null && t.Item < items.Count && items[t.Item].Msg == copied;
-                    if (over) g.FillEllipse(KitInk.BrushOf(down ? KitInk.Line : KitInk.Hover), r);
+                    if (over) SkiaKit.DrawSquircleBox(g, r, r.Width * 0.5f, down ? KitInk.Line : KitInk.Hover);
                     KitInk.Draw(g, Ink.Str(done ? IcoDone : t.Glyph), Ink.Icons(13f * s), over || done ? KitInk.Text : KitInk.Sub, r, ContentAlignment.MiddleCenter);
                     return;
                 }
@@ -469,13 +465,20 @@ namespace Deskmate
                 {
                     // The empty state's one action: primary squircle, not a chip
                     Color bg = down ? KitInk.Deepen(KitInk.Accent, KitInk.OnAccent, 0.18f) : over ? KitInk.Deepen(KitInk.Accent, KitInk.OnAccent, 0.1f) : KitInk.Accent;
-                    KitInk.FillRound(g, r, r.Height * 0.3f, bg);
+                    if (Ink.Tactile && !Ink.HighContrast)
+                    {
+                        float ox = 1.5f * s, oy = 2.2f * s;
+                        var plate = new RectangleF(r.X + (down ? ox : 0f), r.Y + (down ? oy : 0f), Math.Max(4f, r.Width - ox), Math.Max(4f, r.Height - oy));
+                        SkiaKit.DrawPlateBox(g, plate, r.Height * 0.3f, bg, KitInk.InkEdge, 1.4f * s, shadow: !down, offX: ox, offY: oy);
+                        KitInk.Draw(g, t.Label, ButtonFont, KitInk.OnAccent, plate, ContentAlignment.MiddleCenter);
+                        return;
+                    }
+                    SkiaKit.DrawSquircleBox(g, r, r.Height * 0.3f, bg);
                     KitInk.Draw(g, t.Label, ButtonFont, KitInk.OnAccent, r, ContentAlignment.MiddleCenter);
                     return;
                 }
-                Color fill = down ? KitInk.Line : over ? KitInk.Hover : t.Glyph != '\0' ? KitInk.Window : KitInk.Group;
-                KitInk.FillRound(g, r, r.Height / 2, fill);
-                KitInk.StrokeRound(g, r, r.Height / 2, KitInk.Line, Math.Max(1f, 1.2f * s));
+                Color fill = down ? KitInk.Line : over ? KitInk.Hover : (Ink.Tactile || t.Glyph == '\0') ? KitInk.Group : KitInk.Window;
+                SkiaKit.DrawSquircleBox(g, r, r.Height / 2, fill, Ink.Tactile && !Ink.HighContrast ? KitInk.InkEdge : KitInk.Line, Math.Max(1f, (Ink.Tactile ? 1.25f : 1.2f) * s));
                 if (t.Glyph == '\0') { KitInk.Draw(g, t.Label, ButtonFont, KitInk.Text, r, ContentAlignment.MiddleCenter); return; }
                 KitInk.Draw(g, Ink.Str(t.Glyph), Ink.Icons(13f * s), KitInk.Sub, new RectangleF(r.X + 10 * s, r.Y, 20 * s, r.Height), ContentAlignment.MiddleCenter);
                 var label = new RectangleF(r.X + 32 * s, r.Y, r.Width - 38 * s, r.Height);
@@ -497,7 +500,7 @@ namespace Deskmate
             {
                 var t = Thumb();
                 if (t.IsEmpty) return;
-                KitInk.FillRound(g, t, t.Width / 2, hot == "thumb" || grab >= 0 ? KitInk.Sub : KitInk.Faint);
+                SkiaKit.DrawSquircleBox(g, t, t.Width / 2, hot == "thumb" || grab >= 0 ? KitInk.Sub : KitInk.Faint);
             }
 
             void DrawBanner(Graphics g)
@@ -506,8 +509,7 @@ namespace Deskmate
                 float s = Ui;
                 var plate = bannerInFlow ? On(banner) : banner;
                 var label = bannerInFlow ? On(bannerText) : bannerText;
-                KitInk.FillRound(g, plate, 14 * s, KitInk.Group);
-                KitInk.StrokeRound(g, plate, 14 * s, KitInk.Line, 1f);
+                SkiaKit.DrawSquircleBox(g, plate, 14 * s, KitInk.Group, KitInk.Line, 1f);
                 string text = Lang.T("Obrolan lama dihapus");
                 if (Ink.TextScale > 1f) KitInk.DrawWrap(g, text, ChipFont, KitInk.Text, label, ContentAlignment.MiddleLeft);
                 else KitInk.Draw(g, text, ChipFont, KitInk.Text, label, ContentAlignment.MiddleLeft);

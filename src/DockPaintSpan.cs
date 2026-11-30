@@ -59,7 +59,7 @@ namespace Deskmate
                     {
                         sg.Clear(Color.Transparent);
                         sg.SmoothingMode = SmoothingMode.AntiAlias;
-                        sg.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
+                        sg.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
                         sg.InterpolationMode = InterpolationMode.HighQualityBilinear;
                         sg.PixelOffsetMode = PixelOffsetMode.HighQuality;
                         // The span lands exactly on (pad, pad)
@@ -119,8 +119,8 @@ namespace Deskmate
             void Dividers()
             {
                 float sepIn = SepInFor(BarH);
-                if (!float.IsNaN(sepA)) g.DrawLine(p.P(Ink.A(p.T.Line, 1.6f * leftPresence), 1f), sepA, barTop + sepIn, sepA, barBottom - sepIn);
-                if (!float.IsNaN(sepB)) g.DrawLine(p.P(Ink.A(p.T.Line, 1.6f), 1f), sepB, barTop + sepIn, sepB, barBottom - sepIn);
+                if (!float.IsNaN(sepA)) p.DrawLine(Ink.A(p.T.Line, 1.6f * leftPresence), 1f, sepA, barTop + sepIn, sepA, barBottom - sepIn);
+                if (!float.IsNaN(sepB)) p.DrawLine(Ink.A(p.T.Line, 1.6f), 1f, sepB, barTop + sepIn, sepB, barBottom - sepIn);
             }
 
             // Everything a span shows, apart from where it sits

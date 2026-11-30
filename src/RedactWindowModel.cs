@@ -228,7 +228,7 @@ namespace Deskmate
             {
                 // Zooming walks through sizes; start over rather than keep every one
                 if (boldFonts.Count >= 32) FreeBoldFonts();
-                f = new Font(Ink.MenuFamily, px, FontStyle.Bold, GraphicsUnit.Pixel);
+                f = Ink.MakeUiFont(px, FontStyle.Bold, GraphicsUnit.Pixel);
                 boldFonts[px] = f;
             }
             return f;
@@ -257,7 +257,7 @@ namespace Deskmate
                 switch (e.Kind)
                 {
                     case EditKind.Line:
-                        g.DrawLine(KitInk.PenOf(e.StrokeColor, w), a, b);
+                        SkiaKit.DrawLine(g, e.StrokeColor, w, a.X, a.Y, b.X, b.Y);
                         break;
 
                     case EditKind.Arrow:
@@ -269,32 +269,31 @@ namespace Deskmate
                             float headLen = Math.Min(dist * 0.65f, Math.Max(10f * scale, w * 3.3f));
                             float headHalfW = headLen * 0.44f;
                             PointF shaftEnd = new PointF(b.X - ux * headLen * 0.72f, b.Y - uy * headLen * 0.72f);
-                            var shaft = KitInk.PenOf(e.StrokeColor, w);
-                            shaft.EndCap = LineCap.Flat;
-                            g.DrawLine(shaft, a, shaftEnd);
-                            shaft.EndCap = LineCap.Round;
+                            SkiaKit.DrawLine(g, e.StrokeColor, w, a.X, a.Y, shaftEnd.X, shaftEnd.Y);
                             PointF basePt = new PointF(b.X - ux * headLen, b.Y - uy * headLen);
                             PointF left = new PointF(basePt.X - uy * headHalfW, basePt.Y + ux * headHalfW);
                             PointF right = new PointF(basePt.X + uy * headHalfW, basePt.Y - ux * headHalfW);
-                            g.FillPolygon(KitInk.BrushOf(e.StrokeColor), new[] { b, left, right });
+                            SkiaKit.DrawLines(g, Color.Empty, 0f, new[] { b, left, right }, closed: true, fill: e.StrokeColor);
                             break;
                         }
 
                     case EditKind.Rect:
                         {
                             var r = RectangleF.FromLTRB(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Max(a.X, b.X), Math.Max(a.Y, b.Y));
-                            if (e.Filled)
-                                g.FillRectangle(KitInk.BrushOf(Color.FromArgb(68, e.StrokeColor)), r);
-                            g.DrawRectangle(KitInk.PenOf(e.StrokeColor, w), r.X, r.Y, r.Width, r.Height);
+                            if (r.Width > 0f && r.Height > 0f)
+                                SkiaKit.DrawPlateBox(g, r, 0f, e.Filled ? Color.FromArgb(68, e.StrokeColor) : Color.Empty, e.StrokeColor, w);
+                            else
+                                SkiaKit.DrawLine(g, e.StrokeColor, w, r.Left, r.Top, r.Right, r.Bottom);
                             break;
                         }
 
                     case EditKind.Ellipse:
                         {
                             var r = RectangleF.FromLTRB(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Max(a.X, b.X), Math.Max(a.Y, b.Y));
-                            if (e.Filled)
-                                g.FillEllipse(KitInk.BrushOf(Color.FromArgb(68, e.StrokeColor)), r);
-                            g.DrawEllipse(KitInk.PenOf(e.StrokeColor, w), r);
+                            if (r.Width > 0f && r.Height > 0f)
+                                SkiaKit.DrawEllipseBox(g, r, e.Filled ? Color.FromArgb(68, e.StrokeColor) : Color.Empty, e.StrokeColor, w);
+                            else
+                                SkiaKit.DrawLine(g, e.StrokeColor, w, r.Left, r.Top, r.Right, r.Bottom);
                             break;
                         }
 
@@ -311,7 +310,7 @@ namespace Deskmate
                             var box = new RectangleF(px, py, Math.Max(14f * scale, sz.Width + padX * 2f), Math.Max(fs + padY * 2f, sz.Height + padY * 2f));
                             if (e.Filled)
                             {
-                                KitInk.FillRound(g, box, Math.Min(10f * scale, box.Height * 0.28f), Color.FromArgb(240, e.StrokeColor));
+                                SkiaKit.DrawSquircleBox(g, box, Math.Min(10f * scale, box.Height * 0.28f), Color.FromArgb(240, e.StrokeColor));
                                 Color ink = ContrastInk(e.StrokeColor);
                                 g.DrawString(e.TextValue, f, KitInk.BrushOf(ink), new PointF(px + padX, py + padY), StringFormat.GenericTypographic);
                             }
@@ -331,15 +330,13 @@ namespace Deskmate
                             float cx = origin.X + e.Pos.X * scale;
                             float cy = origin.Y + e.Pos.Y * scale;
                             var shadowRect = new RectangleF(cx - r, cy - r + 1.8f * scale, r * 2f, r * 2f);
-                            g.FillEllipse(KitInk.BrushOf(Color.FromArgb(65, 0, 0, 0)), shadowRect);
+                            SkiaKit.DrawEllipseBox(g, shadowRect, Color.FromArgb(65, 0, 0, 0));
                             var circle = new RectangleF(cx - r, cy - r, r * 2f, r * 2f);
-                            g.FillEllipse(KitInk.BrushOf(Color.FromArgb(255, e.StrokeColor)), circle);
                             Color ink = ContrastInk(e.StrokeColor);
-                            g.DrawEllipse(KitInk.PenOf(Color.FromArgb(170, ink), Math.Max(1f, 1.4f * scale)), circle);
                             string num = e.StepNumber.ToString();
                             float fs = num.Length > 1 ? r * 0.92f : r * 1.1f;
-                            using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-                                g.DrawString(num, BoldFont(Math.Max(8f, fs)), KitInk.BrushOf(ink), new RectangleF(circle.X, circle.Y + 0.5f * scale, circle.Width, circle.Height), sf);
+                            SkiaKit.DrawRedactStepBadge(g, circle, Color.FromArgb(255, e.StrokeColor), ink, num, Math.Max(8f, fs));
+                            SkiaKit.DrawEllipseBox(g, circle, Color.Empty, Color.FromArgb(170, ink), Math.Max(1f, 1.4f * scale));
                             break;
                         }
                 }
@@ -368,79 +365,37 @@ namespace Deskmate
             float radius = Math.Max(10f, Math.Min(22f, Math.Min(src.Width, src.Height) * 0.025f));
 
             var dst = new Bitmap(outW, outH, PixelFormat.Format32bppArgb);
-            using (var g = Graphics.FromImage(dst))
+            Color c1, c2, c3;
+            switch (preset)
             {
-                g.SmoothingMode = SmoothingMode.AntiAlias;
-                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-
-                var full = new RectangleF(0, 0, outW, outH);
-                Color c1, c2, c3;
-                switch (preset)
-                {
-                    case FramePreset.Card:
-                        c1 = Color.FromArgb(255, 246, 247, 250);
-                        c2 = Color.FromArgb(255, 234, 237, 244);
-                        c3 = Color.FromArgb(255, 226, 230, 240);
-                        break;
-                    case FramePreset.BlueGrad:
-                        c1 = Color.FromArgb(255, 59, 130, 246);
-                        c2 = Color.FromArgb(255, 99, 102, 241);
-                        c3 = Color.FromArgb(255, 6, 182, 212);
-                        break;
-                    case FramePreset.SunsetGrad:
-                        c1 = Color.FromArgb(255, 249, 115, 22);
-                        c2 = Color.FromArgb(255, 236, 72, 153);
-                        c3 = Color.FromArgb(255, 139, 92, 246);
-                        break;
-                    case FramePreset.MintGrad:
-                        c1 = Color.FromArgb(255, 16, 185, 129);
-                        c2 = Color.FromArgb(255, 20, 184, 166);
-                        c3 = Color.FromArgb(255, 14, 165, 233);
-                        break;
-                    default: // Dark
-                        c1 = Color.FromArgb(255, 32, 36, 44);
-                        c2 = Color.FromArgb(255, 21, 24, 30);
-                        c3 = Color.FromArgb(255, 13, 15, 19);
-                        break;
-                }
-
-                using (var lg = new LinearGradientBrush(full, c1, c3, 40f))
-                {
-                    var cb = new ColorBlend(3);
-                    cb.Colors = new[] { c1, c2, c3 };
-                    cb.Positions = new[] { 0f, 0.52f, 1f };
-                    lg.InterpolationColors = cb;
-                    g.FillRectangle(lg, full);
-                }
-
-                var imgRect = new RectangleF(pad, pad, src.Width, src.Height);
-
-                // Soft multi-pass drop shadow
-                float shY = pad * 0.14f;
-                int[] alphas = { 4, 8, 13, 19, 26 };
-                float[] spreads = { 1.0f, 0.72f, 0.48f, 0.28f, 0.14f };
-                float maxSpread = Math.Max(10f, pad * 0.45f);
-                for (int i = 0; i < alphas.Length; i++)
-                {
-                    float sp = maxSpread * spreads[i];
-                    var sr = new RectangleF(imgRect.X - sp * 0.6f, imgRect.Y + shY - sp * 0.35f, imgRect.Width + sp * 1.2f, imgRect.Height + sp * 1.25f);
-                    using (var spath = Ink.Round(sr, radius + sp * 0.35f))
-                    using (var sb = new SolidBrush(Color.FromArgb(alphas[i], 0, 0, 0)))
-                        g.FillPath(sb, spath);
-                }
-
-                using (var clipPath = Ink.Round(imgRect, radius))
-                {
-                    var st = g.Save();
-                    g.SetClip(clipPath, CombineMode.Intersect);
-                    g.DrawImage(src, imgRect);
-                    g.Restore(st);
-
-                    Color rim = preset == FramePreset.Card ? Color.FromArgb(36, 0, 0, 0) : Color.FromArgb(46, 255, 255, 255);
-                    using (var pen = new Pen(rim, 1.2f)) g.DrawPath(pen, clipPath);
-                }
+                case FramePreset.Card:
+                    c1 = Color.FromArgb(255, 246, 247, 250);
+                    c2 = Color.FromArgb(255, 234, 237, 244);
+                    c3 = Color.FromArgb(255, 226, 230, 240);
+                    break;
+                case FramePreset.BlueGrad:
+                    c1 = Color.FromArgb(255, 59, 130, 246);
+                    c2 = Color.FromArgb(255, 99, 102, 241);
+                    c3 = Color.FromArgb(255, 6, 182, 212);
+                    break;
+                case FramePreset.SunsetGrad:
+                    c1 = Color.FromArgb(255, 249, 115, 22);
+                    c2 = Color.FromArgb(255, 236, 72, 153);
+                    c3 = Color.FromArgb(255, 139, 92, 246);
+                    break;
+                case FramePreset.MintGrad:
+                    c1 = Color.FromArgb(255, 16, 185, 129);
+                    c2 = Color.FromArgb(255, 20, 184, 166);
+                    c3 = Color.FromArgb(255, 14, 165, 233);
+                    break;
+                default: // Dark
+                    c1 = Color.FromArgb(255, 32, 36, 44);
+                    c2 = Color.FromArgb(255, 21, 24, 30);
+                    c3 = Color.FromArgb(255, 13, 15, 19);
+                    break;
             }
+            Color rim = preset == FramePreset.Card ? Color.FromArgb(36, 0, 0, 0) : Color.FromArgb(46, 255, 255, 255);
+            SkiaKit.DrawFrameBackdrop(dst, src, pad, radius, c1, c2, c3, rim);
             src.Dispose();
             return dst;
         }
@@ -455,27 +410,15 @@ namespace Deskmate
                 float dx = pts[i].X - pts[0].X, dy = pts[i].Y - pts[0].Y;
                 if (dx * dx + dy * dy > 0.04f) { moved = true; break; }
             }
-            var prevSmooth = g.SmoothingMode;
-            var prevOffset = g.PixelOffsetMode;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-            try
+            if (!moved)
             {
-                if (!moved)
-                {
-                    float cx = origin.X + pts[0].X * scale, cy = origin.Y + pts[0].Y * scale;
-                    g.FillEllipse(KitInk.BrushOf(color), cx - w / 2f, cy - w / 2f, w, w);
-                    return;
-                }
-                var mapped = new PointF[pts.Length];
-                for (int i = 0; i < pts.Length; i++) mapped[i] = new PointF(origin.X + pts[i].X * scale, origin.Y + pts[i].Y * scale);
-                g.DrawLines(KitInk.PenOf(color, w), mapped);
+                float cx = origin.X + pts[0].X * scale, cy = origin.Y + pts[0].Y * scale;
+                SkiaKit.DrawEllipseBox(g, new RectangleF(cx - w / 2f, cy - w / 2f, w, w), color);
+                return;
             }
-            finally
-            {
-                g.SmoothingMode = prevSmooth;
-                g.PixelOffsetMode = prevOffset;
-            }
+            var mapped = new PointF[pts.Length];
+            for (int i = 0; i < pts.Length; i++) mapped[i] = new PointF(origin.X + pts[i].X * scale, origin.Y + pts[i].Y * scale);
+            SkiaKit.DrawLines(g, color, w, mapped);
         }
 
         void CopyOut()
@@ -653,9 +596,6 @@ namespace Deskmate
             {
                 tips.Dispose();
                 FreeBoldFonts();
-                dashPen.Dispose();
-                if (checkerBrush != null) checkerBrush.Dispose();
-                if (checkerBmp != null) checkerBmp.Dispose();
                 if (baseWork != null) baseWork.Dispose();
                 original.Dispose();
                 work.Dispose();

@@ -217,6 +217,7 @@ namespace Deskmate
                 base.OnMouseWheel(e);
                 if (hoverId != "status") return;
                 float step = e.Delta > 0 ? 0.02f : -0.02f;
+                if (isle.muted && step > 0) { isle.muted = false; isle.volume.SetMute(false); }
                 isle.volume.Set(Ease.Clamp01(isle.vol + step));
             }
 

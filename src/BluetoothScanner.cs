@@ -106,7 +106,7 @@ namespace Deskmate
         readonly object sync = new object();
         readonly Dictionary<string, BtDevice> rawById = new Dictionary<string, BtDevice>(StringComparer.OrdinalIgnoreCase);
         WatcherSlot classicWatcher, bleWatcher;
-        Timer debounceTimer, stopTimer;
+        System.Threading.Timer debounceTimer, stopTimer;
         int scanGen;
         bool scanning, disposed;
         Dictionary<string, int> cachedBattery = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -133,7 +133,7 @@ namespace Deskmate
         public void StopScan()
         {
             WatcherSlot w1, w2;
-            Timer dt, st;
+            System.Threading.Timer dt, st;
             lock (sync)
             {
                 scanGen++;
@@ -219,8 +219,8 @@ namespace Deskmate
                 var w1 = CreateWatcherSlot(gen, BluetoothDevice.GetDeviceSelectorFromPairingState(false));
                 var w2 = CreateWatcherSlot(gen, BluetoothLEDevice.GetDeviceSelectorFromPairingState(false));
 
-                Timer dt = new Timer(delegate { OnDebounce(gen); }, null, Timeout.Infinite, Timeout.Infinite);
-                Timer st = new Timer(delegate { OnStopTimeout(gen); }, null, 10000, Timeout.Infinite);
+                System.Threading.Timer dt = new System.Threading.Timer(delegate { OnDebounce(gen); }, null, Timeout.Infinite, Timeout.Infinite);
+                System.Threading.Timer st = new System.Threading.Timer(delegate { OnStopTimeout(gen); }, null, 10000, Timeout.Infinite);
 
                 lock (sync)
                 {
@@ -320,7 +320,7 @@ namespace Deskmate
         void OnStopTimeout(int gen)
         {
             WatcherSlot w1, w2;
-            Timer dt, st;
+            System.Threading.Timer dt, st;
             lock (sync)
             {
                 if (disposed || gen != scanGen || !scanning) return;
@@ -348,7 +348,7 @@ namespace Deskmate
         void FinishStatus(int gen, string statusCode)
         {
             WatcherSlot w1, w2;
-            Timer dt, st;
+            System.Threading.Timer dt, st;
             List<BtDevice> snap = null;
             lock (sync)
             {

@@ -359,7 +359,7 @@ namespace Deskmate
                 t2.Start();
                 try
                 {
-                    // UTF-8 without a BOM: .NET 4.8 has no StandardInputEncoding
+                    // UTF-8 without a BOM so CLI stdin stays clean
                     byte[] bytes = new UTF8Encoding(false).GetBytes(input ?? "");
                     proc.StandardInput.BaseStream.Write(bytes, 0, bytes.Length);
                     proc.StandardInput.Close();

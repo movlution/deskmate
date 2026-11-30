@@ -32,12 +32,16 @@ namespace Deskmate
             var t = (Tone)MemberwiseClone();
             if (Ink.HighContrast) return t;
             if (IsDark) t.Text = Ink.Mix(Text, Color.White, 0.6f);
+            else t.Text = Ink.Mix(Text, Color.Black, 0.45f);
             t.Sub = Color.FromArgb(Math.Max((int)Sub.A, 240), Sub);
             return t;
         }
 
         // Ivory on violet charcoal: brand plum calmed to a near-neutral night
         public static readonly Color Night = Color.FromArgb(255, 0x1C, 0x1A, 0x22), Ivory = Color.FromArgb(255, 0xF5, 0xF2, 0xEC), Plum = Color.FromArgb(255, 0x21, 0x1C, 0x2A);
+        // Cozy editorial stationery tokens (Tactile style)
+        public static readonly Color TactileNight = Color.FromArgb(255, 0x1B, 0x17, 0x24), TactileWarmIvory = Color.FromArgb(255, 0xF6, 0xF2, 0xEC),
+            TactileDesk = Color.FromArgb(255, 0xEF, 0xEA, 0xF6), TactilePlumInk = Color.FromArgb(255, 0x21, 0x1B, 0x30);
 
         public static Tone Dark()
         {
@@ -52,6 +56,42 @@ namespace Deskmate
                 FillHover = Color.FromArgb(28, Ivory),
                 Line = Color.FromArgb(23, Ivory),
             });
+        }
+
+        public static Tone TactileDark()
+        {
+            var t = Defaults(new Tone
+            {
+                Bg = TactileNight,
+                Text = TactileWarmIvory,
+                Sub = Color.FromArgb(196, TactileWarmIvory),
+                Faint = Color.FromArgb(168, TactileWarmIvory),
+                Fill = Color.FromArgb(22, TactileWarmIvory),
+                FillHover = Color.FromArgb(36, TactileWarmIvory),
+                Line = Color.FromArgb(34, TactileWarmIvory),
+            });
+            t.Positive = Color.FromArgb(255, 0x74, 0xD4, 0xA6);
+            t.Negative = Color.FromArgb(255, 0xF0, 0x94, 0x8C);
+            t.Warning = Color.FromArgb(255, 0xEB, 0xC7, 0x6E);
+            return t;
+        }
+
+        public static Tone TactilePaper()
+        {
+            var t = Defaults(new Tone
+            {
+                Bg = TactileDesk,
+                Text = TactilePlumInk,
+                Sub = Color.FromArgb(204, TactilePlumInk),
+                Faint = Color.FromArgb(180, TactilePlumInk),
+                Fill = Color.FromArgb(18, TactilePlumInk),
+                FillHover = Color.FromArgb(30, TactilePlumInk),
+                Line = Color.FromArgb(32, TactilePlumInk),
+            });
+            t.Positive = Color.FromArgb(255, 0x23, 0x6E, 0x4B);
+            t.Negative = Color.FromArgb(255, 0xA8, 0x3A, 0x32);
+            t.Warning = Color.FromArgb(255, 0x7A, 0x5B, 0x12);
+            return t;
         }
 
         static Tone Defaults(Tone t)
@@ -117,6 +157,9 @@ namespace Deskmate
         }
     }
 
+    // Visual style presets: Tactile (Cozy Editorial Stationery) and Calm (Spatial Glass)
+    enum VisualStyle { Tactile, Calm }
+
     // Vector symbols drawn as cached paths
     enum Sym { Play, Pause, Next, Prev, Stop, Check, Plus, Minus, Xmark, ChevronDown, ChevronUp, ChevronRight }
 
@@ -127,7 +170,11 @@ namespace Deskmate
             Init();
         }
 
-        public static Tone Base = Tone.Dark(), Flip = Tone.Paper();
+        public static VisualStyle Style = VisualStyle.Tactile;
+        public static bool Tactile { get { return !HighContrast && Style == VisualStyle.Tactile; } }
+        public static bool PatternOn = true;
+
+        public static Tone Base = Tone.TactileDark(), Flip = Tone.TactilePaper();
         public static bool Light;
 
         static Color? accent;
@@ -258,6 +305,8 @@ namespace Deskmate
 
         // Confetti mix, cool to warm
         public static readonly Color[] FxConfetti = { FxSky, FxMint, FxGold, FxApricot, FxRose, FxLavender, FxCream };
+        // Matte black vinyl disc material (stays dark across Night and Paper)
+        public static readonly Color VinylDisc = Color.FromArgb(255, 14, 14, 14);
 
         public static void SetPack(Dictionary<string, string> colors) { pack = colors ?? new Dictionary<string, string>(); }
 
@@ -299,9 +348,29 @@ namespace Deskmate
         // Bumped on look change; caches compare
         public static int Epoch;
 
+        public static string StyleKey { get { return Style == VisualStyle.Calm ? "calm" : "tactile"; } }
+
+        public static void SetStyle(string name)
+        {
+            VisualStyle next = string.Equals(name, "calm", StringComparison.OrdinalIgnoreCase) ? VisualStyle.Calm : VisualStyle.Tactile;
+            if (next == Style) return;
+            Style = next;
+            SkiaKit.InvalidateCaches();
+            Apply(Light);
+        }
+
+        public static void SetPattern(bool on)
+        {
+            if (PatternOn == on) return;
+            PatternOn = on;
+            Epoch++;
+            SkiaKit.InvalidateCaches();
+        }
+
         public static void Apply(bool light)
         {
             Epoch++;
+            SkiaKit.InvalidateCaches();
             HighContrast = System.Windows.Forms.SystemInformation.HighContrast;
             if (HighContrast)
             {
@@ -311,8 +380,16 @@ namespace Deskmate
                 return;
             }
             Light = light;
-            Base = light ? Tone.Paper() : Tone.Dark();
-            Flip = light ? Tone.Dark() : Tone.Paper();
+            if (Style == VisualStyle.Tactile)
+            {
+                Base = light ? Tone.TactilePaper() : Tone.TactileDark();
+                Flip = light ? Tone.TactileDark() : Tone.TactilePaper();
+            }
+            else
+            {
+                Base = light ? Tone.Paper() : Tone.Dark();
+                Flip = light ? Tone.Dark() : Tone.Paper();
+            }
             if (accent.HasValue)
             {
                 var c = light ? Counterpart(accent.Value, DarkAccents, LightAccents) : Counterpart(accent.Value, LightAccents, DarkAccents);
@@ -359,6 +436,15 @@ namespace Deskmate
 
         const int FDisplay = 0, FText = 1, FSemi = 2, FSmall = 3, FMono = 4, FIcons = 5, FSmallSemi = 6;
         static readonly string[] families = new string[7];
+        static readonly FontFamily[] privateFamilies = new FontFamily[7];
+        static readonly List<PrivateFontCollection> fontCollections = new List<PrivateFontCollection>();
+        static readonly List<IntPtr> fontMemory = new List<IntPtr>();
+        static readonly List<IntPtr> gdiFontHandles = new List<IntPtr>();
+        static FontFamily interRegular, interMedium, interSemiBold;
+        static bool embeddedLoaded;
+
+        [DllImport("gdi32.dll")]
+        static extern IntPtr AddFontMemResourceEx(IntPtr pbFont, uint cbFont, IntPtr pdv, [In] ref uint pcFonts);
 
         public static string MenuFamily { get { return families[FText]; } }
         public static string IconFamily { get { return families[FIcons]; } }
@@ -400,18 +486,84 @@ namespace Deskmate
             return true;
         }
 
+        static FontFamily LoadFontGroup(params string[] resourceNames)
+        {
+            var asm = typeof(Ink).Assembly;
+            var pfc = new PrivateFontCollection();
+            bool any = false;
+            foreach (var name in resourceNames)
+            {
+                using (var s = asm.GetManifestResourceStream(name))
+                {
+                    if (s == null || s.Length <= 0) continue;
+                    int len = (int)s.Length;
+                    var data = new byte[len];
+                    int got = 0;
+                    while (got < len)
+                    {
+                        int n = s.Read(data, got, len - got);
+                        if (n <= 0) break;
+                        got += n;
+                    }
+                    if (got <= 0) continue;
+                    IntPtr mem = Marshal.AllocCoTaskMem(got);
+                    Marshal.Copy(data, 0, mem, got);
+                    fontMemory.Add(mem);
+                    uint added = 0;
+                    IntPtr handle = AddFontMemResourceEx(mem, (uint)got, IntPtr.Zero, ref added);
+                    if (handle != IntPtr.Zero) gdiFontHandles.Add(handle);
+                    pfc.AddMemoryFont(mem, got);
+                    any = true;
+                }
+            }
+            if (!any || pfc.Families.Length == 0)
+            {
+                pfc.Dispose();
+                return null;
+            }
+            fontCollections.Add(pfc);
+            return pfc.Families[0];
+        }
+
+        static void LoadEmbeddedFonts()
+        {
+            if (embeddedLoaded) return;
+            embeddedLoaded = true;
+            try
+            {
+                // Regular must lead its collection so GDI+ maps Regular/Bold/Italic cleanly.
+                // Medium and SemiBold live in dedicated collections to avoid GDI+ weight collisions.
+                interRegular = LoadFontGroup("Inter-Regular.ttf", "Inter-Bold.ttf", "Inter-Italic.ttf", "Inter-BoldItalic.ttf");
+                interMedium = LoadFontGroup("Inter-Medium.ttf");
+                interSemiBold = LoadFontGroup("Inter-SemiBold.ttf");
+            }
+            catch (Exception)
+            {
+                interRegular = interMedium = interSemiBold = null;
+            }
+        }
+
         public static void Init()
         {
             ReadTextScale();
+            LoadEmbeddedFonts();
             // Ask for the few families we use; enumerating every installed font costs seconds on a cold logon
             var have = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
-            families[FDisplay] = Pick(have, "Segoe UI Variable Display Semibold", "Segoe UI Variable Display Semib", "Segoe UI Semibold", "Segoe UI");
-            families[FText] = Pick(have, "Segoe UI Variable Text", "Segoe UI");
-            families[FSemi] = Pick(have, "Segoe UI Variable Text Semibold", "Segoe UI Semibold", "Segoe UI");
-            families[FSmall] = Pick(have, "Segoe UI Variable Small", "Segoe UI");
+            privateFamilies[FDisplay] = interSemiBold ?? interRegular;
+            privateFamilies[FText] = interRegular;
+            privateFamilies[FSemi] = interSemiBold ?? interRegular;
+            privateFamilies[FSmall] = interMedium ?? interRegular;
+            privateFamilies[FSmallSemi] = interSemiBold ?? interRegular;
+            privateFamilies[FMono] = null;
+            privateFamilies[FIcons] = null;
+
+            families[FDisplay] = privateFamilies[FDisplay] != null ? privateFamilies[FDisplay].Name : Pick(have, "Segoe UI Variable Display Semibold", "Segoe UI Variable Display Semib", "Segoe UI Semibold", "Segoe UI");
+            families[FText] = privateFamilies[FText] != null ? privateFamilies[FText].Name : Pick(have, "Segoe UI Variable Text", "Segoe UI");
+            families[FSemi] = privateFamilies[FSemi] != null ? privateFamilies[FSemi].Name : Pick(have, "Segoe UI Variable Text Semibold", "Segoe UI Semibold", "Segoe UI");
+            families[FSmall] = privateFamilies[FSmall] != null ? privateFamilies[FSmall].Name : Pick(have, "Segoe UI Variable Small", "Segoe UI");
             families[FMono] = Pick(have, "Cascadia Mono", "Consolas", "Courier New");
             families[FIcons] = Pick(have, "Segoe Fluent Icons", "Segoe MDL2 Assets", "Segoe UI Symbol");
-            families[FSmallSemi] = Pick(have, "Segoe UI Variable Small Semibold", "Segoe UI Variable Small Semibol", "Segoe UI Semibold", "Segoe UI");
+            families[FSmallSemi] = privateFamilies[FSmallSemi] != null ? privateFamilies[FSmallSemi].Name : Pick(have, "Segoe UI Variable Small Semibold", "Segoe UI Variable Small Semibol", "Segoe UI Semibold", "Segoe UI");
         }
 
         static string Pick(Dictionary<string, bool> have, params string[] names)
@@ -455,6 +607,13 @@ namespace Deskmate
         public static Font Callout { get { return Get(FText, 12.5f); } }
         public static Font Caption { get { return Get(FSmall, 11f); } }
 
+        public static Font MakeUiFont(float size, FontStyle style = FontStyle.Regular, GraphicsUnit unit = GraphicsUnit.Pixel)
+        {
+            var fam = privateFamilies[FText];
+            if (fam != null) return new Font(fam, size, style, unit);
+            return new Font(MenuFamily ?? "Segoe UI", size, style, unit);
+        }
+
         static Font Get(int family, float px)
         {
             if (family != FIcons && !useLayoutText) px *= TextScale;
@@ -462,7 +621,10 @@ namespace Deskmate
             Font f;
             if (!fonts.TryGetValue(key, out f))
             {
-                f = new Font(families[family] ?? "Segoe UI", px, FontStyle.Regular, GraphicsUnit.Pixel);
+                var pfm = privateFamilies[family];
+                f = pfm != null
+                    ? new Font(pfm, px, FontStyle.Regular, GraphicsUnit.Pixel)
+                    : new Font(families[family] ?? "Segoe UI", px, FontStyle.Regular, GraphicsUnit.Pixel);
                 fonts[key] = f;
             }
             return f;
@@ -531,10 +693,9 @@ namespace Deskmate
             float h = f.Size * 2;
             try
             {
-                using (var fam = new FontFamily(f.Name))
                 using (var path = new GraphicsPath())
                 {
-                    path.AddString("H", fam, (int)f.Style, f.Size, new RectangleF(0, -h / 2, 1000, h), fmt);
+                    path.AddString("H", f.FontFamily, (int)f.Style, f.Size, new RectangleF(0, -h / 2, 1000, h), fmt);
                     var r = path.GetBounds();
                     shift = r.Height > 0 ? -(r.Y + r.Height / 2) : -f.Size * CapLift;
                 }

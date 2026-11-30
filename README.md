@@ -23,14 +23,14 @@ Installer memasang Deskmate untuk akun Anda saja di `%LOCALAPPDATA%\Programs\Des
 
 ## Build sendiri
 
-Butuh Windows 10/11 64-bit dan .NET Framework 4.8. Jalankan `build.cmd` untuk menghasilkan `Deskmate.exe`. Untuk installer, pasang Inno Setup 6 (`winget install JRSoftware.InnoSetup`) lalu jalankan `build-installer.cmd`; hasilnya `release\Deskmate-Setup.exe`.
+Butuh Windows 10/11 64-bit dan .NET 10 SDK (atau cukup jalankan installer yang sudah membundel runtime .NET 10 LTS secara self-contained). Jalankan `build.cmd` untuk menghasilkan `Deskmate.exe` (`.NET 10 LTS + SkiaSharp`). Untuk installer, pasang Inno Setup 6 (`winget install JRSoftware.InnoSetup`) lalu jalankan `build-installer.cmd`; hasilnya `release\Deskmate-Setup.exe`.
 
 ## Struktur
 
-- `src/` — kode aplikasi WinForms/WPF interop dengan UI owner-drawn.
-- `tests/` — harness E2E PowerShell, suite tier 1–4, dan pemeriksaan ad-hoc.
+- `src/` — kode aplikasi WinForms/WPF interop dan SkiaSharp dengan UI owner-drawn.
+- `tests/` — harness E2E PowerShell 7 (`pwsh`), suite tier 1–4, dan pemeriksaan fitur.
 - `docs/` — panduan fitur, pengaturan, integrasi, dan privasi.
-- `build.cmd` — kompilasi dengan `csc` bawaan Windows.
+- `Deskmate.csproj`, `build.cmd` — kompilasi `.NET 10 LTS` (`net10.0-windows10.0.19041.0`) + `SkiaSharp` single-file self-contained.
 - `installer/Deskmate.iss`, `build-installer.cmd` — installer per-user (Inno Setup 6); `src/Lifecycle.cs` berisi `--quit`, `--adopt`, dan `--uninstall` yang dipanggil installer; uninstall juga mengembalikan banner dan bunyi notifikasi Windows yang dimatikan Deskmate.
 - `TEST_INFRA.md` — spesifikasi harness pengujian.
 
@@ -51,7 +51,7 @@ Jendela Catatan/Tugas juga dipecah berdasarkan tanggung jawab:
 Editor gambar dipecah menjadi:
 
 - `src/Redact.cs` — entry point `OpenRedact` dan enum `ToolMode`.
-- `src/RedactToolStrip.cs` — tool strip GDI+ dan aksesibilitas.
+- `src/RedactToolStrip.cs` — tool strip SkiaKit dan aksesibilitas.
 - `src/RedactWindow.cs` — core jendela, layout, paint, kanvas, dan zoom.
 - `src/RedactWindowInput.cs` — mouse, hit test, dan helper geometri editor redaksi.
 - `src/RedactWindowCrop.cs` — handler crop dan penerapan hasil crop.
@@ -233,7 +233,8 @@ Token visual dan painter dipecah menjadi:
 
 - `src/Ink.cs` — `Tone` dan token desain `Ink`.
 - `src/Springs.cs` — preset spring.
-- `src/Painter.cs` — helper paint GDI+.
+- `src/SkiaKit.cs` — renderer vektor, gradasi, blur, dan permukaan berbasis SkiaSharp (`SkiaSharp 4.158.0`).
+- `src/Painter.cs` — helper teks, layout, dan delegasi gambar ke `SkiaKit`.
 
 Sisanya adalah partial `Island` per fitur (`Dock*`, `Prefs*`, `Work*`, `Notes*`, dan seterusnya).
 
@@ -241,10 +242,10 @@ Sisanya adalah partial `Island` per fitur (`Dock*`, `Prefs*`, `Work*`, `Notes*`,
 
 ```powershell
 .\build.cmd
-powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\run_e2e.ps1 -TestFile .\tests\smoke_test.ps1
-powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\run_feature_checks.ps1
+pwsh -NoProfile -ExecutionPolicy Bypass -File .\tests\run_e2e.ps1 -TestFile .\tests\smoke_test.ps1
+pwsh -NoProfile -ExecutionPolicy Bypass -File .\tests\run_feature_checks.ps1
 ```
 
-Suite tier 1–4 dijalankan dengan `.\tests\run_e2e.ps1 -Tier 1` sampai `-Tier 4` (atau tanpa `-Tier` untuk semua). Beberapa suite membuka jendela dan berinteraksi dengan desktop, jadi jalankan di sesi desktop. Tier 3 berisi 26 interaksi pairwise dan Tier 4 berisi 13 skenario (S01–S13). `run_feature_checks.ps1` menjalankan regression check pasif untuk gambar catatan tugas dan emoji notifikasi di proses STA terisolasi.
+Suite tier 1–4 dijalankan dengan `pwsh -NoProfile -ExecutionPolicy Bypass -File .\tests\run_e2e.ps1 -Tier 1` sampai `-Tier 4` (atau tanpa `-Tier` untuk semua). Beberapa suite membuka jendela dan berinteraksi dengan desktop, jadi jalankan di sesi desktop. Tier 1–4 mencakup 39 suite fitur (`tests/tier1_features/`), 22 suite batas (`tests/tier2_boundaries/`), 8 suite interaksi (`tests/tier3_interactions/`), dan 13 skenario (`tests/tier4_scenarios/`, `S01`–`S13`), dilengkapi suite adversarial (`tests/adversarial/`), skrip stress (`tests/challenger*.ps1`), dan 23 regression check terkompilasi di `tests/run_feature_checks.ps1`.
 
 Lisensi [MIT](LICENSE). Dibuat oleh [R. Revaldo Vabiansyah](https://github.com/odlaver), dikelola oleh [movlution](https://github.com/movlution).

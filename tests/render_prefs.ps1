@@ -1,5 +1,5 @@
 param(
-    [string]$BinaryPath = 'Deskmate.ds.exe',
+    [string]$BinaryPath = 'bin\Release\net10.0-windows10.0.19041.0\Deskmate.dll',
     [string]$OutDir = '',
     [string[]]$Sections = @('general', 'look', 'island', 'tabs', 'dock', 'messages', 'work', 'remind', 'ai', 'system', 'keys', 'about')
 )

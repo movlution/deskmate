@@ -1,5 +1,5 @@
 # TestHarness.ps1
-# Pure PowerShell & .NET 4.8 E2E Test Assertion and Execution Framework
+# PowerShell 7 & .NET 10 E2E Test Assertion and Execution Framework
 # Zero external dependencies.
 
 Add-Type -AssemblyName System.Drawing

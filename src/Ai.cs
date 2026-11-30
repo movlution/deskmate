@@ -476,7 +476,7 @@ namespace Deskmate
 
         static Dictionary<string, object> Msg(string role, string content) { return new Dictionary<string, object> { { "role", role }, { "content", content } }; }
 
-        // Raw HTTP; no SDK on .NET 4.8
+        // Raw HTTP client without external SDK dependencies
         static Reply AskAnthropic(AiProvider p, string key, string model, string system, List<KeyValuePair<string, string>> turns, object[] tools, out string error)
         {
             error = null;

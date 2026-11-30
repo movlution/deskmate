@@ -12,7 +12,7 @@ namespace Deskmate
     partial class Island
     {
         const int ScreenTextHotkey = 19;
-        System.Windows.Forms.Timer screenTextWait;
+        Timer screenTextWait;
 
         // The next snip goes to OCR
         bool ScreenTextArmed { get { return screenTextWait != null && screenTextWait.Enabled; } }
@@ -22,7 +22,7 @@ namespace Deskmate
             if (!OcrNow()) { ShowInfo('', Lang.T("OCR Windows belum tersedia"), Lang.T("Tambahkan bahasa di Pengaturan Windows"), true); return; }
             if (screenTextWait == null)
             {
-                screenTextWait = new System.Windows.Forms.Timer { Interval = 60000 };
+                screenTextWait = new Timer { Interval = 60000 };
                 screenTextWait.Tick += delegate { DisarmScreenText(); };
             }
             screenTextWait.Stop();

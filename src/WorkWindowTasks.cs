@@ -337,7 +337,7 @@ namespace Deskmate
             if (hint == addHint) return;
             addHint = hint;
             float s = Ui;
-            addHintW = hint.Length == 0 ? 0 : TextRenderer.MeasureText(hint, Ink.Small(11.5f * s), new Size(int.MaxValue, 1000), TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width + (int)(44 * s);
+            addHintW = hint.Length == 0 ? 0 : KitInk.MeasureWidth(hint, Ink.Small(11.5f * s)) + (int)Math.Ceiling(40 * s);
             addBox.Width = Math.Max(40, wellAdd.Width - (int)(52 * s) - addHintW);
             Invalidate(Rectangle.Inflate(wellAdd, 2, 2));
         }
@@ -1136,8 +1136,10 @@ namespace Deskmate
                 KitInk.Smooth(g);
                 float s = Ui;
                 float radius = Ink.RadiusControl * s;
-                KitInk.FillRound(g, inputWell, radius, KitInk.Group);
-                if (input.Focused) KitInk.StrokeRound(g, RectangleF.Inflate(inputWell, -0.75f * s, -0.75f * s), radius - 0.75f * s, KitInk.Accent, 1.5f * s);
+                SkiaKit.DrawSquircleBox(g, inputWell, radius, KitInk.Group);
+                Color edge = input.Focused ? KitInk.Accent : Ink.Tactile && !Ink.HighContrast ? KitInk.InkEdge : KitInk.Line;
+                float edgeW = (input.Focused ? 1.6f : Ink.Tactile && !Ink.HighContrast ? 1.3f : 1f) * s;
+                SkiaKit.DrawSquircleBox(g, RectangleF.Inflate(inputWell, -0.75f * s, -0.75f * s), Math.Max(1f, radius - 0.75f * s), Color.Empty, edge, edgeW);
             }
         }
 

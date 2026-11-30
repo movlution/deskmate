@@ -414,7 +414,7 @@ namespace Deskmate
                 canvas = new Bitmap(w, h, w * 4, PixelFormat.Format32bppPArgb, bits);
                 g = Graphics.FromImage(canvas);
                 g.SmoothingMode = SmoothingMode.AntiAlias;
-                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
+                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
                 g.InterpolationMode = InterpolationMode.HighQualityBilinear;
                 g.PixelOffsetMode = PixelOffsetMode.HighQuality;
                 p.G = g;
@@ -470,8 +470,10 @@ namespace Deskmate
                     else veil = 0.94f;
                     g.FillPath(p.B(Ink.A(Ink.Veil, veil)), path);
                     int topWash = dock.Glass ? GlassRecipe.TopWash(kind, Ink.Light) : (Ink.Light ? 0 : 22);
-                    using (var lg = new LinearGradientBrush(new RectangleF(r.X, r.Y - 1, r.Width, 40), Color.FromArgb((int)(fade * topWash), p.T.Highlight), Color.FromArgb(0, p.T.Highlight), 90f))
-                        g.FillRectangle(lg, r.X, r.Y, r.Width, 39);
+                    if (topWash > 0)
+                        SkiaKit.DrawLinearGradientRect(g, new RectangleF(r.X, r.Y, r.Width, 39),
+                            new PointF(r.X, r.Y - 1), new PointF(r.X, r.Y + 39),
+                            new[] { Color.FromArgb((int)(fade * topWash), p.T.Highlight), Color.FromArgb(0, p.T.Highlight) });
                     arrive.Sheen(g, path, cw / scale, ch / scale);
                     g.Restore(st);
                     int borderA = dock.Glass ? GlassRecipe.Border(kind, Ink.Light) : (Ink.Light ? 70 : 40);

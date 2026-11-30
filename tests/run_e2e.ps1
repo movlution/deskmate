@@ -31,16 +31,16 @@ $projectRoot = Split-Path -Parent $scriptDir
 
 # 2. Rebuild step if requested
 if ($Rebuild) {
-    Write-Host "[BUILD] Executing build.cmd to compile fresh Deskmate.exe..." -ForegroundColor Cyan
-    $buildCmd = Join-Path $projectRoot "build.cmd"
-    if (-not (Test-Path $buildCmd)) {
-        Write-Host "[ERROR] build.cmd not found at $buildCmd" -ForegroundColor Red
+    Write-Host "[BUILD] Executing dotnet build Deskmate.csproj -c Release..." -ForegroundColor Cyan
+    $csproj = Join-Path $projectRoot "Deskmate.csproj"
+    if (-not (Test-Path $csproj)) {
+        Write-Host "[ERROR] Deskmate.csproj not found at $csproj" -ForegroundColor Red
         exit 1
     }
 
     $pinfo = New-Object System.Diagnostics.ProcessStartInfo
-    $pinfo.FileName = "cmd.exe"
-    $pinfo.Arguments = "/c `"$buildCmd`""
+    $pinfo.FileName = "dotnet"
+    $pinfo.Arguments = "build `"$csproj`" -c Release"
     $pinfo.WorkingDirectory = $projectRoot
     $pinfo.UseShellExecute = $false
     $pinfo.RedirectStandardOutput = $true
@@ -70,8 +70,9 @@ if ($BinaryPath) {
         exit 1
     }
     $BinaryPath = (Resolve-Path -LiteralPath $BinaryPath).Path
-    if ([IO.Path]::GetExtension($BinaryPath) -ine ".exe") {
-        Write-Host "[ERROR] Test binary must be an .exe file: $BinaryPath" -ForegroundColor Red
+    $ext = [IO.Path]::GetExtension($BinaryPath)
+    if ($ext -ine ".exe" -and $ext -ine ".dll") {
+        Write-Host "[ERROR] Test binary must be an .exe or .dll file: $BinaryPath" -ForegroundColor Red
         exit 1
     }
     $env:DESKMATE_TEST_BINARY = $BinaryPath

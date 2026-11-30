@@ -38,7 +38,7 @@ Describe "Tier 4 Scenario: S01 First-Run Onboarding" {
         $fDisplay = Get-DeskmateStaticField "Ink" "FDisplay"
         $families = Get-DeskmateStaticField "Ink" "families"
         Assert-NotNull $families[$fDisplay] "Display family must be selected during initialization"
-        Assert-True ($families[$fDisplay] -match "Segoe UI") "Display family must use a Segoe UI fallback chain"
+        Assert-True ($families[$fDisplay] -match "Inter|Segoe UI") "Display family must use Inter or Segoe UI fallback chain"
         Assert-NotEqual $families[$fDisplay] ([System.Drawing.SystemFonts]::MessageBoxFont.FontFamily.Name) "Display must not degrade to the system message font"
 
         Assert-Equal 32.0 ([double](Get-DeskmateStaticField "Ink" "RadiusShell")) "Shell radius token must be 32px"

@@ -382,13 +382,13 @@ Describe "Adversarial Suite M2: Regression & Boundary Stress Testing" {
     # =========================================================================
     # SUITE 4: Prefs Preset Accent Serialization, Roundtripping & Theme Toggling
     # =========================================================================
-    It "S4.01: Verifies all 8 curated presets exist in Prefs.Accents and Prefs.AccentsLight" {
-        $prefsType = Get-DeskmateType "Island" # Prefs is partial class on Island
-        Assert-NotNull $prefsType "Island/Prefs type must exist"
+    It "S4.01: Verifies all 8 curated presets exist in Ink.DarkAccents and Ink.LightAccents" {
+        $prefsType = Get-DeskmateType "Ink"
+        Assert-NotNull $prefsType "Ink type must exist"
 
-        $flags = [System.Reflection.BindingFlags]'NonPublic,Static'
-        $accentsField = $prefsType.GetField("Accents", $flags)
-        $accentsLightField = $prefsType.GetField("AccentsLight", $flags)
+        $flags = [System.Reflection.BindingFlags]'Public,Static'
+        $accentsField = $prefsType.GetField("DarkAccents", $flags)
+        $accentsLightField = $prefsType.GetField("LightAccents", $flags)
 
         Assert-NotNull $accentsField "Accents field must exist"
         Assert-NotNull $accentsLightField "AccentsLight field must exist"
@@ -424,10 +424,10 @@ Describe "Adversarial Suite M2: Regression & Boundary Stress Testing" {
         Assert-NotNull $paletteType "KitPalette type must exist"
 
         $palette = [Activator]::CreateInstance($paletteType)
-        $prefsType = Get-DeskmateType "Island"
-        $flags = [System.Reflection.BindingFlags]'NonPublic,Static'
-        $accents = $prefsType.GetField("Accents", $flags).GetValue($null)
-        $accentsLight = $prefsType.GetField("AccentsLight", $flags).GetValue($null)
+        $prefsType = Get-DeskmateType "Ink"
+        $flags = [System.Reflection.BindingFlags]'Public,Static'
+        $accents = $prefsType.GetField("DarkAccents", $flags).GetValue($null)
+        $accentsLight = $prefsType.GetField("LightAccents", $flags).GetValue($null)
 
         $palette.Presets = $accents
         $palette.PresetsLight = $accentsLight

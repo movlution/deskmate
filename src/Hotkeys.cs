@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
@@ -295,6 +296,7 @@ namespace Deskmate
 
         [DllImport("user32.dll")] static extern short GetKeyState(int key);
 
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public string Combo
         {
             get { return combo; }

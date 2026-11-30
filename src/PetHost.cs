@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Net;
+using System.Net.Http;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -59,7 +60,7 @@ namespace Deskmate
         public static string GeneratePin()
         {
             var buf = new byte[6];
-            using (var rng = new RNGCryptoServiceProvider()) rng.GetBytes(buf);
+            RandomNumberGenerator.Fill(buf);
             var chars = new char[6];
             for (int i = 0; i < 6; i++) chars[i] = PinAlphabet[buf[i] % PinAlphabet.Length];
             return new string(chars);
@@ -68,7 +69,7 @@ namespace Deskmate
         public static string GenerateId()
         {
             var buf = new byte[6];
-            using (var rng = new RNGCryptoServiceProvider()) rng.GetBytes(buf);
+            RandomNumberGenerator.Fill(buf);
             var sb = new StringBuilder(12);
             for (int i = 0; i < buf.Length; i++) sb.Append(buf[i].ToString("x2"));
             return sb.ToString();
@@ -646,23 +647,25 @@ namespace Deskmate
 
         public static string DownloadOfficial()
         {
-            ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             string dest = ToolsPath;
             string dir = Path.GetDirectoryName(dest);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
             string tmp = dest + ".tmp";
 
-            var req = (HttpWebRequest)WebRequest.Create(DownloadUrl);
-            req.UserAgent = "Deskmate";
-            req.Timeout = 30000;
-            req.ReadWriteTimeout = 60000;
-            using (var resp = (HttpWebResponse)req.GetResponse())
-            using (var s = resp.GetResponseStream())
-            using (var fs = File.Create(tmp))
+            using (var req = new HttpRequestMessage(HttpMethod.Get, DownloadUrl))
             {
-                var buf = new byte[65536];
-                int n;
-                while ((n = s.Read(buf, 0, buf.Length)) > 0) fs.Write(buf, 0, n);
+                req.Headers.TryAddWithoutValidation("User-Agent", "Deskmate");
+                using (var resp = Web.SendMessage(req, 60000, true, HttpCompletionOption.ResponseHeadersRead))
+                {
+                    resp.EnsureSuccessStatusCode();
+                    using (var s = resp.Content.ReadAsStream())
+                    using (var fs = File.Create(tmp))
+                    {
+                        var buf = new byte[65536];
+                        int n;
+                        while ((n = s.Read(buf, 0, buf.Length)) > 0) fs.Write(buf, 0, n);
+                    }
+                }
             }
             // We are about to run this file: it must carry a valid Authenticode signature from Cloudflare
             if (!IsSignedByCloudflare(tmp))
@@ -724,70 +727,14 @@ namespace Deskmate
 
         internal static bool IsSignedByCloudflare(string path)
         {
-            if (!VerifyAuthenticode(path)) return false;
             try
             {
-                using (var cert = new X509Certificate2(X509Certificate.CreateFromSignedFile(path)))
-                    return string.Equals(cert.GetNameInfo(X509NameType.SimpleName, false),
+                using (var cert = Signature.LoadSignedCertificate(path))
+                    return cert != null && string.Equals(cert.GetNameInfo(X509NameType.SimpleName, false),
                         "Cloudflare, Inc.", StringComparison.Ordinal);
             }
             catch (Exception) { return false; }
         }
-
-        static bool VerifyAuthenticode(string path)
-        {
-            var file = new WINTRUST_FILE_INFO
-            {
-                cbStruct = (uint)Marshal.SizeOf(typeof(WINTRUST_FILE_INFO)),
-                pcwszFilePath = path
-            };
-            IntPtr pFile = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(WINTRUST_FILE_INFO)));
-            try
-            {
-                Marshal.StructureToPtr(file, pFile, false);
-                var data = new WINTRUST_DATA
-                {
-                    cbStruct = (uint)Marshal.SizeOf(typeof(WINTRUST_DATA)),
-                    dwUIChoice = 2,          // WTD_UI_NONE
-                    fdwRevocationChecks = 0, // WTD_REVOKE_NONE
-                    dwUnionChoice = 1,       // WTD_CHOICE_FILE
-                    pFile = pFile,
-                    dwStateAction = 0
-                };
-                var action = new Guid("00AAC56B-CD44-11d0-8CC2-00C04FC295EE"); // WINTRUST_ACTION_GENERIC_VERIFY_V2
-                return WinVerifyTrust(new IntPtr(-1), ref action, ref data) == 0;
-            }
-            catch (Exception) { return false; }
-            finally
-            {
-                Marshal.DestroyStructure(pFile, typeof(WINTRUST_FILE_INFO));
-                Marshal.FreeHGlobal(pFile);
-            }
-        }
-
-        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-        struct WINTRUST_FILE_INFO
-        {
-            public uint cbStruct;
-            [MarshalAs(UnmanagedType.LPWStr)] public string pcwszFilePath;
-            public IntPtr hFile, pgKnownSubject;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        struct WINTRUST_DATA
-        {
-            public uint cbStruct;
-            public IntPtr pPolicyCallbackData, pSIPClientData;
-            public uint dwUIChoice, fdwRevocationChecks, dwUnionChoice;
-            public IntPtr pFile;
-            public uint dwStateAction;
-            public IntPtr hWVTStateData, pwszURLReference;
-            public uint dwProvFlags, dwUIContext;
-            public IntPtr pSignatureSettings;
-        }
-
-        [DllImport("wintrust.dll", ExactSpelling = true)]
-        static extern int WinVerifyTrust(IntPtr hwnd, ref Guid pgActionID, ref WINTRUST_DATA pWVTData);
 
         const uint JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000;
 
