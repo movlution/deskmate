@@ -113,6 +113,8 @@ namespace Deskmate
             en.Add("Dari taskbar Windows", "From the Windows taskbar");
             en.Add("Dock", "Dock");
             en.Add("Ikon di pojok taskbar", "Taskbar corner icons");
+            en.Add("Ikuti taskbar Windows", "Follow the Windows taskbar");
+            en.Add("Aplikasi yang disematkan di taskbar langsung ada di dock; melepas dari dock juga melepasnya dari taskbar", "Apps pinned to the taskbar show up on the dock right away; unpinning from the dock unpins from the taskbar too");
             en.Add("Ikon lain di tray", "More tray icons");
             en.Add("Ikon membesar seperti gelombang mengikuti kursor", "Icons swell in a wave that follows the pointer");
             en.Add("Isi jendela langsung, saat kursor di atas aplikasi yang terbuka", "Live window contents when you point at an open app");

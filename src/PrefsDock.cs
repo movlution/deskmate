@@ -202,15 +202,31 @@ namespace Deskmate
 
                 cap(Lang.T("Aplikasi tersemat"));
                 var pins = island.DockPins();
-                var clear = Button(Lang.T("Lepas semua"), false, delegate { island.SetDockPins(new List<string>()); RefreshContent(); });
-                clear.Enabled = pins.Count > 0;
-                var pinRow = Row(Lang.T("Aplikasi tersemat"), pins.Count == 0 ? Lang.T("Klik kanan aplikasi yang terbuka di dock, lalu Sematkan") : Lang.F("{0} aplikasi; seret ikon untuk mengurutkan, seret ke atas untuk melepas", pins.Count), clear);
-                pinRow.Glyph = (char)0xE718;
-                add(pinRow);
-                var again = Button(Lang.T("Ambil"), false, delegate { island.ImportTaskbarPins(true); RefreshContent(); });
-                var againRow = Row(Lang.T("Dari taskbar Windows"), Lang.T("Salin aplikasi yang tersemat di taskbar, dengan urutannya"), again);
-                againRow.Glyph = (char)0xE896;
-                add(againRow);
+                bool follow = island.PinsFollowTaskbar;
+                var followSwitch = Switch("dockbar.pins.follow", true, v => { island.SetFlag("dockbar.pins.follow", v); RefreshContent(); });
+                var followRow = Row(Lang.T("Ikuti taskbar Windows"), Lang.T("Aplikasi yang disematkan di taskbar langsung ada di dock; melepas dari dock juga melepasnya dari taskbar"), followSwitch);
+                followRow.Glyph = (char)0xE895;
+                add(followRow);
+                string pinNote = pins.Count == 0 ? Lang.T("Klik kanan aplikasi yang terbuka di dock, lalu Sematkan") : Lang.F("{0} aplikasi; seret ikon untuk mengurutkan, seret ke atas untuk melepas", pins.Count);
+                if (follow)
+                {
+                    // Clearing here would empty the taskbar too, so the bulk button is left out
+                    var pinRow = Row(Lang.T("Aplikasi tersemat"), pinNote, null);
+                    pinRow.Glyph = (char)0xE718;
+                    add(pinRow);
+                }
+                else
+                {
+                    var clear = Button(Lang.T("Lepas semua"), false, delegate { island.SetDockPins(new List<string>()); RefreshContent(); });
+                    clear.Enabled = pins.Count > 0;
+                    var pinRow = Row(Lang.T("Aplikasi tersemat"), pinNote, clear);
+                    pinRow.Glyph = (char)0xE718;
+                    add(pinRow);
+                    var again = Button(Lang.T("Ambil"), false, delegate { island.ImportTaskbarPins(true); RefreshContent(); });
+                    var againRow = Row(Lang.T("Dari taskbar Windows"), Lang.T("Salin aplikasi yang tersemat di taskbar, dengan urutannya"), again);
+                    againRow.Glyph = (char)0xE896;
+                    add(againRow);
+                }
             }
         }
     }

@@ -30,9 +30,10 @@ namespace Deskmate
 
             public void SetPinned(string target, bool on)
             {
+                if (!on) { isle.UnpinDockApp(target); return; }
                 var pins = isle.DockPins();
                 pins.RemoveAll(x => string.Equals(x, target, StringComparison.OrdinalIgnoreCase));
-                if (on) pins.Add(target);
+                pins.Add(target);
                 isle.SetDockPins(pins);
             }
 

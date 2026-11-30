@@ -466,9 +466,7 @@ namespace Deskmate
                     Animate();
                 }
                 if (isle == null) return;
-                var pins = isle.DockPins();
-                pins.RemoveAll(x => string.Equals(x, a.Target, StringComparison.OrdinalIgnoreCase));
-                isle.SetDockPins(pins);
+                isle.UnpinDockApp(a.Target);
             }
 
             void ShowPreview(DockApp app)

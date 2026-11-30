@@ -378,7 +378,7 @@ namespace Deskmate
         void StopTimers()
         {
             StopMotionPacer();
-            foreach (var t in new[] { clockTimer, toastTimer, hoverTimer, hoverWatch, marginTimer, leaveTimer, fsTimer, ambientTimer, deferTimer, warmTimer, warmTabsTimer, trimTimer, dockLeave, pinSync, downloadTimer, clipRetry, holdTimer, dictCap, miniTimer, tabHover, spriteTimer, wallDebounce, locksTimer, screenTextWait, shotFind })
+            foreach (var t in new[] { clockTimer, toastTimer, hoverTimer, hoverWatch, marginTimer, leaveTimer, fsTimer, ambientTimer, deferTimer, warmTimer, warmTabsTimer, trimTimer, dockLeave, pinSync, taskbandPoll, downloadTimer, clipRetry, holdTimer, dictCap, miniTimer, tabHover, spriteTimer, wallDebounce, locksTimer, screenTextWait, shotFind })
                 if (t != null) { t.Stop(); t.Dispose(); }
             warmTimer = warmTabsTimer = null;
             if (googleWorkSyncTimer != null) { googleWorkSyncTimer.Dispose(); googleWorkSyncTimer = null; }

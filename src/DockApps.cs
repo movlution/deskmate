@@ -132,7 +132,7 @@ namespace Deskmate
         int lastScanTick;
         bool hasScanned;
 
-        sealed class PinInfo { public string Exe = "", AppId = "", Name = ""; public bool Packaged, Missing; }
+        sealed class PinInfo { public string Exe = "", AppId = "", Name = "", Launches = ""; public bool Packaged, Missing; }
 
         public int Count { get { return wins.Count; } }
 
@@ -369,11 +369,25 @@ namespace Deskmate
                 p.Exe = link.Target;
                 p.AppId = link.AppId;
                 p.Name = Path.GetFileNameWithoutExtension(target);
+                p.Launches = LaunchNameOf(link.Args, p.Name);
             }
             else { p.Exe = target; p.Name = ExeName(target); }
             if (p.Name.Length == 0) p.Name = Path.GetFileNameWithoutExtension(target);
             pinInfo[target] = p;
             return p.Missing ? null : p;
+        }
+
+        // Two pins that open the same app: a taskbar shortcut and the dock's own exe pin, say
+        public bool SamePinnedApp(string a, string b)
+        {
+            if (string.Equals(a, b, StringComparison.OrdinalIgnoreCase)) return true;
+            var pa = PinOf(a);
+            var pb = PinOf(b);
+            if (pa == null || pb == null) return false;
+            if (pa.AppId.Length > 0 && string.Equals(pa.AppId, pb.AppId, StringComparison.OrdinalIgnoreCase)) return true;
+            if (pa.Exe.Length > 0 && string.Equals(pa.Exe, pb.Exe, StringComparison.OrdinalIgnoreCase)) return true;
+            if (LaunchedBy(pa.Exe, pa.Launches, pb.Exe) || LaunchedBy(pb.Exe, pb.Launches, pa.Exe)) return true;
+            return pa.Name.Length > 0 && string.Equals(pa.Name, pb.Name, StringComparison.OrdinalIgnoreCase);
         }
 
         // A pin reads again next time, after its file changed
@@ -382,7 +396,30 @@ namespace Deskmate
         static bool Matches(PinInfo p, DockWin w)
         {
             if (p.AppId.Length > 0 && w.AppId.Length > 0) return string.Equals(p.AppId, w.AppId, StringComparison.OrdinalIgnoreCase);
-            return p.Exe.Length > 0 && string.Equals(p.Exe, w.Exe, StringComparison.OrdinalIgnoreCase);
+            if (p.Exe.Length > 0 && string.Equals(p.Exe, w.Exe, StringComparison.OrdinalIgnoreCase)) return true;
+            return LaunchedBy(p.Exe, p.Launches, w.Exe);
+        }
+
+        // The exe a shortcut ends up starting: Squirrel's "--processStart Discord.exe", else the shortcut's own name
+        internal static string LaunchNameOf(string args, string linkName)
+        {
+            var m = Regex.Match(args ?? "", @"--processStart(?:=|\s+)""?([^""\s]+)", RegexOptions.IgnoreCase);
+            if (m.Success) return Path.GetFileName(m.Groups[1].Value);
+            return string.IsNullOrEmpty(linkName) ? "" : linkName + ".exe";
+        }
+
+        // A launcher shortcut (Update.exe, a version picker) whose app runs from a folder below it,
+        // like Discord\Update.exe starting Discord\app-1.0.9270\Discord.exe
+        internal static bool LaunchedBy(string launcher, string launches, string windowExe)
+        {
+            if (string.IsNullOrEmpty(launcher) || string.IsNullOrEmpty(launches) || string.IsNullOrEmpty(windowExe)) return false;
+            if (!string.Equals(Path.GetFileName(windowExe), launches, StringComparison.OrdinalIgnoreCase)) return false;
+            string root = Path.GetDirectoryName(launcher);
+            if (string.IsNullOrEmpty(root)) return false;
+            // A launcher in a shared folder (System32, Program Files) says nothing about who it starts
+            string parent = Path.GetDirectoryName(root);
+            if (string.IsNullOrEmpty(parent) || string.Equals(root, Environment.GetFolderPath(Environment.SpecialFolder.System), StringComparison.OrdinalIgnoreCase)) return false;
+            return windowExe.StartsWith(root.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
         }
 
         // Pins in their order, then running apps by first sight
@@ -492,6 +529,50 @@ namespace Deskmate
             var list = new List<string>();
             foreach (var s in spots) list.Add(s.Value);
             return list;
+        }
+
+        // Cheap fingerprint of the taskbar's pin list, to notice reorders and Store app pins
+        public static string TaskbandStamp()
+        {
+            try
+            {
+                using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Taskband"))
+                {
+                    var fav = k == null ? null : k.GetValue("Favorites") as byte[];
+                    if (fav == null) return "";
+                    uint h = 2166136261;
+                    foreach (byte b in fav) h = (h ^ b) * 16777619;
+                    return fav.Length + ":" + h;
+                }
+            }
+            catch (Exception) { return ""; }
+        }
+
+        // Windows offers no way for other apps to pin to the taskbar, but unpinning works
+        // through the shell's own verb. Explorer then drops the shortcut and the sync settles.
+        public static void UnpinFromTaskbar(string target)
+        {
+            var th = new System.Threading.Thread(delegate ()
+            {
+                object sh = null;
+                try
+                {
+                    var t = Type.GetTypeFromProgID("Shell.Application");
+                    sh = Activator.CreateInstance(t);
+                    bool store = ShellApp.IsAppsFolder(target);
+                    string dir = store ? "shell:AppsFolder" : Path.GetDirectoryName(target);
+                    string name = store ? ShellApp.AumidOf(target) : Path.GetFileName(target);
+                    var call = System.Reflection.BindingFlags.InvokeMethod;
+                    object folder = t.InvokeMember("NameSpace", call, null, sh, new object[] { dir });
+                    object item = folder == null ? null : folder.GetType().InvokeMember("ParseName", call, null, folder, new object[] { name });
+                    if (item != null) item.GetType().InvokeMember("InvokeVerb", call, null, item, new object[] { "taskbarunpin" });
+                    else Log.Write("taskbar unpin: not found " + name);
+                }
+                catch (Exception ex) { Log.Write("taskbar unpin: " + ex.Message); }
+                finally { if (sh != null) Marshal.ReleaseComObject(sh); }
+            }) { IsBackground = true, Name = "taskbar unpin" };
+            th.SetApartmentState(System.Threading.ApartmentState.STA);
+            th.Start();
         }
 
         static long IndexOf(byte[] hay, byte[] needle)

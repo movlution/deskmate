@@ -20,6 +20,7 @@ namespace Deskmate
         readonly System.Windows.Forms.Timer taskbarPeekTimer = new System.Windows.Forms.Timer();
         FileSystemWatcher pinWatch;
         readonly System.Windows.Forms.Timer pinSync = new System.Windows.Forms.Timer { Interval = 600 };
+        readonly System.Windows.Forms.Timer taskbandPoll = new System.Windows.Forms.Timer { Interval = 2000 };
 
         // Keys apart from "dock", which glues the island to its edge
         bool DockBarOn { get { return settings.GetBool("dockbar.on", false); } }
@@ -62,6 +63,7 @@ namespace Deskmate
         {
             if (!DockBarOn) { CloseDocks(); return; }
             if (dockWins.Count == 0) { ImportTaskbarPins(false); WatchPins(true); }
+            else if (PinsFollowTaskbar != taskbandPoll.Enabled) { WatchPins(true); if (PinsFollowTaskbar) SyncFromTaskbar(); }
 
             var screens = System.Windows.Forms.Screen.AllScreens;
             var devices = new List<string>();
@@ -247,15 +249,107 @@ namespace Deskmate
             RefreshDockApps();
         }
 
+        // The dock's pins follow the Windows taskbar's; on by default
+        internal bool PinsFollowTaskbar { get { return settings.GetBool("dockbar.pins.follow", true); } }
+
         // First run takes the Windows taskbar's pins, in its order
         void ImportTaskbarPins(bool again)
         {
+            if (PinsFollowTaskbar) { SyncFromTaskbar(); return; }
             if (!again && settings.GetBool("dockbar.imported", false)) return;
             var pins = DockPins();
             foreach (var t in AppWatch.TaskbarPins())
                 if (!pins.Exists(x => string.Equals(x, t, StringComparison.OrdinalIgnoreCase))) pins.Add(t);
             settings.Set("dockbar.imported", true);
             SetDockPins(pins);
+        }
+
+        static bool SamePin(string a, string b) { return string.Equals(a, b, StringComparison.OrdinalIgnoreCase); }
+
+        // Taskbar pins as last seen, so a change made while Deskmate was closed still syncs
+        List<string> SeenTaskbarPins()
+        {
+            var list = new List<string>();
+            foreach (var part in settings.Get("dockbar.pins.seen", "").Split('|'))
+                if (part.Length > 0) list.Add(part);
+            return list;
+        }
+
+        // Applies what changed on the taskbar since `seen` to the dock's list. Dock-only pins and
+        // the dock's own order stay; new taskbar pins land beside their taskbar neighbours.
+        static List<string> MergeTaskbarPins(List<string> dock, List<string> seen, List<string> now)
+        {
+            return MergeTaskbarPins(dock, seen, now, SamePin);
+        }
+
+        // sameApp spots a dock-only pin for an app the taskbar also pins; the taskbar's pin
+        // takes its place, so the dock never shows one app twice.
+        static List<string> MergeTaskbarPins(List<string> dock, List<string> seen, List<string> now, Func<string, string, bool> sameApp)
+        {
+            var res = new List<string>(dock);
+            foreach (var s in seen)
+                if (!now.Exists(x => SamePin(x, s))) res.RemoveAll(x => SamePin(x, s));
+
+            // Reordered on the taskbar: the taskbar pins swap places within the dock's slots
+            var keptSeen = seen.FindAll(s => now.Exists(x => SamePin(x, s)));
+            var keptNow = now.FindAll(s => seen.Exists(x => SamePin(x, s)));
+            bool reordered = false;
+            for (int i = 0; i < keptSeen.Count && !reordered; i++) reordered = !SamePin(keptSeen[i], keptNow[i]);
+            if (reordered)
+            {
+                var slots = new List<int>();
+                for (int i = 0; i < res.Count; i++) if (keptNow.Exists(x => SamePin(x, res[i]))) slots.Add(i);
+                var order = keptNow.FindAll(s => res.Exists(x => SamePin(x, s)));
+                for (int k = 0; k < slots.Count && k < order.Count; k++) res[slots[k]] = order[k];
+            }
+
+            for (int j = 0; j < now.Count; j++)
+            {
+                string t = now[j];
+                if (seen.Exists(x => SamePin(x, t)) || res.Exists(x => SamePin(x, t))) continue;
+                int at = -1;
+                for (int p = j - 1; p >= 0 && at < 0; p--)
+                {
+                    int i = res.FindIndex(x => SamePin(x, now[p]));
+                    if (i >= 0) at = i + 1;
+                }
+                for (int n = j + 1; n < now.Count && at < 0; n++)
+                {
+                    int i = res.FindIndex(x => SamePin(x, now[n]));
+                    if (i >= 0) at = i;
+                }
+                int twin = res.FindIndex(x => !now.Exists(y => SamePin(y, x)) && sameApp(x, t));
+                if (twin >= 0) res[twin] = t;
+                else if (at < 0) res.Add(t);
+                else res.Insert(at, t);
+            }
+
+            // Dock-only pins for an app the taskbar already pins leave
+            res.RemoveAll(x => !now.Exists(y => SamePin(y, x)) && now.Exists(y => res.Exists(r => SamePin(r, y)) && sameApp(x, y)));
+            return res;
+        }
+
+        void SyncFromTaskbar()
+        {
+            var now = AppWatch.TaskbarPins();
+            var seen = SeenTaskbarPins();
+            var dock = DockPins();
+            var next = MergeTaskbarPins(dock, seen, now, dockWatch.SamePinnedApp);
+            settings.Set("dockbar.pins.seen", string.Join("|", now.ToArray()));
+            settings.Set("dockbar.imported", true);
+            bool same = next.Count == dock.Count;
+            for (int i = 0; same && i < next.Count; i++) same = SamePin(next[i], dock[i]);
+            if (same) settings.Save();
+            else SetDockPins(next);
+        }
+
+        // Unpinned from the dock: the taskbar lets it go too, when it was the taskbar's pin
+        internal void UnpinDockApp(string target)
+        {
+            var pins = DockPins();
+            pins.RemoveAll(x => SamePin(x, target));
+            SetDockPins(pins);
+            if (PinsFollowTaskbar && SeenTaskbarPins().Exists(x => SamePin(x, target))) AppWatch.UnpinFromTaskbar(target);
         }
 
         // "Pin to taskbar" from Start and Explorer lands on the dock too
@@ -265,10 +359,19 @@ namespace Deskmate
             {
                 if (pinWatch != null) { pinWatch.EnableRaisingEvents = false; pinWatch.Dispose(); pinWatch = null; }
                 pinSync.Stop();
+                taskbandPoll.Stop();
                 return;
             }
+            if (!pinSyncWired)
+            {
+                pinSync.Tick += delegate { SyncPins(); };
+                taskbandPoll.Tick += delegate { PollTaskband(); };
+                pinSyncWired = true;
+            }
+            // Order and Store apps live in the registry, not as shortcut files
+            if (PinsFollowTaskbar) { lastTaskband = AppWatch.TaskbandStamp(); taskbandPoll.Start(); }
+            else taskbandPoll.Stop();
             if (pinWatch != null || !Directory.Exists(AppWatch.PinnedFolder)) return;
-            if (!pinSyncWired) { pinSync.Tick += delegate { SyncPins(); }; pinSyncWired = true; }
             try
             {
                 lastPinFiles = PinFiles();
@@ -293,10 +396,22 @@ namespace Deskmate
             return set;
         }
 
+        string lastTaskband = "";
+
+        void PollTaskband()
+        {
+            string stamp = AppWatch.TaskbandStamp();
+            if (stamp == lastTaskband) return;
+            lastTaskband = stamp;
+            pinSync.Stop();
+            pinSync.Start();
+        }
+
         // Settled folder: new shortcuts join, removed ones leave
         void SyncPins()
         {
             pinSync.Stop();
+            if (PinsFollowTaskbar) { lastPinFiles = PinFiles(); SyncFromTaskbar(); return; }
             var now = PinFiles();
             var pins = DockPins();
             bool changed = false;
