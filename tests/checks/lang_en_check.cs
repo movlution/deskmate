@@ -6,7 +6,7 @@ using System.Text;
 
 namespace Deskmate
 {
-    // Regression check: every Lang.T / Lang.F key in src/*.cs has a Lang.en translation
+    // Regression check: every Lang.T / Lang.F key under src/ has a Lang.en translation
     // except explicit lexically identical EN/ID terms.
     public static class LangEnCheck
     {
@@ -184,7 +184,7 @@ namespace Deskmate
                 Assert(!string.IsNullOrWhiteSpace(kv.Value), "Empty English translation for key: " + kv.Key);
 
             string root = FindRepoRoot();
-            var files = Directory.GetFiles(Path.Combine(root, "src"), "*.cs");
+            var files = Directory.GetFiles(Path.Combine(root, "src"), "*.cs", SearchOption.AllDirectories);
             var checkedKeys = new HashSet<string>(StringComparer.Ordinal);
             var missing = new List<string>();
 
@@ -230,7 +230,7 @@ namespace Deskmate
                 Lang.English = prev;
             }
 
-            return "lang.en check passed: " + checkedKeys.Count + " keys verified across src/*.cs (" + en.Count + " dictionary entries)";
+            return "lang.en check passed: " + checkedKeys.Count + " keys verified across src/ (" + en.Count + " dictionary entries)";
         }
     }
 }

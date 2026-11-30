@@ -1,4 +1,4 @@
-// Compile: dotnet build Deskmate.csproj -c Release -p:ExtraCompile=tests\notification_emoji_check.cs -o <dir>
+// Compile: dotnet build Deskmate.csproj -c Release -p:ExtraCompile=tests\checks\notification_emoji_check.cs -o <dir>
 // Load Deskmate.dll without launching it, then call Deskmate.NotificationEmojiCheck.Run().
 using System;
 using System.Drawing;

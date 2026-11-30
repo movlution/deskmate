@@ -8,7 +8,7 @@
     its natural or a fixed test size with DrawToBitmap, and disposes it. Nothing is ever shown
     or activated, so focus is never stolen.
 
-    Usage: .\tests\render_surfaces.ps1 -BinaryPath tests\out\Deskmate.audit.exe [-OutDir dir] [-Only 'prefs-*','island-*']
+    Usage: .\tests\render\render_surfaces.ps1 -BinaryPath tests\out\Deskmate.audit.exe [-OutDir dir] [-Only 'prefs-*','island-*']
 
     Output: <OutDir>/<surface>-dark.png, <OutDir>/<surface>-light.png,
             <OutDir>/contact-dark.png, <OutDir>/contact-light.png, <OutDir>/report.txt
@@ -78,9 +78,9 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$root = Split-Path -Parent $PSScriptRoot
+$root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 if (-not $BinaryPath) { $BinaryPath = Join-Path $root 'bin\Release\net10.0-windows10.0.19041.0\Deskmate.dll' }
-if (-not $OutDir) { $OutDir = Join-Path $PSScriptRoot 'out\surfaces' }
+if (-not $OutDir) { $OutDir = Join-Path $PSScriptRoot '..\out\surfaces' }
 
 # ---------------------------------------------------------------------------
 # Parent: isolate in a fresh 64-bit STA child process
@@ -275,7 +275,7 @@ public static class SurfaceHelp
 '@
 [SurfaceHelp]::Unaware()
 
-. (Join-Path $PSScriptRoot 'common\DeskmateLoader.ps1')
+. (Join-Path $PSScriptRoot '..\common\DeskmateLoader.ps1')
 
 $F = [Reflection.BindingFlags]'Public,NonPublic,Instance,Static'
 $Ctl = [Windows.Forms.Control]

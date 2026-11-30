@@ -124,10 +124,10 @@ Describe "Feature 4: Liquid Glass Color Space Blending" {
         $wall = Get-DeskmateType "WallBackdrop"
         Assert-NotNull $wall "WallBackdrop type must exist"
         $projectRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-        $glassSrc = Get-Content (Join-Path $projectRoot "src\Glass.cs") -Raw
-        $dockSrc = Get-Content (Join-Path $projectRoot "src\DockFrost.cs") -Raw
-        $syncSrc = Get-Content (Join-Path $projectRoot "src\WallSync.cs") -Raw
-        $wallSrc = Get-Content (Join-Path $projectRoot "src\WallBackdrop.cs") -Raw
+        $glassSrc = Get-Content (Join-Path $projectRoot "src\Glass\Glass.cs") -Raw
+        $dockSrc = Get-Content (Join-Path $projectRoot "src\Dock\DockFrost.cs") -Raw
+        $syncSrc = Get-Content (Join-Path $projectRoot "src\Glass\WallSync.cs") -Raw
+        $wallSrc = Get-Content (Join-Path $projectRoot "src\Glass\WallBackdrop.cs") -Raw
         Assert-True ($glassSrc -match 'WallBackdrop\.Draw') "Island frost must fill from the wallpaper tint"
         Assert-True ($dockSrc -match 'WallBackdrop\.Draw') "Dock, card, and sheet frost must fill from the wallpaper tint"
         Assert-True ($syncSrc -match 'WallBackdrop\.SetTint') "WallApply must pass the wallpaper veil to the glass source"
@@ -177,8 +177,8 @@ Describe "Feature 4: Liquid Glass Color Space Blending" {
     It "Verifies wallpaper glass leaves a little desktop visible" {
         $wall = Get-DeskmateType "WallBackdrop"
         $projectRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-        $glassSrc = Get-Content (Join-Path $projectRoot "src\Glass.cs") -Raw
-        $dockSrc = Get-Content (Join-Path $projectRoot "src\DockFrost.cs") -Raw
+        $glassSrc = Get-Content (Join-Path $projectRoot "src\Glass\Glass.cs") -Raw
+        $dockSrc = Get-Content (Join-Path $projectRoot "src\Dock\DockFrost.cs") -Raw
         Assert-True ($glassSrc -match 'WallBackdrop\.Fade\(pl\.Base') "Island shell must fade its wallpaper-tinted plate"
         Assert-True ($dockSrc -match 'WallBackdrop\.Fade\(img') "Dock, card, and sheet plates must fade their wallpaper tint"
         $fade = $wall.GetMethod("Fade", [type[]]@([System.Drawing.Bitmap]))

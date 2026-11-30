@@ -1,6 +1,6 @@
 # Rebuilds the Settings artwork atlases that build.cmd embeds.
-#   src\SettingsIcons.png   7 x 2 cells of 128 px (category icon tiles)
-#   src\SettingsScenes.png  2 x 7 cells of 400 x 160 px (hero banner scenes)
+#   src\Resources\SettingsIcons.png   7 x 2 cells of 128 px (category icon tiles)
+#   src\Resources\SettingsScenes.png  2 x 7 cells of 400 x 160 px (hero banner scenes)
 # Cell order is make_art.py IDS, which SettingsArt.cs mirrors.
 # Needs Python 3 and Microsoft Edge (headless, transparent background).
 $ErrorActionPreference = 'Stop'
@@ -40,7 +40,7 @@ function Render-Atlas([string]$kind, [int]$cw, [int]$ch, [int]$cols, [string]$ou
 }
 
 try {
-    Render-Atlas 'icon' 128 128 7 (Join-Path $root 'src\SettingsIcons.png')
-    Render-Atlas 'scene' 400 160 2 (Join-Path $root 'src\SettingsScenes.png')
+    Render-Atlas 'icon' 128 128 7 (Join-Path $root 'src\Resources\SettingsIcons.png')
+    Render-Atlas 'scene' 400 160 2 (Join-Path $root 'src\Resources\SettingsScenes.png')
 }
 finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }

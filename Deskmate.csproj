@@ -8,8 +8,8 @@
     <PlatformTarget>x64</PlatformTarget>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
-    <ApplicationManifest>src\app.manifest</ApplicationManifest>
-    <ApplicationIcon>src\Deskmate.ico</ApplicationIcon>
+    <ApplicationManifest>src\Resources\app.manifest</ApplicationManifest>
+    <ApplicationIcon>src\Resources\Deskmate.ico</ApplicationIcon>
     <AssemblyName>Deskmate</AssemblyName>
     <RootNamespace>Deskmate</RootNamespace>
     <DefineConstants>$(DefineConstants);HAS_SKIA</DefineConstants>
@@ -18,21 +18,21 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="src\*.cs" />
+    <Compile Include="src\**\*.cs" />
     <Compile Include="$(ExtraCompile)" Condition="'$(ExtraCompile)' != ''" />
   </ItemGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="src\Deskmate.ico" LogicalName="Deskmate.ico" />
-    <EmbeddedResource Include="src\SettingsIcons.png" LogicalName="SettingsIcons.png" />
-    <EmbeddedResource Include="src\SettingsScenes.png" LogicalName="SettingsScenes.png" />
-    <EmbeddedResource Include="src\DockIcons.png" LogicalName="DockIcons.png" />
-    <EmbeddedResource Include="src\fonts\Inter-Regular.ttf" LogicalName="Inter-Regular.ttf" />
-    <EmbeddedResource Include="src\fonts\Inter-Medium.ttf" LogicalName="Inter-Medium.ttf" />
-    <EmbeddedResource Include="src\fonts\Inter-SemiBold.ttf" LogicalName="Inter-SemiBold.ttf" />
-    <EmbeddedResource Include="src\fonts\Inter-Bold.ttf" LogicalName="Inter-Bold.ttf" />
-    <EmbeddedResource Include="src\fonts\Inter-Italic.ttf" LogicalName="Inter-Italic.ttf" />
-    <EmbeddedResource Include="src\fonts\Inter-BoldItalic.ttf" LogicalName="Inter-BoldItalic.ttf" />
+    <EmbeddedResource Include="src\Resources\Deskmate.ico" LogicalName="Deskmate.ico" />
+    <EmbeddedResource Include="src\Resources\SettingsIcons.png" LogicalName="SettingsIcons.png" />
+    <EmbeddedResource Include="src\Resources\SettingsScenes.png" LogicalName="SettingsScenes.png" />
+    <EmbeddedResource Include="src\Resources\DockIcons.png" LogicalName="DockIcons.png" />
+    <EmbeddedResource Include="src\Resources\fonts\Inter-Regular.ttf" LogicalName="Inter-Regular.ttf" />
+    <EmbeddedResource Include="src\Resources\fonts\Inter-Medium.ttf" LogicalName="Inter-Medium.ttf" />
+    <EmbeddedResource Include="src\Resources\fonts\Inter-SemiBold.ttf" LogicalName="Inter-SemiBold.ttf" />
+    <EmbeddedResource Include="src\Resources\fonts\Inter-Bold.ttf" LogicalName="Inter-Bold.ttf" />
+    <EmbeddedResource Include="src\Resources\fonts\Inter-Italic.ttf" LogicalName="Inter-Italic.ttf" />
+    <EmbeddedResource Include="src\Resources\fonts\Inter-BoldItalic.ttf" LogicalName="Inter-BoldItalic.ttf" />
   </ItemGroup>
 
   <ItemGroup>

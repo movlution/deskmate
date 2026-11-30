@@ -5,12 +5,12 @@ Deskmate sits on your desktop all day as a companion you actually enjoy looking 
 1. **Tactile (Cozy Editorial Stationery, default)**: Warm stationery paper and cocoa-plum night surfaces, crisp ink outlines (`KitInk.InkEdge`), hard offset desk-plate shadows (`KitInk.HardShadow`) that depress physically on press, calibrated pastel stationery accents, optional subtle dot-grid desk texture, and handcrafted vector previews rendered with **SkiaSharp** (`SkiaKit`).
 2. **Calm (Spatial Glass & Tinted Neutrals)**: Quiet squircle surfaces, tinted neutrals (`#1C1A22` night, `#F5F2EC` paper), `GlassRecipe` backdrop blur (`Clear`, `Liquid`, `Frost`, `Calm`, `Solid`), and tone-step depth without borders.
 
-Both styles share one token pipeline (`src/Ink.cs`, `src/Kit.cs`), one vector rendering layer (`src/SkiaKit.cs`), one accessibility contract (WCAG AA, keyboard focus rings, High Contrast, Windows Text Size scaling), and one theme-pack override system (`theme.ini`, see `docs/paket-tema.md`).
+Both styles share one token pipeline (`src/Kit/Ink.cs`, `src/Kit/Kit.cs`), one vector rendering layer (`src/Kit/SkiaKit.cs`), one accessibility contract (WCAG AA, keyboard focus rings, High Contrast, Windows Text Size scaling), and one theme-pack override system (`theme.ini`, see `docs/paket-tema.md`).
 
 ## Architecture & library standard
 
 - **Target runtime & rendering**: `.NET 10` LTS (`net10.0-windows10.0.19041.0`, `Deskmate.csproj`) + **SkiaSharp** (`SkiaKit`) for GPU-quality anti-aliased squircles, vector illustrations, gradients, drop shadows, dot-grid shaders, and subpixel typography, paired with `Windows.UI.Composition` (`CompGlass.cs`) for live OS backdrop blur on floating surfaces (Island, Dock).
-- **Single modern pipeline**: All surfaces compile against `.NET 10` LTS (`build.cmd` / `Deskmate.csproj`) with `SkiaKit` (`src/SkiaKit.cs`) active unconditionally across tests and releases.
+- **Single modern pipeline**: All surfaces compile against `.NET 10` LTS (`build.cmd` / `Deskmate.csproj`) with `SkiaKit` (`src/Kit/SkiaKit.cs`) active unconditionally across tests and releases.
 
 ## Feel & dials
 

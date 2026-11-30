@@ -3,7 +3,7 @@
 Writes one SVG per category icon (icon-<id>.svg, 128 viewBox) and per banner scene
 (scene-<id>.svg, 480x192 viewBox) into ./svg, plus preview.html.
 render_art.ps1 rasterises them with headless Edge and packs the two atlases that
-build.cmd embeds (src/SettingsIcons.png, src/SettingsScenes.png).
+build.cmd embeds (src/Resources/SettingsIcons.png, src/Resources/SettingsScenes.png).
 
 Palette comes from DESIGN.md: tile colours are the paper twins of Ink.Labels,
 ink is Deskmate ivory, accents are the calm Fx tones (mint, gold, rose, sky).

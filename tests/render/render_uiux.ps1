@@ -2,8 +2,8 @@ param([string]$BinaryPath = 'bin\Release\net10.0-windows10.0.19041.0\Deskmate.dl
 # Contact sheet of every shared Kit control, dark and light, enabled / disabled / focused.
 # Output: assets\brand\controls-preview.png
 $env:DESKMATE_TEST_BINARY = (Resolve-Path $BinaryPath).Path
-. (Join-Path $PSScriptRoot 'common\DeskmateLoader.ps1')
-$root = Split-Path $PSScriptRoot
+. (Join-Path $PSScriptRoot '..\common\DeskmateLoader.ps1')
+$root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $flags = [Reflection.BindingFlags]'Instance,NonPublic,Public'
 
 # Focus rings draw only for a focused control in a window showing keyboard cues

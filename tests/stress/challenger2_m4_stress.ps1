@@ -1,11 +1,11 @@
-﻿# tests/challenger2_m4_stress.ps1
+﻿# tests/stress/challenger2_m4_stress.ps1
 # Challenger 2 Empirical Stress & Adversarial Verification Harness
 # Milestone 4: Dock & Mini Polish — Interactive Pressed States, Mouse Lifecycle, Tactile Offset, Day Selection
 # Mode: Full empirical execution with reflection verification, event simulations, drag-out stress testing, and mathematical oracles.
 
 $ErrorActionPreference = "Stop"
 
-$commonDir = Join-Path $PSScriptRoot "common"
+$commonDir = Join-Path (Split-Path -Parent $PSScriptRoot) "common"
 . (Join-Path $commonDir "TestHarness.ps1")
 . (Join-Path $commonDir "DeskmateLoader.ps1")
 
@@ -424,8 +424,8 @@ Describe "4. Tactile Offset Verification (r.Offset(0, 0.75f))" {
 
     It "Verifies tactile displacement is applied across all calendar buttons in DockCal.cs" {
         # Static source verification of 0.75f displacement call sites in DockCal.cs and DockSheet.cs
-        $dockCalSource = Get-Content (Join-Path $PSScriptRoot "..\src\DockCal.cs") -Raw
-        $dockSheetSource = Get-Content (Join-Path $PSScriptRoot "..\src\DockSheet.cs") -Raw
+        $dockCalSource = Get-Content (Join-Path $PSScriptRoot "..\..\src\Dock\DockCal.cs") -Raw
+        $dockSheetSource = Get-Content (Join-Path $PSScriptRoot "..\..\src\Dock\DockSheet.cs") -Raw
 
         # 1. Clear button
         Assert-True ($dockCalSource -match 'bool down = live && Down\("clear"\);\s*if \(down\) b\.Offset\(0, 0\.75f\);') "Clear button must have 0.75f offset when Down"

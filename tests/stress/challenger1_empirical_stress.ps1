@@ -1,4 +1,4 @@
-# tests/challenger1_empirical_stress.ps1
+# tests/stress/challenger1_empirical_stress.ps1
 # Challenger 1 Empirical Stress Test Harness: Interactive State & Theme Propagation
 # Adversarial challenge for Milestone 2: KitWindow, KitButton, KitSwitch, KitSlider, KitAsk
 
@@ -16,7 +16,7 @@ Write-Host "==========================================================" -Foregro
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.Windows.Forms
 
-$commonDir = Join-Path $PSScriptRoot "common"
+$commonDir = Join-Path (Split-Path -Parent $PSScriptRoot) "common"
 . (Join-Path $commonDir "TestHarness.ps1")
 . (Join-Path $commonDir "DeskmateLoader.ps1")
 

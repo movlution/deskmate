@@ -195,12 +195,12 @@ Describe "Feature 35: Material Identity Across Every Surface" {
 
     It "wires the recipe into software Frost, shadows, and every GPU surface" {
         $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-        $glassSrc = Get-Content (Join-Path $root "src\Glass.cs") -Raw
-        $dockFrostSrc = Get-Content (Join-Path $root "src\DockFrost.cs") -Raw
-        $dockPaintSrc = Get-Content (Join-Path $root "src\DockPaint.cs") -Raw
-        $dockCardSrc = Get-Content (Join-Path $root "src\DockCard.cs") -Raw
-        $dockSheetSrc = Get-Content (Join-Path $root "src\DockSheet.cs") -Raw
-        $painterSrc = Get-Content (Join-Path $root "src\Painter.cs") -Raw
+        $glassSrc = Get-Content (Join-Path $root "src\Glass\Glass.cs") -Raw
+        $dockFrostSrc = Get-Content (Join-Path $root "src\Dock\DockFrost.cs") -Raw
+        $dockPaintSrc = Get-Content (Join-Path $root "src\Dock\DockPaint.cs") -Raw
+        $dockCardSrc = Get-Content (Join-Path $root "src\Dock\DockCard.cs") -Raw
+        $dockSheetSrc = Get-Content (Join-Path $root "src\Dock\DockSheet.cs") -Raw
+        $painterSrc = Get-Content (Join-Path $root "src\Kit\Painter.cs") -Raw
         Assert-True ($glassSrc -match 'GlassRecipe\.FrostExtra') "Island Frost must add the shared frosting layer"
         Assert-True ($dockFrostSrc -match 'GlassRecipe\.FrostTint') "Software dock Frost must use the neutral shared tint"
         Assert-True ($dockFrostSrc -match 'GlassRecipe\.FrostExtra') "Software dock Frost must add the shared frosting layer"

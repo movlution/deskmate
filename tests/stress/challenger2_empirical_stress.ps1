@@ -1,4 +1,4 @@
-# tests/challenger2_empirical_stress.ps1
+# tests/stress/challenger2_empirical_stress.ps1
 # Challenger 2 Empirical Stress Test Harness
 # Target: Glass.cs (Frost & Liquid), DockFrost.cs, and Font Resolution
 
@@ -16,7 +16,7 @@ Write-Host "==========================================================" -Foregro
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.Windows.Forms
 
-$binPath = Join-Path (Split-Path -Parent $PSScriptRoot) "bin\Release\net10.0-windows10.0.19041.0\Deskmate.dll"
+$binPath = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) "bin\Release\net10.0-windows10.0.19041.0\Deskmate.dll"
 if (-not (Test-Path $binPath)) {
     Write-Error "Deskmate.dll not found at $binPath. Run dotnet build Deskmate.csproj -c Release first."
     exit 1
@@ -262,7 +262,7 @@ foreach ($c in $pureColors) {
 Write-Host "`n--- 3. Testing DockFrost.cs (Dock Frost & Liquid Shaders) ---" -ForegroundColor Yellow
 
 # Inspect DockFrost.cs directly for BaseTint hardcoding
-$dockFrostFile = Join-Path (Split-Path -Parent $PSScriptRoot) "src\DockFrost.cs"
+$dockFrostFile = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) "src\Dock\DockFrost.cs"
 $dockContent = Get-Content $dockFrostFile -Raw
 $dockUsesCompute = $dockContent.Contains("ComputeFrostTint")
 $dockHasBaseTintFill = $dockContent.Contains("Ink.A(j.Bg, BaseTint)")

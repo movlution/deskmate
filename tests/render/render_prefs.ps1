@@ -6,8 +6,8 @@ param(
 # Renders the Settings window offscreen, dark and light, one PNG per section: <OutDir>\prefs-<id>-<theme>.png
 # Runs against a throwaway profile (DESKMATE_DIR / DESKMATE_HOME); the user's settings are never touched.
 $ErrorActionPreference = 'Stop'
-$root = Split-Path -Parent $PSScriptRoot
-if (-not $OutDir) { $OutDir = Join-Path $PSScriptRoot 'out' }
+$root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+if (-not $OutDir) { $OutDir = Join-Path $PSScriptRoot '..\out' }
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $OutDir = (Resolve-Path -LiteralPath $OutDir).Path
 
@@ -19,7 +19,7 @@ $env:DESKMATE_HOME = Join-Path $profileDir 'home'
 $env:DESKMATE_DOCK_DRY = '1'
 $env:DESKMATE_SCALE = '1'
 $env:DESKMATE_TEST_BINARY = (Resolve-Path $BinaryPath).Path
-. (Join-Path $PSScriptRoot 'common\DeskmateLoader.ps1')
+. (Join-Path $PSScriptRoot '..\common\DeskmateLoader.ps1')
 
 $I = [Reflection.BindingFlags]'Public,NonPublic,Instance'
 $createControl = [Windows.Forms.Control].GetMethod('CreateControl', [Reflection.BindingFlags]'NonPublic,Instance', $null, [Type[]]@([bool]), $null)

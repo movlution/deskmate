@@ -1,4 +1,4 @@
-// Passive regression check. Compile with: build.cmd <temporary-output.exe> tests\task_note_images_check.cs
+// Passive regression check. Compile with: build.cmd <temporary-output.exe> tests\checks\task_note_images_check.cs
 // Load the resulting assembly in a fresh STA PowerShell process and call Deskmate.TaskNoteImagesCheck.Run().
 // Set DESKMATE_DIR to an isolated directory beneath TEMP\Sentinel before loading the assembly.
 using System;

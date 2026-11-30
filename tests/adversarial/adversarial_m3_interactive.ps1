@@ -153,8 +153,8 @@ Describe "Adversarial Suite M3: Island HUD & Interactive State Stress Testing" {
         }
     }
 
-    It "S1.05: Static verification of OnGlass() and p.Shadow coverage in src/IslandRender.cs" {
-        $islandSrc = Get-Content (Join-Path $PSScriptRoot "..\..\src\IslandRender.cs") -Raw
+    It "S1.05: Static verification of OnGlass() and p.Shadow coverage in src/Island/IslandRender.cs" {
+        $islandSrc = Get-Content (Join-Path $PSScriptRoot "..\..\src\Island\IslandRender.cs") -Raw
         
         Assert-True ($islandSrc -match "p\.T\s*=\s*GlassOn\s*\?\s*Ink\.Base\.OnGlass\(\)\s*:\s*Ink\.Base;") "IslandRender must assign OnGlass to p.T"
         Assert-True ($islandSrc -match "DrawContent\(now,\s*GlassOn\s*\?\s*Ink\.Base\.OnGlass\(\)\s*:\s*Ink\.Base") "IslandRender must pass OnGlass to DrawContent"
@@ -169,7 +169,7 @@ Describe "Adversarial Suite M3: Island HUD & Interactive State Stress Testing" {
     # =========================================================================
 
     It "S2.01: Evaluates elevation shadow condition and strength factors in IslandRender.cs" {
-        $islandSrc = Get-Content (Join-Path $PSScriptRoot "..\..\src\IslandRender.cs") -Raw
+        $islandSrc = Get-Content (Join-Path $PSScriptRoot "..\..\src\Island\IslandRender.cs") -Raw
 
         # Check shadowStr logic
         $pattern = "float\s+shadowStr\s*=\s*\(GlassOn\s*&&\s*H\s*<=\s*60\)\s*\?\s*\(Ink\.Light\s*\?\s*0\.45f\s*:\s*0\.35f\)\s*:\s*1f;"
@@ -291,7 +291,7 @@ Describe "Adversarial Suite M3: Island HUD & Interactive State Stress Testing" {
     # =========================================================================
 
     It "S3.01: Evaluates breath formula under Anim.Reduced == true (strictly 0.75f, 0 Hz frequency)" {
-        $islandSrc = Get-Content (Join-Path $PSScriptRoot "..\..\src\IslandRender.cs") -Raw
+        $islandSrc = Get-Content (Join-Path $PSScriptRoot "..\..\src\Island\IslandRender.cs") -Raw
         $haloPattern = "float\s+breath\s*=\s*Anim\.Reduced\s*\?\s*0\.75f\s*:\s*0\.55f\s*\+\s*0\.45f\s*\*\s*\(float\)Math\.Sin\(clock\.Elapsed\.TotalSeconds\s*\*\s*Math\.PI\s*\*\s*1\.3\);"
         Assert-True ($islandSrc -match $haloPattern) "IslandRender.cs must use 0.75f static breath when Anim.Reduced is true"
 
@@ -408,8 +408,8 @@ Describe "Adversarial Suite M3: Island HUD & Interactive State Stress Testing" {
         Assert-Equal $paperTone.FillPressed.A 30 "Light mode FillPressed alpha must be 30 (14 * 2.2f)"
     }
 
-    It "S4.02: Verifies tab action fill ordering and guards against inverted fills in src/Tabs.cs" {
-        $tabsSrc = Get-Content (Join-Path $PSScriptRoot "..\..\src\Tabs.cs") -Raw
+    It "S4.02: Verifies tab action fill ordering and guards against inverted fills in src/Island/Tabs.cs" {
+        $tabsSrc = Get-Content (Join-Path $PSScriptRoot "..\..\src\Island\Tabs.cs") -Raw
 
         # DrawPrefsButton
         Assert-True ($tabsSrc -match "Hover\(`"prefsOpen`"\)\)\s*p\.FillRound\(r,\s*TabH\s*/\s*2,\s*Pressed\(`"prefsOpen`"\)\s*\?\s*p\.T\.FillPressed\s*:\s*p\.T\.FillHover\);") "Line 821 must use Pressed ? FillPressed : FillHover"
@@ -422,10 +422,10 @@ Describe "Adversarial Suite M3: Island HUD & Interactive State Stress Testing" {
 
         # Assert ZERO instances of inverted ternary logic in Tabs.cs
         $invertedMatches = [System.Text.RegularExpressions.Regex]::Matches($tabsSrc, "Pressed\([^)]+\)\s*\?\s*p\.T\.FillHover\s*:\s*p\.T\.FillPressed")
-        Assert-Equal $invertedMatches.Count 0 "src/Tabs.cs must contain ZERO instances of inverted 'Pressed ? FillHover : FillPressed'"
+        Assert-Equal $invertedMatches.Count 0 "src/Island/Tabs.cs must contain ZERO instances of inverted 'Pressed ? FillHover : FillPressed'"
 
         $invertedFillMatches = [System.Text.RegularExpressions.Regex]::Matches($tabsSrc, "Pressed\([^)]+\)\s*\?\s*p\.T\.Fill\s*:\s*p\.T\.FillHover")
-        Assert-Equal $invertedFillMatches.Count 0 "src/Tabs.cs must contain ZERO instances of inverted 'Pressed ? Fill : FillHover'"
+        Assert-Equal $invertedFillMatches.Count 0 "src/Island/Tabs.cs must contain ZERO instances of inverted 'Pressed ? Fill : FillHover'"
     }
 
     It "S4.03: Empirically renders tab button in Idle, Hover, and Pressed states in Dark and Light modes" {

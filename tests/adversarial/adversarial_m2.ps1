@@ -29,8 +29,8 @@ Describe "Adversarial Suite M2: Regression & Boundary Stress Testing" {
         $projectRoot = (Resolve-Path "$PSScriptRoot\..\..").Path
         $srcDir = Join-Path $projectRoot "src"
         $filesToCheck = @(
-            (Join-Path $srcDir "TaskEditor.cs"),
-            (Join-Path $srcDir "WorkWindow.cs")
+            (Join-Path $srcDir "Work\TaskEditor.cs"),
+            (Join-Path $srcDir "Work\WorkWindow.cs")
         )
 
         $patterns = @(

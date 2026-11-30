@@ -20,7 +20,7 @@
 .swarm/
 .swarm-worktrees/
 
-# Visual harness output (tests/render_surfaces.ps1)
+# Visual harness output (tests/render/render_surfaces.ps1)
 /tests/out/
 
 # OS junk

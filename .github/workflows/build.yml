@@ -47,11 +47,11 @@ jobs:
         shell: pwsh
         run: |
           $scripts = @(
-            '.\tests\challenger1_empirical_stress.ps1',
-            '.\tests\challenger1_m4_stress.ps1',
-            '.\tests\challenger2_m3_stress.ps1',
-            '.\tests\challenger2_m4_stress.ps1',
-            '.\tests\challenger2_empirical_stress.ps1'
+            '.\tests\stress\challenger1_empirical_stress.ps1',
+            '.\tests\stress\challenger1_m4_stress.ps1',
+            '.\tests\stress\challenger2_m3_stress.ps1',
+            '.\tests\stress\challenger2_m4_stress.ps1',
+            '.\tests\stress\challenger2_empirical_stress.ps1'
           )
           foreach ($script in $scripts) {
             Write-Host "=== Running $script ===" -ForegroundColor Cyan

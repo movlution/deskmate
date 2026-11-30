@@ -4,9 +4,9 @@ Illustrated tiles for the Dock's own buttons, drawn as SVG and packed into one a
 
 | File | Cells | Used by |
 |---|---|---|
-| `src/DockIcons.png` | 5 × 1, 128 px | Dock system slots: `start`, `taskview`, `work`, `suruh`, `shelf` (empty Rak) |
+| `src/Resources/DockIcons.png` | 5 × 1, 128 px | Dock system slots: `start`, `taskview`, `work`, `suruh`, `shelf` (empty Rak) |
 
-Cell order is `IDS` in `make_icons.py`, mirrored by `src/DockArt.cs`.
+Cell order is `IDS` in `make_icons.py`, mirrored by `src/Dock/DockArt.cs`.
 
 ## Style
 

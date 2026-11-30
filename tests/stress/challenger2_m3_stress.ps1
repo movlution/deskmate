@@ -1,11 +1,11 @@
-﻿# tests/challenger2_m3_stress.ps1
+﻿# tests/stress/challenger2_m3_stress.ps1
 # Challenger 2 Empirical Stress & Adversarial Verification Harness
 # Milestone 3: Toast Notification Meta Collision, Parts.EmptyState Unification & Design Token Audit
 # Mode: Full empirical execution with mathematical oracles, layout stress tests, and pixel render verifications.
 
 $ErrorActionPreference = "Stop"
 
-$commonDir = Join-Path $PSScriptRoot "common"
+$commonDir = Join-Path (Split-Path -Parent $PSScriptRoot) "common"
 . (Join-Path $commonDir "TestHarness.ps1")
 . (Join-Path $commonDir "DeskmateLoader.ps1")
 
@@ -518,15 +518,15 @@ Describe "3. Design Token Audit & Radii Scale Invariants" {
         Assert-Equal $radiusControl 12.0 "Ink.RadiusControl must be exactly 12.0px"
     }
 
-    It "Scans src/Views.cs ViewRadius implementation to assert ZERO ad-hoc radii (no 30, 26, 28 literals)" {
-        $viewsPath = Join-Path (Split-Path -Parent $PSScriptRoot) "src\Views.cs"
-        Assert-True (Test-Path $viewsPath) "src\Views.cs must exist"
+    It "Scans src/Island/Views.cs ViewRadius implementation to assert ZERO ad-hoc radii (no 30, 26, 28 literals)" {
+        $viewsPath = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) "src\Island\Views.cs"
+        Assert-True (Test-Path $viewsPath) "src\Island\Views.cs must exist"
 
         $viewsContent = Get-Content $viewsPath -Raw
 
         # Extract ViewRadius method body
         $match = [regex]::Match($viewsContent, 'float\s+ViewRadius\s*\([^)]*\)\s*\{([^}]+)\}')
-        Assert-True $match.Success "ViewRadius method must be found in src/Views.cs"
+        Assert-True $match.Success "ViewRadius method must be found in src/Island/Views.cs"
 
         $methodBody = $match.Groups[1].Value
 
@@ -580,18 +580,18 @@ Describe "3. Design Token Audit & Radii Scale Invariants" {
 
     It "Scans target view files to assert adherence to Ink.RadiusControl (12), Ink.RadiusModule (20), Ink.RadiusShell (32)" {
         $filesToAudit = @(
-            "src\Views.cs",
-            "src\Panel.cs",
-            "src\Shelf.cs",
-            "src\Clips.cs",
-            "src\ConvertPage.cs",
-            "src\Schedule.cs",
-            "src\WorkWindow.cs"
+            "src\Island\Views.cs",
+            "src\Island\Panel.cs",
+            "src\Island\Shelf.cs",
+            "src\System\Clips.cs",
+            "src\Convert\ConvertPage.cs",
+            "src\Work\Schedule.cs",
+            "src\Work\WorkWindow.cs"
         )
 
-        $srcDir = Join-Path (Split-Path -Parent $PSScriptRoot) "src"
+        $srcDir = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) "src"
         foreach ($relFile in $filesToAudit) {
-            $fullPath = Join-Path (Split-Path -Parent $PSScriptRoot) $relFile
+            $fullPath = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) $relFile
             $content = Get-Content $fullPath -Raw
 
             # Check that files reference standard tokens

@@ -1,4 +1,4 @@
-# tests/challenger1_m4_stress.ps1
+# tests/stress/challenger1_m4_stress.ps1
 # Challenger 1 Empirical Stress & Adversarial Verification Harness
 # Milestone 4: Dock & Mini Polish
 # Scope: Dock badge contrast, RimLight/Sheen tokenization (IL & AST), Mini dot/track geometry & bezel contrast
@@ -9,7 +9,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-$commonDir = Join-Path $PSScriptRoot "common"
+$commonDir = Join-Path (Split-Path -Parent $PSScriptRoot) "common"
 . (Join-Path $commonDir "TestHarness.ps1")
 . (Join-Path $commonDir "DeskmateLoader.ps1")
 
@@ -170,9 +170,9 @@ Describe "2. RimLight and Sheen Tokenization Verification" {
 
     It "Asserts complete absence of Color.FromArgb(..., 255, 255, 255) in Dock source files" {
         $targetFiles = @(
-            (Join-Path $PSScriptRoot "..\src\DockPaint.cs"),
-            (Join-Path $PSScriptRoot "..\src\DockCard.cs"),
-            (Join-Path $PSScriptRoot "..\src\DockSheet.cs")
+            (Join-Path $PSScriptRoot "..\..\src\Dock\DockPaint.cs"),
+            (Join-Path $PSScriptRoot "..\..\src\Dock\DockCard.cs"),
+            (Join-Path $PSScriptRoot "..\..\src\Dock\DockSheet.cs")
         )
 
         foreach ($file in $targetFiles) {
@@ -190,9 +190,9 @@ Describe "2. RimLight and Sheen Tokenization Verification" {
     }
 
     It "Asserts p.T.Highlight is explicitly used in DockPaint, DockCard, and DockSheet" {
-        $dockPaintSrc = Get-Content (Join-Path $PSScriptRoot "..\src\DockPaint.cs") -Raw
-        $dockCardSrc = Get-Content (Join-Path $PSScriptRoot "..\src\DockCard.cs") -Raw
-        $dockSheetSrc = Get-Content (Join-Path $PSScriptRoot "..\src\DockSheet.cs") -Raw
+        $dockPaintSrc = Get-Content (Join-Path $PSScriptRoot "..\..\src\Dock\DockPaint.cs") -Raw
+        $dockCardSrc = Get-Content (Join-Path $PSScriptRoot "..\..\src\Dock\DockCard.cs") -Raw
+        $dockSheetSrc = Get-Content (Join-Path $PSScriptRoot "..\..\src\Dock\DockSheet.cs") -Raw
 
         # In DockPaint.cs: RimLight, Sheen, and Rim must use p.T.Highlight
         $dpHighlightCount = ([regex]::Matches($dockPaintSrc, 'p\.T\.Highlight')).Count
@@ -273,7 +273,7 @@ Describe "3. Mini Indicator Geometry & Bezel Contrast Oracles" {
         Assert-True ($area -ge 19.6) "Indicator dot area must be >= 19.6 px^2 (got $area)"
 
         # Verify all 3 call sites in Mini.cs use MiniDotR
-        $miniSrc = Get-Content (Join-Path $PSScriptRoot "..\src\Mini.cs") -Raw
+        $miniSrc = Get-Content (Join-Path $PSScriptRoot "..\..\src\Island\Mini.cs") -Raw
         $dotCalls = [regex]::Matches($miniSrc, 'p\.Circle\([^,]+,\s*[^,]+,\s*MiniDotR,')
         Write-Host "       p.Circle calls using MiniDotR: $($dotCalls.Count)" -ForegroundColor Gray
         Assert-Equal $dotCalls.Count 3 "All 3 indicator dot sites in Mini.cs (MiniClockOn, plain sliver, MiniFace) must use MiniDotR"
@@ -410,12 +410,12 @@ Describe "4. Dock Module Interactive Pressed State & Tactile Feedback Verificati
         Assert-NotNull $sheetDown "GlassSheet.Down method must exist"
 
         # Check source for pressId = null clearance on OnMouseLeave
-        $sheetSrc = Get-Content (Join-Path $PSScriptRoot "..\src\DockSheet.cs") -Raw
+        $sheetSrc = Get-Content (Join-Path $PSScriptRoot "..\..\src\Dock\DockSheet.cs") -Raw
         Assert-True ($sheetSrc -match 'pressId\s*=\s*null;') "DockSheet must clear pressId on mouse leave or mouse up"
     }
 
     It "Validates tactile displacement (0.75f) and p.T.FillPressed in DockCal buttons" {
-        $calSrc = Get-Content (Join-Path $PSScriptRoot "..\src\DockCal.cs") -Raw
+        $calSrc = Get-Content (Join-Path $PSScriptRoot "..\..\src\Dock\DockCal.cs") -Raw
 
         # Check for tactile offset across interactive buttons (b.Offset(0, 0.75f), dcy = ddown ? cy + 0.75f, xcy + 0.75f)
         $tactileMatches = [regex]::Matches($calSrc, '0\.75f')

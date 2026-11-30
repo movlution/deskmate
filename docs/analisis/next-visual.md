@@ -17,7 +17,7 @@ Audit visual menemukan bahwa perbaikan quick-win (`ad1c40f`, `9f6f904`) telah be
 
 ### NVI-01 · P2 · Konsistensi Warna (Literal Hardcoded)
 - **Area**: Visual / Token
-- **Bukti**: `src/DockPaint.cs:45`, `src/Island.cs:892` (literal hex/rgb)
+- **Bukti**: `src/Dock/DockPaint.cs:45`, `src/Island/Island.cs:892` (literal hex/rgb)
 - **Masalah**: Masih banyak warna yang didefinisikan manual (hardcoded) alih-alih merujuk ke `Ink.cs`.
 - **Dampak**: Tema kustom tidak akan konsisten di seluruh bagian aplikasi (terutama Dock).
 - **Perbaikan**: Pindahkan ke `Ink.cs` atau gunakan `p.T` (theme) yang tersedia.
@@ -26,7 +26,7 @@ Audit visual menemukan bahwa perbaikan quick-win (`ad1c40f`, `9f6f904`) telah be
 
 ### NVI-02 · P2 · Tipografi Ad-hoc
 - **Area**: Visual / Tipografi
-- **Bukti**: `src/Ink.cs:222-228` (banyak ukuran font 11f, 12f, 13f, 14.5f)
+- **Bukti**: `src/Kit/Ink.cs:222-228` (banyak ukuran font 11f, 12f, 13f, 14.5f)
 - **Masalah**: Terlalu banyak varian ukuran font yang tidak terstandardisasi (19 nilai ukuran px).
 - **Dampak**: Hierarki visual menjadi tidak tegas.
 - **Perbaikan**: Definisikan ulang skala tipografi (Type Scale) 5-6 varian saja.

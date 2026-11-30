@@ -1,5 +1,5 @@
 # Rebuilds the Dock icon atlas that build.cmd embeds.
-#   src\DockIcons.png   5 x 1 cells of 128 px (Dock system buttons)
+#   src\Resources\DockIcons.png   5 x 1 cells of 128 px (Dock system buttons)
 # Cell order is make_icons.py IDS, which DockArt.cs mirrors.
 # Needs Python 3 and Microsoft Edge (headless, transparent background).
 $ErrorActionPreference = 'Stop'
@@ -14,7 +14,7 @@ $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
 if (-not (Test-Path $edge)) { $edge = "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe" }
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ('deskmate-dock-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force -Path $tmp | Out-Null
-$out = Join-Path $root 'src\DockIcons.png'
+$out = Join-Path $root 'src\Resources\DockIcons.png'
 try {
     $w = $cell * $ids.Count; $h = $cell
     $cells = for ($i = 0; $i -lt $ids.Count; $i++) {

@@ -543,9 +543,9 @@ Total 71 RGB berbeda; 53 hanya muncul sekali.
 
 ## Token source (dikecualikan dari hitungan)
 
-- `src/Ink.cs` — `class Tone` (12–88): `Dark()` 40–50 (Bg 32,32,32; Text 255; Sub α158; Faint α148; Fill α18; FillHover α28; Line α23 — putih), `Defaults()` 59–60 (Positive/Negative dark+light), `Derive()` 71–72 (Highlight, Lip), `Paper()` 79–85 (Bg 243; Text/Sub/Faint 26,26,26; Fill/FillHover/Line hitam α14/24/24); `OnGlass()` 32 (alpha min 228).
-- `src/Ink.cs` — accent preset hex `DarkAccents` 110–120, `LightAccents` 122–132; pemetaan `GetLightAccent/GetDarkAccent` 136–158; ink on-accent 214–215 (10,10,10 / 250,250,250).
-- `src/Ink.cs` — skala: `Sp4…Sp32` 248, `RadiusShell/Module/Control` 250, `ModuleInset/Gap/Pad` 252; font family 267–273; type scale 295–301.
-- `src/Kit.cs` — `KitInk` 12–36 (Window, Side, Group, Line, Hover, Raised, Text, Sub, Faint, Disabled, Accent, OnAccent; turunan `Ink.Mix` dari `Ink.Base`, memakai `Color.White/Black` sebagai mix target).
+- `src/Kit/Ink.cs` — `class Tone` (12–88): `Dark()` 40–50 (Bg 32,32,32; Text 255; Sub α158; Faint α148; Fill α18; FillHover α28; Line α23 — putih), `Defaults()` 59–60 (Positive/Negative dark+light), `Derive()` 71–72 (Highlight, Lip), `Paper()` 79–85 (Bg 243; Text/Sub/Faint 26,26,26; Fill/FillHover/Line hitam α14/24/24); `OnGlass()` 32 (alpha min 228).
+- `src/Kit/Ink.cs` — accent preset hex `DarkAccents` 110–120, `LightAccents` 122–132; pemetaan `GetLightAccent/GetDarkAccent` 136–158; ink on-accent 214–215 (10,10,10 / 250,250,250).
+- `src/Kit/Ink.cs` — skala: `Sp4…Sp32` 248, `RadiusShell/Module/Control` 250, `ModuleInset/Gap/Pad` 252; font family 267–273; type scale 295–301.
+- `src/Kit/Kit.cs` — `KitInk` 12–36 (Window, Side, Group, Line, Hover, Raised, Text, Sub, Faint, Disabled, Accent, OnAccent; turunan `Ink.Mix` dari `Ink.Base`, memakai `Color.White/Black` sebagai mix target).
 - Literal di region token source yang dikecualikan: 53 kemunculan.
 - Palet sekunder yang berperilaku seperti token tapi berada di luar Ink/Kit (tercatat sebagai pelanggar di atas): lihat `PrefsThemePicker.cs:21–28` (swatch preview tema), `NoteControls.cs:16–20` (warna label catatan), `ComboFx.cs:71–77` (palet confetti).

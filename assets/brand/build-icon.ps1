@@ -17,7 +17,7 @@ try {
             $bitmap.Save((Join-Path $PSScriptRoot "deskmate-$size.png"), [Drawing.Imaging.ImageFormat]::Png)
         } finally { $stream.Dispose(); $graphics.Dispose(); $bitmap.Dispose() }
     }
-    $file = [IO.File]::Create((Join-Path $root 'src\Deskmate.ico'))
+    $file = [IO.File]::Create((Join-Path $root 'src\Resources\Deskmate.ico'))
     $writer = New-Object IO.BinaryWriter($file)
     try {
         $writer.Write([uint16]0); $writer.Write([uint16]1); $writer.Write([uint16]$frames.Count)
@@ -32,5 +32,5 @@ try {
         }
         foreach ($frame in $frames) { $writer.Write([byte[]]$frame.Bytes) }
     } finally { $writer.Dispose(); $file.Dispose() }
-    Copy-Item (Join-Path $PSScriptRoot 'deskmate-256.png') (Join-Path $root 'src\Deskmate.png')
+    Copy-Item (Join-Path $PSScriptRoot 'deskmate-256.png') (Join-Path $root 'src\Resources\Deskmate.png')
 } finally { $source.Dispose() }
