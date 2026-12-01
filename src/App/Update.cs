@@ -16,7 +16,7 @@ namespace Deskmate
         const string ReleaseRoot = "https://github.com/movlution/deskmate/releases/";
         const string LatestApi = "https://api.github.com/repos/movlution/deskmate/releases/latest";
         const string ExeAsset = "Deskmate.exe";
-        const long AssetMax = 200 * 1024 * 1024;
+        const long AssetMax = 1024L * 1024 * 1024;
         string newAsset, newDigest;
         bool updating;
 
@@ -162,7 +162,10 @@ namespace Deskmate
 
         static string Swap(string url, string digest)
         {
-            byte[] data;
+            string exe = Application.ExecutablePath, dir = Path.GetDirectoryName(exe);
+            string fresh = Path.Combine(dir, "Deskmate.new.exe"), old = Path.Combine(dir, "Deskmate.old.exe");
+            string hash;
+            // Straight to disk, hashed on the way: the self-contained exe is too big to hold in memory twice
             using (var req = new HttpRequestMessage(HttpMethod.Get, url))
             {
                 req.Headers.TryAddWithoutValidation("User-Agent", "Deskmate/" + AppVersion);
@@ -171,26 +174,25 @@ namespace Deskmate
                     res.EnsureSuccessStatusCode();
                     if (res.RequestMessage != null && res.RequestMessage.RequestUri != null && res.RequestMessage.RequestUri.Scheme != Uri.UriSchemeHttps) return "bukan https";
                     using (var stream = res.Content.ReadAsStream())
-                    using (var mem = new MemoryStream())
+                    using (var file = File.Create(fresh))
+                    using (var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
                     {
-                        var buf = new byte[65536];
+                        var buf = new byte[1 << 20];
+                        long total = 0;
                         int n;
                         while ((n = stream.Read(buf, 0, buf.Length)) > 0)
                         {
-                            mem.Write(buf, 0, n);
-                            if (mem.Length > AssetMax) return "berkas terlalu besar";
+                            total += n;
+                            if (total > AssetMax) { file.Dispose(); TryDelete(fresh); return "berkas terlalu besar"; }
+                            sha.AppendData(buf, 0, n);
+                            file.Write(buf, 0, n);
                         }
-                        data = mem.ToArray();
+                        hash = Convert.ToHexString(sha.GetHashAndReset()).ToLowerInvariant();
                     }
                 }
             }
-            string hash;
-            using (var sha = SHA256.Create()) hash = BitConverter.ToString(sha.ComputeHash(data)).Replace("-", "").ToLowerInvariant();
-            if (hash != digest) return "SHA-256 tidak cocok";
+            if (hash != digest) { TryDelete(fresh); return "SHA-256 tidak cocok"; }
 
-            string exe = Application.ExecutablePath, dir = Path.GetDirectoryName(exe);
-            string fresh = Path.Combine(dir, "Deskmate.new.exe"), old = Path.Combine(dir, "Deskmate.old.exe");
-            File.WriteAllBytes(fresh, data);
             // Once releases are signed, the next one must be signed by the same publisher
             string mine = Signature.Signer(exe);
             if (mine != null && Signature.Signer(fresh) != mine)
