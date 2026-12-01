@@ -413,7 +413,7 @@ namespace Deskmate
             {
                 var t = shown[i];
                 float dy, a = RowIn(i, nowUtc, out dy);
-                float y = area.Y + i * rowH - taskScroll.Value + CollapseAt("task", i) + dy;
+                float y = area.Y + i * rowH + SnapPx(CollapseAt("task", i) + dy - taskScroll.Value);
                 if (y + rowH < area.Top || y > area.Bottom) continue;
                 p.Alpha = keep * a;
                 var row = new RectangleF(14, y + 2, w - 28, rowH - 4);
@@ -576,7 +576,7 @@ namespace Deskmate
             {
                 var item = notifs[i];
                 float dy, a = RowIn(i, now, out dy);
-                float y = area.Y + i * rowH - notifScroll.Value + CollapseAt("notif", i) + dy;
+                float y = area.Y + i * rowH + SnapPx(CollapseAt("notif", i) + dy - notifScroll.Value);
                 if (y + rowH < area.Top || y > area.Bottom) continue;
                 p.Alpha = keep * a;
                 var row = new RectangleF(14, y + 2, w - 28, rowH - 4);

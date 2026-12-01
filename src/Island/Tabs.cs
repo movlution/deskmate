@@ -252,7 +252,8 @@ namespace Deskmate
             float t = ((float)(now - since).TotalSeconds - Math.Min(i, RowStaggerLimit) * RowStaggerSeconds) / RowTransitionSeconds;
             if (Anim.Reduced || t >= 1) { dy = 0; return 1; }
             float k = Ease.OutCubic(t);
-            dy = (1 - k) * 4;
+            // Whole device pixels: grid-fitted text snaps there anyway, so the row's plate, ring and text rise together
+            dy = SnapPx((1 - k) * 4);
             return Ease.Lerp(0.72f, 1, k);
         }
 
