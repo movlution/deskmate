@@ -164,7 +164,9 @@ namespace Deskmate
         {
             string exe = Application.ExecutablePath, dir = Path.GetDirectoryName(exe);
             string fresh = Path.Combine(dir, "Deskmate.new.exe"), old = Path.Combine(dir, "Deskmate.old.exe");
-            string hash;
+            string hash = null;
+            try
+            {
             // Straight to disk, hashed on the way: the self-contained exe is too big to hold in memory twice
             using (var req = new HttpRequestMessage(HttpMethod.Get, url))
             {
@@ -191,6 +193,8 @@ namespace Deskmate
                     }
                 }
             }
+            }
+            finally { if (hash == null) TryDelete(fresh); }
             if (hash != digest) { TryDelete(fresh); return "SHA-256 tidak cocok"; }
 
             // Once releases are signed, the next one must be signed by the same publisher

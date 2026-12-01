@@ -26,10 +26,15 @@ namespace Deskmate
         {
             alpha = p.Alpha;
             float a = ToastStage(i, DateTime.UtcNow, out dy);
+            dy = SnapPx(dy);
             if (a >= 1f) return;
             p.Alpha = alpha * a;
             g.TranslateTransform(0, dy);
         }
+
+        // Slides land on whole device pixels: grid-fitted text snaps there anyway, so the shapes
+        // around it step with it instead of gliding past
+        float SnapPx(float v) { return v == 0f || scale <= 0f ? v : (float)Math.Round(v * scale) / scale; }
 
         void EndStage(float alpha, float dy)
         {

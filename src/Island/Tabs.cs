@@ -338,7 +338,7 @@ namespace Deskmate
             {
                 p.Alpha = outAlpha;
                 var s1 = g.Save();
-                g.TranslateTransform(-dir * k * slide, 0);
+                g.TranslateTransform(SnapPx(-dir * k * slide), 0);
                 bool hold = hitsOn;
                 hitsOn = false;
                 DrawPage(prevPage, w, h, now);
@@ -347,7 +347,7 @@ namespace Deskmate
             }
             p.Alpha = alpha * Ease.Clamp01(k * 1.3f);
             var s2 = g.Save();
-            g.TranslateTransform(dir * (1 - k) * slide, 0);
+            g.TranslateTransform(SnapPx(dir * (1 - k) * slide), 0);
             if (k < 0.85f) hitsOn = false;
             DrawPage(page, w, h, now);
             g.Restore(s2);
@@ -405,14 +405,14 @@ namespace Deskmate
             {
                 p.Alpha = alpha * (1 - Ease.Clamp01(k * 2.2f));
                 var s1 = g.Save();
-                g.TranslateTransform(-dir * k * 12, SegTop);
+                g.TranslateTransform(SnapPx(-dir * k * 12), SegTop);
                 hitsOn = false;
                 DrawSub(pg, prevSeg, w, h - SegTop, now);
                 g.Restore(s1);
             }
             p.Alpha = alpha * Ease.Clamp01(k * 1.3f);
             var s2 = g.Save();
-            g.TranslateTransform(dir * (1 - k) * 12, SegTop);
+            g.TranslateTransform(SnapPx(dir * (1 - k) * 12), SegTop);
             hitsOn = hold && k >= 0.85f;
             hitDy = keepDy + SegTop;
             DrawSub(pg, seg, w, h - SegTop, now);

@@ -51,6 +51,7 @@ namespace Deskmate
             }
             g = null;
             if (p != null) p.G = null;
+            if (zoomLayer != null) { zoomLayer.Dispose(); zoomLayer = null; }
         }
 
         void CreateCanvas()

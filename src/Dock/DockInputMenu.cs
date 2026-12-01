@@ -164,7 +164,7 @@ namespace Deskmate
                     Refresh(false);
                     return;
                 }
-                Place(a, dragTo);
+                DropAt(a, dragTo);
                 // The icon lands where the gap was, then grows back in
                 a.Show.Snap(0.6f);
                 a.Show.Target = 1;
@@ -173,12 +173,13 @@ namespace Deskmate
 
             // Puts an app at slot `to` among the other apps. Among the pins it pins there;
             // past them a pin goes last and an open app takes that spot among open apps.
-            void Place(DockApp a, int to)
+            void DropAt(DockApp a, int to)
             {
                 var others = apps.FindAll(x => x != a && !x.Leaving);
                 int pinned = others.FindAll(x => x.Pinned).Count;
                 to = Math.Max(0, Math.Min(to, others.Count));
-                if (to <= pinned) { Pin(a, PinIndex(a, others, to)); return; }
+                // The slot right after the pins belongs to open apps, so an open app dropped there stays unpinned
+                if (to < pinned || (a.Pinned && to == pinned)) { Pin(a, PinIndex(a, others, to)); return; }
                 if (a.Pinned) { Pin(a, -1); return; }
                 var open = others.FindAll(x => !x.Pinned);
                 open.Insert(to - pinned, a);
@@ -212,7 +213,7 @@ namespace Deskmate
             internal void MoveApp(DockApp a, int step)
             {
                 if (!CanMove(a, step)) return;
-                Place(a, apps.FindAll(x => !x.Leaving).IndexOf(a) + step);
+                DropAt(a, apps.FindAll(x => !x.Leaving).IndexOf(a) + step);
                 Refresh(false);
                 Animate();
             }

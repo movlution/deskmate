@@ -26,6 +26,7 @@ $checks = @(
     @{ Name = "Island hit frame"; Source = Join-Path $PSScriptRoot "checks\island_hit_frame_check.cs"; Type = "IslandHitFrameCheck" },
     @{ Name = "Island backdrop"; Source = Join-Path $PSScriptRoot "checks\island_backdrop_check.cs"; Type = "IslandBackdropCheck" },
     @{ Name = "Dock card arrival"; Source = Join-Path $PSScriptRoot "checks\dock_arrival_check.cs"; Type = "DockArrivalCheck" },
+    @{ Name = "Zoom text stability"; Source = Join-Path $PSScriptRoot "checks\zoom_text_check.cs"; Type = "ZoomTextCheck" },
     @{ Name = "Island hit shape"; Source = Join-Path $PSScriptRoot "checks\island_hit_shape_check.cs"; Type = "IslandHitShapeCheck" },
     @{ Name = "Notification banners"; Source = Join-Path $PSScriptRoot "checks\notif_banners_check.cs"; Type = "NotifBannersCheck" },
     @{ Name = "Notification queue"; Source = Join-Path $PSScriptRoot "checks\notif_pending_check.cs"; Type = "NotifPendingCheck" },

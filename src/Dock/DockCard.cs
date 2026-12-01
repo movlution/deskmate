@@ -629,7 +629,8 @@ namespace Deskmate
                     {
                         rs = g.Save();
                         p.Alpha = keepAlpha * e;
-                        g.TranslateTransform(0, dy);
+                        // Same whole-pixel step as the live thumbnail, so the title never drifts from it
+                        g.TranslateTransform(0, scale > 0 ? dyPx / scale : dy);
                     }
                     string id = "w" + t.Win.H.ToInt64();
                     bool on = hot == id || hot == "x" + id;

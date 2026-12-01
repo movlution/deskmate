@@ -341,6 +341,7 @@ namespace Deskmate
             void EndArrival()
             {
                 arrive.End();
+                if (popLayer != null) { popLayer.Dispose(); popLayer = null; }
             }
 
             // Staggered arrival of the block drawn after this call; ends with the next call or when Draw returns
@@ -354,7 +355,8 @@ namespace Deskmate
                 revealState = g.Save();
                 revealOn = true;
                 p.Alpha = revealAlpha * e;
-                g.TranslateTransform(0, dy);
+                // Whole device pixels: the block moves as one, its text never snaps apart from its plate
+                g.TranslateTransform(0, scale > 0 ? (float)Math.Round(dy * scale) / scale : dy);
             }
 
             void EndReveal()
@@ -586,6 +588,7 @@ namespace Deskmate
             void Free()
             {
                 ClearSheetFlyers();
+                if (popLayer != null) { popLayer.Dispose(); popLayer = null; }
                 if (cardPath != null) { cardPath.Dispose(); cardPath = null; cardPathW = cardPathH = 0; }
                 if (g == null) return;
                 g.Dispose();
@@ -615,8 +618,21 @@ namespace Deskmate
                 stageS = pop;
                 stageDx = canvasPad + (cw - cw * pop) / 2;
                 stageDy = canvasPad + (ch - ch * pop);
-                if (canvasPad > 0) g.TranslateTransform(stageDx, stageDy);
-                g.ScaleTransform(scale * pop, scale * pop);
+                // The pop scales finished pixels: drawn at rest size, grid-fitted text never re-hints
+                // while the spring swings past 1
+                Graphics main = g;
+                // Decided by the arrival, not by how close pop is to 1, so the layer never blinks off mid-spring
+                bool popped = stagePad > 0 && canvasPad > 0 && arrive.Active && !open.Settled;
+                if (popped)
+                {
+                    if (popLayer == null) popLayer = new ZoomLayer();
+                    g = popLayer.Begin(main, canvas.Width, canvas.Height);
+                    p.G = g;
+                }
+                try
+                {
+                if (canvasPad > 0) g.TranslateTransform(popped ? canvasPad : stageDx, popped ? canvasPad : stageDy);
+                g.ScaleTransform(scale * (popped ? 1f : pop), scale * (popped ? 1f : pop));
                 var r = new RectangleF(0.5f, 0.5f, cw / scale - 1, ch / scale - 1);
                 bool gpu = dock.Glass && CompGlass.Available && !(isle != null && isle.WallGlassOn);
                 bool glass = !gpu && plate != null && dock.Glass;
@@ -719,8 +735,23 @@ namespace Deskmate
                 }
                 DrawSheetFlyers(DateTime.UtcNow);
                 p.Alpha = 1;
+                }
+                finally
+                {
+                    if (popped)
+                    {
+                        g = main;
+                        p.G = main;
+                        g.ResetTransform();
+                        g.Clear(Color.Transparent);
+                        // The card's rest anchor (bottom centre) stays put as the pixels scale
+                        popLayer.Draw(g, canvasPad + cw / 2f, canvasPad + ch, pop);
+                    }
+                }
                 Present();
             }
+
+            ZoomLayer popLayer;
 
             void Present()
             {

@@ -852,6 +852,7 @@ namespace Deskmate
         void DrawNotifBody(float w, float h, NotifItem item, string meta, float a, float dy, float leadA, bool roll, DateTime now)
         {
             float cy = h / 2, a0 = p.Alpha, sa, sdy;
+            dy = SnapPx(dy);
             float mw = Math.Min(w * 0.35f, p.Measure(meta, Ink.Caption));
             if (leadA > 0.01f)
             {

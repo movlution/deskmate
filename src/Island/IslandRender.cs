@@ -575,13 +575,25 @@ namespace Deskmate
                 x = shell.X;
                 g.TranslateTransform(x, shell.Y);
             }
-            // Settles from 1.04 about the centre
-            if (Math.Abs(zoom - 1) > 0.0005f)
+            // Settles from 1.04 about the centre: drawn at rest size, then the pixels scale,
+            // so grid-fitted text never re-hints mid-settle
+            bool zoomed = Math.Abs(zoom - 1) > 0.0005f && canvas != null;
+            Graphics main = g;
+            bool keepLive = liveRecord;
+            PointF centre = PointF.Empty;
+            if (zoomed)
             {
-                g.TranslateTransform(w / 2, h / 2);
-                g.ScaleTransform(zoom, zoom);
-                g.TranslateTransform(-w / 2, -h / 2);
+                var c = new[] { new PointF(w / 2, h / 2) };
+                g.TransformPoints(CoordinateSpace.Device, CoordinateSpace.World, c);
+                centre = c[0];
+                if (zoomLayer == null) zoomLayer = new ZoomLayer();
+                var lg = zoomLayer.Begin(g, canvas.Width, canvas.Height);
+                using (var m = g.Transform) lg.Transform = m;
+                g = lg;
+                p.G = lg;
+                liveRecord = false;
             }
+            else if (zoomLayer != null) { zoomLayer.Dispose(); zoomLayer = null; }
             p.Alpha = alpha;
             originX = x;
             originY = shell.Y;
@@ -589,10 +601,19 @@ namespace Deskmate
             try { DrawView(v, w, h, now); if (toast != null && v == toast.View && v == current) DrawToastLife(w, h, now); }
             finally
             {
+                if (zoomed)
+                {
+                    g = main;
+                    p.G = main;
+                    liveRecord = keepLive;
+                    zoomLayer.Draw(g, centre.X, centre.Y, zoom);
+                }
                 g.Restore(st);
                 p.Alpha = 1f;
                 hitsOn = false;
             }
         }
+
+        ZoomLayer zoomLayer;
     }
 }
