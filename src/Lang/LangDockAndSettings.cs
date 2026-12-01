@@ -32,6 +32,8 @@ namespace Deskmate
             en.Add("Lepas semua", "Unpin all");
             en.Add("Buka jendela baru", "New window");
             en.Add("Sematkan di Dock", "Pin to Dock");
+            en.Add("Geser ke kiri", "Move left");
+            en.Add("Geser ke kanan", "Move right");
             en.Add("Lepas dari Dock", "Unpin from Dock");
             en.Add("Tombol Suruh Deskmate", "Ask Deskmate button");
             en.Add("Satu tombol untuk membuka obrolan Suruh Deskmate", "One button to open the Ask Deskmate chat");

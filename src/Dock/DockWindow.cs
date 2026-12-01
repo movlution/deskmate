@@ -527,6 +527,7 @@ namespace Deskmate
                     }
                 }
                 var next = watch.Arrange(isle.DockPins(), keep, skipWork, skipSuruh);
+                OrderOpenApps(next);
                 var result = new List<DockApp>(next);
                 var inNext = new HashSet<DockApp>(next);
                 for (int i = 0; i < apps.Count; i++)

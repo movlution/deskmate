@@ -211,6 +211,13 @@ namespace Deskmate
                     case Keys.Tab:
                         at = Math.Min(ids.Count - 1, at + 1);
                         break;
+                    case Keys.Control | Keys.Left:
+                    case Keys.Control | Keys.Right:
+                        // Moves the selected app; the selection rides along
+                        var moving = AppById(keySel);
+                        if (moving != null) MoveApp(moving, key == (Keys.Control | Keys.Left) ? -1 : 1);
+                        labelShow.Target = 1;
+                        return true;
                     case Keys.Home: at = 0; break;
                     case Keys.End: at = ids.Count - 1; break;
                     case Keys.Enter:

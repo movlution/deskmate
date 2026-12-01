@@ -164,23 +164,76 @@ namespace Deskmate
                     Refresh(false);
                     return;
                 }
-                var others = apps.FindAll(x => x != a && !x.Leaving);
-                int pinned = others.FindAll(x => x.Pinned).Count;
-                int to = Math.Max(0, Math.Min(dragTo, others.Count));
-                if (to <= pinned) Pin(a, PinIndex(others, to));
-                else if (a.Pinned) Pin(a, -1);
+                Place(a, dragTo);
                 // The icon lands where the gap was, then grows back in
                 a.Show.Snap(0.6f);
                 a.Show.Target = 1;
                 Refresh(false);
             }
 
-            // Position among pins for a slot among all apps
-            static int PinIndex(List<DockApp> others, int to)
+            // Puts an app at slot `to` among the other apps. Among the pins it pins there;
+            // past them a pin goes last and an open app takes that spot among open apps.
+            void Place(DockApp a, int to)
             {
-                int n = 0;
-                for (int i = 0; i < to && i < others.Count; i++) if (others[i].Pinned) n++;
-                return n;
+                var others = apps.FindAll(x => x != a && !x.Leaving);
+                int pinned = others.FindAll(x => x.Pinned).Count;
+                to = Math.Max(0, Math.Min(to, others.Count));
+                if (to <= pinned) { Pin(a, PinIndex(a, others, to)); return; }
+                if (a.Pinned) { Pin(a, -1); return; }
+                var open = others.FindAll(x => !x.Pinned);
+                open.Insert(to - pinned, a);
+                runOrder.Clear();
+                foreach (var x in open) runOrder.Add(x.Key);
+            }
+
+            // Position in the saved pin list for a slot among all apps; hidden pins keep their place
+            int PinIndex(DockApp a, List<DockApp> others, int to)
+            {
+                var pins = isle.DockPins();
+                string self = a.Target.Length > 0 ? a.Target : a.Exe;
+                pins.RemoveAll(x => string.Equals(x, self, StringComparison.OrdinalIgnoreCase));
+                for (int i = to; i < others.Count; i++)
+                    if (others[i].Pinned)
+                    {
+                        int at = pins.FindIndex(x => string.Equals(x, others[i].Target, StringComparison.OrdinalIgnoreCase));
+                        if (at >= 0) return at;
+                    }
+                return -1;
+            }
+
+            // Ctrl+arrow and the app menu: one step left or right, within pins or within open apps
+            internal bool CanMove(DockApp a, int step)
+            {
+                var shown = apps.FindAll(x => !x.Leaving);
+                int i = shown.IndexOf(a), j = i + step;
+                return i >= 0 && j >= 0 && j < shown.Count && shown[j].Pinned == a.Pinned;
+            }
+
+            internal void MoveApp(DockApp a, int step)
+            {
+                if (!CanMove(a, step)) return;
+                Place(a, apps.FindAll(x => !x.Leaving).IndexOf(a) + step);
+                Refresh(false);
+                Animate();
+            }
+
+            // Open apps the user moved keep that order for this session; new ones join at the end
+            readonly List<string> runOrder = new List<string>();
+
+            void OrderOpenApps(List<DockApp> list)
+            {
+                int first = list.FindIndex(x => !x.Pinned);
+                if (first < 0 || runOrder.Count == 0) return;
+                var open = list.GetRange(first, list.Count - first);
+                var rank = new Dictionary<DockApp, int>();
+                for (int i = 0; i < open.Count; i++)
+                {
+                    int k = runOrder.IndexOf(open[i].Key);
+                    rank[open[i]] = (k < 0 ? runOrder.Count : k) * 10000 + i;
+                }
+                open.Sort((x, y) => rank[x].CompareTo(rank[y]));
+                list.RemoveRange(first, open.Count);
+                list.AddRange(open);
             }
 
             void InsertDragGap()

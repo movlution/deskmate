@@ -148,6 +148,10 @@ namespace Deskmate
                     });
                 }
 
+                // Reorder without dragging: one step, within pins or within open apps
+                if (dock.CanMove(app, -1)) pendingRows.Add(new RowDef { Id = "row:left", Label = Lang.T("Geser ke kiri"), Icon = '' });
+                if (dock.CanMove(app, 1)) pendingRows.Add(new RowDef { Id = "row:right", Label = Lang.T("Geser ke kanan"), Icon = '' });
+
                 string file = ShellApp.ResolveFileTarget(app.Target, app.Exe);
                 if (file.Length > 0 && !app.Packaged)
                 {
@@ -676,6 +680,13 @@ namespace Deskmate
                 {
                     if (app.Pinned) dock.UnpinApp(app);
                     else dock.PinApp(app);
+                    Done();
+                    return;
+                }
+
+                if (id == "row:left" || id == "row:right")
+                {
+                    dock.MoveApp(app, id == "row:left" ? -1 : 1);
                     Done();
                     return;
                 }
