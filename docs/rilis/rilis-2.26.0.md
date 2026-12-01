@@ -2,6 +2,7 @@
 
 - **Pin Dock ikut taskbar Windows**: sakelar baru **Ikuti taskbar Windows** (menyala sejak awal). Aplikasi yang disematkan, dilepas, atau diurutkan ulang di taskbar ikut berubah di Dock, termasuk aplikasi Store yang disematkan tanpa berkas pintasan. Perubahan saat Deskmate tertutup ikut tersinkron saat Deskmate dibuka lagi. Melepas pin dari Dock juga melepasnya dari taskbar.
 - **Atur urutan ikon Dock dengan mudah**: seret ikon ke posisi baru, dan aplikasi terbuka yang tidak disematkan kini tetap di posisi barunya selama sesi berjalan. Klik kanan ikon untuk **Geser ke kiri** atau **Geser ke kanan**, atau tekan **Ctrl+panah** saat memilih aplikasi dengan Win+T.
+- **Teks tetap tenang saat dibuka**: teks di notch, toast, dan kartu Dock tidak lagi membesar, mengecil, atau bergetar selama animasi buka, dan tidak bergeser dari latarnya saat berpindah halaman atau segmen.
 - **Lebih ringan saat diam**: Deskmate kini berjalan di .NET 10 LTS dengan SkiaSharp. Pemakaian CPU dan memori saat tidak dipakai turun, dan efek kaca komposisi tetap aktif.
 - **Pembaruan sekali klik untuk berkas besar**: pembaruan diunduh langsung ke disk sambil diperiksa SHA-256-nya, sehingga tidak lagi menahan seluruh berkas di memori.
 
