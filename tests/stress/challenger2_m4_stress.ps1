@@ -82,6 +82,21 @@ function New-CalendarTestInstance {
     }
 }
 
+# CalendarSheet resolves month offsets against DateTime.Today, so every day id the
+# click oracles use is derived from today rather than a fixed date.
+function Get-DayId {
+    param([DateTime]$Day)
+    return "d" + ($Day.Year * 10000 + $Day.Month * 100 + $Day.Day)
+}
+
+$calToday = [DateTime]::Today
+$calMonthStart = [DateTime]::new($calToday.Year, $calToday.Month, 1)
+# Mid-month day in the shown month, the last day of the previous month and the
+# first day of the next month (the grid always draws the latter).
+$calInMonth = $calMonthStart.AddDays(14)
+$calPrevMonthDay = $calMonthStart.AddDays(-1)
+$calNextMonthDay = $calMonthStart.AddMonths(1)
+
 Describe "1. Reflection & Member Contract Verification (DockCal & DockSheet)" {
 
     It "Verifies CalendarSheet inheritance from GlassSheet and Form" {
@@ -460,14 +475,12 @@ Describe "5. Day Cell Selection & Calendar Month Navigation Oracles" {
         $monthField.SetValue($cal, 0)
         $selectedDayProp.SetValue($cal, $null)
 
-        # Click day 2026-11-15 -> "d20261115"
-        $clicked.Invoke($cal, [object[]]@("d20261115", [System.Windows.Forms.MouseButtons]::Left))
+        # Click the 15th of the current month
+        $clicked.Invoke($cal, [object[]]@((Get-DayId $calInMonth), [System.Windows.Forms.MouseButtons]::Left))
 
         $sel = $selectedDayProp.GetValue($cal)
         Assert-NotNull $sel "selectedDay must be updated"
-        Assert-Equal $sel.Year 2026 "Year must be 2026"
-        Assert-Equal $sel.Month 11 "Month must be 11"
-        Assert-Equal $sel.Day 15 "Day must be 15"
+        Assert-Equal $sel $calInMonth "selectedDay must be the clicked day"
         Assert-Equal ($monthField.GetValue($cal)) 0 "month navigation must remain at 0 for current month"
     }
 
@@ -481,14 +494,12 @@ Describe "5. Day Cell Selection & Calendar Month Navigation Oracles" {
 
         $monthField.SetValue($cal, 0)
 
-        # Click previous month leading day: October 28, 2026 -> "d20261028"
-        $clicked.Invoke($cal, [object[]]@("d20261028", [System.Windows.Forms.MouseButtons]::Left))
+        # Click the last day of the previous month
+        $clicked.Invoke($cal, [object[]]@((Get-DayId $calPrevMonthDay), [System.Windows.Forms.MouseButtons]::Left))
 
         $sel = $selectedDayProp.GetValue($cal)
         Assert-NotNull $sel "selectedDay must be updated"
-        Assert-Equal $sel.Year 2026 "Year must be 2026"
-        Assert-Equal $sel.Month 10 "Month must be 10"
-        Assert-Equal $sel.Day 28 "Day must be 28"
+        Assert-Equal $sel $calPrevMonthDay "selectedDay must be the clicked day"
         Assert-Equal ($monthField.GetValue($cal)) -1 "month must navigate to -1 for previous month leading day"
     }
 
@@ -502,14 +513,12 @@ Describe "5. Day Cell Selection & Calendar Month Navigation Oracles" {
 
         $monthField.SetValue($cal, 0)
 
-        # Click next month trailing day: December 2, 2026 -> "d20261202"
-        $clicked.Invoke($cal, [object[]]@("d20261202", [System.Windows.Forms.MouseButtons]::Left))
+        # Click the first day of the next month
+        $clicked.Invoke($cal, [object[]]@((Get-DayId $calNextMonthDay), [System.Windows.Forms.MouseButtons]::Left))
 
         $sel = $selectedDayProp.GetValue($cal)
         Assert-NotNull $sel "selectedDay must be updated"
-        Assert-Equal $sel.Year 2026 "Year must be 2026"
-        Assert-Equal $sel.Month 12 "Month must be 12"
-        Assert-Equal $sel.Day 2 "Day must be 2"
+        Assert-Equal $sel $calNextMonthDay "selectedDay must be the clicked day"
         Assert-Equal ($monthField.GetValue($cal)) 1 "month must navigate to +1 for next month trailing day"
     }
 
@@ -574,7 +583,7 @@ Describe "5. Day Cell Selection & Calendar Month Navigation Oracles" {
         Assert-Equal ($monthField.GetValue($cal)) 0 "Right click on next must have no effect"
 
         # Right click on day
-        $clicked.Invoke($cal, [object[]]@("d20261115", [System.Windows.Forms.MouseButtons]::Right))
+        $clicked.Invoke($cal, [object[]]@((Get-DayId $calInMonth), [System.Windows.Forms.MouseButtons]::Right))
         Assert-Null ($selectedDayProp.GetValue($cal)) "Right click on day cell must have no effect"
     }
 }
@@ -644,8 +653,8 @@ Describe "6. Action Buttons Response ('clear', 'x', 'quiet') & Offscreen Hit Tes
 
         Assert-True ($hits.Count -ge 44) "Rendered hits must contain at least 44 targets (prev, next, 42 days, quiet, gear)"
 
-        # Find target day for today: November 13, 2026
-        $todayStr = "d" + (2026 * 10000 + 11 * 100 + 13)
+        # Find the hit target for today
+        $todayStr = Get-DayId $calToday
         $target = $null
         foreach ($h in $hits) {
             if ($h.Value -eq $todayStr) {
@@ -681,9 +690,7 @@ Describe "6. Action Buttons Response ('clear', 'x', 'quiet') & Offscreen Hit Tes
         $selectedDayProp = $calType.GetProperty("selectedDay", $flags)
         $sel = $selectedDayProp.GetValue($cal)
         Assert-NotNull $sel "selectedDay must be populated after simulated click"
-        Assert-Equal $sel.Day 13 "selectedDay must match clicked day (13)"
-        Assert-Equal $sel.Month 11 "selectedDay must match clicked month (11)"
-        Assert-Equal $sel.Year 2026 "selectedDay must match clicked year (2026)"
+        Assert-Equal $sel $calToday "selectedDay must match the clicked day (today)"
 
         # Down must be cleared after mouse up
         Assert-False ($downMethod.Invoke($cal, [object[]]@($todayStr))) "Down() must be false after mouse up"
