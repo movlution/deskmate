@@ -84,7 +84,6 @@ namespace Deskmate
                 mouseX = c.X / scale;
                 mouseY = c.Y / scale;
                 inside = true;
-                hover.Target = 1;
                 bool holdable = ShelfSlotOn && Holdable(e.Data);
                 if (holdable && !fileOver) { fileOver = true; Reveal(true); CloseCard(); }
                 string id = HitAt(new PointF(mouseX, mouseY));
@@ -126,7 +125,6 @@ namespace Deskmate
                 dropHover = null;
                 inside = false;
                 fileOver = false;
-                hover.Target = 0;
                 if (hoverId != null) { hoverId = null; labelShow.Target = 0; }
             }
 

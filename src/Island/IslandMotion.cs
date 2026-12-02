@@ -23,10 +23,44 @@ namespace Deskmate
             return current == View.Panel || expanded || DateTime.UtcNow < prefetchUntilUtc || Math.Max(sh.Target, sh.Value) + dip > CompactH;
         }
 
+        // Tall allocation kept until rest while drawing stays within the compact height
+        bool canvasHeld;
+
+        int CompactPx() { return (int)Math.Ceiling((Gap + CompactH + Pad + 20) * scale) + 4; }
+
+        // Height a frame may clear, draw and present
+        int DrawH { get { return canvasHeld ? CompactPx() : canvasH; } }
+
+        // Only the standard tall size is held; a taller prompter canvas shrinks at once
+        void HoldTallCanvas()
+        {
+            canvasHeld = true;
+            if (zoomLayer != null) { zoomLayer.Dispose(); zoomLayer = null; }
+            frameDirty = true;
+            // Started once: later frames must not push the release back
+            if (!trimTimer.Enabled) trimTimer.Start();
+        }
+
+        // Rest reached: give the tall pixels back and repaint on the compact canvas
+        void ReleaseHeldCanvas()
+        {
+            if (!canvasHeld || g == null || NeedTall()) return;
+            CreateCanvas();
+            frameDirty = true;
+            AmbientTick();
+        }
+
         // Grow before drawing; old view kept
         bool GrowCanvas()
         {
-            if (g == null || !NeedTall() || (canvasTall && canvasH >= TallPx())) return false;
+            if (g == null || !NeedTall()) return false;
+            bool held = canvasHeld;
+            canvasHeld = false;
+            if (canvasTall && canvasH >= TallPx())
+            {
+                if (held) frameDirty = true;
+                return held;
+            }
             if (snapWanted) TakeSnapshot();
             canvasTall = true;
             CreateCanvas();
@@ -56,9 +90,12 @@ namespace Deskmate
 
         void CreateCanvas()
         {
-            FreeCanvas();            canvasHalf = WantHalf;
+            // Any other rebuild (DPI, width, prompter) drops a held allocation
+            if (canvasHeld) canvasTall = canvasHeld = false;
+            FreeCanvas();
+            canvasHalf = WantHalf;
             canvasW = (int)Math.Ceiling(2 * (canvasHalf + Pad) * scale) + 4;
-            canvasH = canvasTall ? TallPx() : (int)Math.Ceiling((Gap + CompactH + Pad + 20) * scale) + 4;
+            canvasH = canvasTall ? TallPx() : CompactPx();
             var bmi = new Native.BITMAPINFOHEADER { biSize = Marshal.SizeOf(typeof(Native.BITMAPINFOHEADER)), biWidth = canvasW, biHeight = -canvasH, biPlanes = 1, biBitCount = 32 };
             IntPtr screen = Native.GetDC(IntPtr.Zero);
             memDC = Native.CreateCompatibleDC(screen);
@@ -410,7 +447,11 @@ namespace Deskmate
             GrowCanvas();
             // Shrink wide canvas once shell fits
             if (!PrompterOn && canvasHalf > BaseHalf && sw.Settled && sw.Value / 2 + (bubble.Value > 0.01f ? BubbleGap + BubbleR * 2 : 0) <= BaseHalf) CreateCanvas();
-            else if (canvasTall && !PrompterOn && sw.Settled && sh.Settled && snapshot == null && !FlyersMoving(now) && !NeedTall()) { canvasTall = false; CreateCanvas(); }
+            else if (canvasTall && !canvasHeld && !PrompterOn && sw.Settled && sh.Settled && snapshot == null && !FlyersMoving(now) && !NeedTall())
+            {
+                if (canvasH == TallPx()) HoldTallCanvas();
+                else { canvasTall = false; CreateCanvas(); }
+            }
             bool moving = Moving(now);
             wholeLive = !moving && Live(now);
             // Prompter redraws only when its picture changes

@@ -1257,8 +1257,8 @@ namespace Deskmate
                 double wait = Math.Min(brain.Mode == PetMode.Scratch && brain.AnimT >= scratchLastFrame
                     ? double.MaxValue : sheet.NextChange(brain.Mode, brain.AnimT, brain.Pace), brain.ModeLeft);
                 wait = Math.Min(wait, brain.NextBob);
-                // Auto chase: about 16 samples a second only while the cursor is near the dock, 4 otherwise
-                if (CanProbeAutoChase(clock.Elapsed.TotalSeconds)) wait = Math.Min(wait, AutoChaseNear(Cursor.Position) ? 0.06 : 0.25);
+                double now = clock.Elapsed.TotalSeconds;
+                if (CanProbeAutoChase(now)) wait = Math.Min(wait, AutoChaseDelay(now));
                 rest.Interval = Math.Max(16, (int)Math.Min(int.MaxValue, Math.Ceiling(wait * 1000)));
                 rest.Start();
             }

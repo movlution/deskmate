@@ -74,6 +74,7 @@ namespace Deskmate
 
             sealed class Tile
             {
+                public string Id;
                 public AppEntry Entry;
                 public RectangleF Rect;
                 public TileStyle Style;
@@ -111,6 +112,7 @@ namespace Deskmate
             float RightW { get { return W - RightX - Pad; } } // 478
             float ViewH { get { return H - BodyTop - Foot; } }
             protected override float MinimumLayoutHeight { get { return 430f; } }
+            protected override bool KeepAlive { get { return true; } }
 
             [DllImport("secur32.dll", CharSet = CharSet.Unicode)] static extern bool GetUserNameEx(int format, StringBuilder name, ref int size);
             [DllImport("shell32.dll", EntryPoint = "#261", CharSet = CharSet.Unicode)] static extern int SHGetUserPicturePath(string user, uint flags, StringBuilder path, int len);
@@ -130,6 +132,12 @@ namespace Deskmate
                 avatarClip.Dispose();
                 bracketPath.Dispose();
                 imgFade.Dispose();
+            }
+
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing) { iconRun = false; iconWake.Set(); }
+                base.Dispose(disposing);
             }
 
             void EnsureUsageLoaded()
@@ -176,6 +184,18 @@ namespace Deskmate
 
             protected override void Opening(Rectangle mon, int barTop)
             {
+                // A kept card opens fresh every time: full size, first tab, empty query, top of the list
+                W = 760;
+                H = 548;
+                activeTab = 0;
+                sortFrequent = false;
+                query = "";
+                sel = 0;
+                hot = -1;
+                inspected = 0;
+                scroll = scrollTo = 0;
+                hitsRanked.Clear();
+                lastSearchMs = 0;
                 iconPx = Math.Max(40, (int)Math.Ceiling(48 * scale));
                 EnsureUsageLoaded();
                 lock (profileGate)
@@ -216,10 +236,13 @@ namespace Deskmate
                         });
                     }
                 }
-                iconThread = new Thread(IconLoop) { IsBackground = true, Name = "start icons" };
-                iconThread.SetApartmentState(ApartmentState.STA);
-                var it = iconThread;
-                ThreadPool.QueueUserWorkItem(delegate { it.Start(); });
+                if (iconThread == null)
+                {
+                    iconThread = new Thread(IconLoop) { IsBackground = true, Name = "start icons" };
+                    iconThread.SetApartmentState(ApartmentState.STA);
+                    var it = iconThread;
+                    ThreadPool.QueueUserWorkItem(delegate { it.Start(); });
+                }
                 LoadCatalog();
                 LoadPins();
                 LoadRecent();
@@ -281,23 +304,26 @@ namespace Deskmate
                                 if (!stored) bmp.Dispose();
                             }
                         }
-                        if (cachedRecent == null)
+                        if (cachedRecent == null && Interlocked.CompareExchange(ref recentBusy, 1, 0) == 0)
                         {
-                            var rec = ScanRecent();
-                            cachedRecent = rec;
-                            foreach (var e in rec)
+                            try
                             {
-                                bool have;
-                                lock (iconGate) have = iconCache.ContainsKey(e.Target);
-                                if (have) continue;
-                                var bmp = ShellApp.Icon(e.Target, px);
-                                if (bmp != null)
+                                var rec = RefreshRecent();
+                                foreach (var e in rec)
                                 {
-                                    bool stored = false;
-                                    lock (iconGate) if (!iconCache.ContainsKey(e.Target)) { iconCache[e.Target] = bmp; n++; stored = true; }
-                                    if (!stored) bmp.Dispose();
+                                    bool have;
+                                    lock (iconGate) have = iconCache.ContainsKey(e.Target);
+                                    if (have) continue;
+                                    var bmp = ShellApp.Icon(e.Target, px);
+                                    if (bmp != null)
+                                    {
+                                        bool stored = false;
+                                        lock (iconGate) if (!iconCache.ContainsKey(e.Target)) { iconCache[e.Target] = bmp; n++; stored = true; }
+                                        if (!stored) bmp.Dispose();
+                                    }
                                 }
                             }
+                            finally { Interlocked.Exchange(ref recentBusy, 0); }
                         }
                         if (StartFps) Log.Write("start prewarm " + list.Count + " apps, " + n + " icons in " + sw.ElapsedMilliseconds + "ms");
                     }
@@ -338,35 +364,42 @@ namespace Deskmate
                 return null;
             }
 
+            static int catalogBusy;
+
             // All apps, read & indexed off the UI thread; kept for ten minutes
             void LoadCatalog()
             {
                 if (catalog != null && (DateTime.UtcNow - catalogUtc).TotalMinutes < 10) return;
                 loading = catalog == null;
+                if (Interlocked.CompareExchange(ref catalogBusy, 1, 0) != 0) return;
                 Background(delegate
                 {
-                    SettingsPages.Prewarm();
-                    var csw = Stopwatch.StartNew();
-                    var list = new List<AppEntry>();
-                    foreach (var kv in ShellApp.AllApps())
+                    try
                     {
-                        var e = new AppEntry { Name = kv.Key, Id = kv.Value, Target = ShellApp.AppsFolderOf(kv.Value) };
-                        StartSearch.Index(e);
-                        list.Add(e);
+                        SettingsPages.Prewarm();
+                        var csw = Stopwatch.StartNew();
+                        var list = new List<AppEntry>();
+                        foreach (var kv in ShellApp.AllApps())
+                        {
+                            var e = new AppEntry { Name = kv.Key, Id = kv.Value, Target = ShellApp.AppsFolderOf(kv.Value) };
+                            StartSearch.Index(e);
+                            list.Add(e);
+                        }
+                        list.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase));
+                        if (StartFps) Log.Write("start catalog " + list.Count + " apps in " + csw.ElapsedMilliseconds + "ms");
+                        Post(delegate
+                        {
+                            catalog = list;
+                            catalogUtc = DateTime.UtcNow;
+                            cachedPinsRaw = null;
+                            loading = false;
+                            LoadPins();
+                            Filter();
+                            layoutDirty = true;
+                            RequestRender();
+                        });
                     }
-                    list.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase));
-                    if (StartFps) Log.Write("start catalog " + list.Count + " apps in " + csw.ElapsedMilliseconds + "ms");
-                    Post(delegate
-                    {
-                        catalog = list;
-                        catalogUtc = DateTime.UtcNow;
-                        cachedPinsRaw = null;
-                        loading = false;
-                        LoadPins();
-                        Filter();
-                        layoutDirty = true;
-                        RequestRender();
-                    });
+                    finally { Interlocked.Exchange(ref catalogBusy, 0); }
                 });
             }
 
@@ -502,16 +535,90 @@ namespace Deskmate
                 return false;
             }
 
+            // Recent files and new shortcuts: read again only after a change in those folders (or every 30 minutes)
+            static int recentBusy;
+            static volatile bool recentDirty = true;
+            static DateTime recentUtc = DateTime.MinValue;
+            static bool recentWatchTried, recentWatching;
+            static readonly List<FileSystemWatcher> recentWatchers = new List<FileSystemWatcher>();
+            static Dictionary<string, KeyValuePair<DateTime, string>> linkTargets = new Dictionary<string, KeyValuePair<DateTime, string>>(StringComparer.OrdinalIgnoreCase);
+
             void LoadRecent()
             {
                 var had = cachedRecent;
-                if (had != null) { recent = new List<AppEntry>(had); layoutDirty = true; }
+                if (had != null)
+                {
+                    // Relative times keep counting while the list is cached
+                    foreach (var e in had) if (e.File) e.Sub = Fmt.Ago(e.When);
+                    recent = new List<AppEntry>(had);
+                    layoutDirty = true;
+                    if (!RecentDue()) return;
+                }
+                if (Interlocked.CompareExchange(ref recentBusy, 1, 0) != 0) return;
                 Background(delegate
                 {
-                    var list = ScanRecent();
-                    cachedRecent = list;
-                    Post(delegate { recent = new List<AppEntry>(list); layoutDirty = true; RequestRender(); });
+                    try
+                    {
+                        var list = RefreshRecent();
+                        Post(delegate { recent = new List<AppEntry>(list); layoutDirty = true; RequestRender(); });
+                    }
+                    finally { Interlocked.Exchange(ref recentBusy, 0); }
                 });
+            }
+
+            static bool RecentDue()
+            {
+                if (recentDirty) return true;
+                var age = DateTime.UtcNow - recentUtc;
+                return recentWatching ? age.TotalMinutes >= 30 : age.TotalSeconds >= 15;
+            }
+
+            // Watch first, so a change during the read marks the next one due
+            static List<AppEntry> RefreshRecent()
+            {
+                WatchRecent();
+                recentDirty = false;
+                var list = ScanRecent();
+                cachedRecent = list;
+                recentUtc = DateTime.UtcNow;
+                return list;
+            }
+
+            static void WatchRecent()
+            {
+                lock (recentWatchers)
+                {
+                    if (recentWatchTried) return;
+                    recentWatchTried = true;
+                    try
+                    {
+                        AddRecentWatcher(Environment.GetFolderPath(Environment.SpecialFolder.Recent), false);
+                        AddRecentWatcher(Environment.GetFolderPath(Environment.SpecialFolder.Programs), true);
+                        AddRecentWatcher(Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms), true);
+                        recentWatching = recentWatchers.Count > 0;
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Write("start recent watch: " + ex.Message);
+                        foreach (var w in recentWatchers) w.Dispose();
+                        recentWatchers.Clear();
+                        recentWatching = false;
+                    }
+                }
+            }
+
+            static void AddRecentWatcher(string dir, bool sub)
+            {
+                if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
+                var w = new FileSystemWatcher(dir, "*.lnk") { IncludeSubdirectories = sub, NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.CreationTime };
+                FileSystemEventHandler mark = delegate { recentDirty = true; };
+                w.Created += mark;
+                w.Changed += mark;
+                w.Deleted += mark;
+                w.Renamed += delegate { recentDirty = true; };
+                w.Error += delegate { recentDirty = true; };
+                w.EnableRaisingEvents = true;
+                recentWatchers.Add(w);
             }
 
             static List<AppEntry> ScanRecent()
@@ -523,29 +630,38 @@ namespace Deskmate
                     var links = new List<FileInfo>(dir.GetFiles("*.lnk"));
                     links.Sort((a, b) => b.LastWriteTimeUtc.CompareTo(a.LastWriteTimeUtc));
                     int looked = 0;
+                    var seen = new Dictionary<string, KeyValuePair<DateTime, string>>(StringComparer.OrdinalIgnoreCase);
                     foreach (var f in links)
                     {
                         if (list.Count >= 8 || ++looked > 40) break;
-                        string target = ShellApp.ReadLink(f.FullName).Target;
+                        string target;
+                        KeyValuePair<DateTime, string> hit;
+                        if (linkTargets.TryGetValue(f.FullName, out hit) && hit.Key == f.LastWriteTimeUtc)
+                            target = hit.Value;
+                        else
+                            target = ShellApp.ReadLink(f.FullName).Target;
+                        seen[f.FullName] = new KeyValuePair<DateTime, string>(f.LastWriteTimeUtc, target);
                         if (target.Length == 0 || !System.IO.File.Exists(target)) continue;
                         var e = new AppEntry { Name = Path.GetFileName(target), Target = target, File = true, When = f.LastWriteTimeUtc, Sub = Fmt.Ago(f.LastWriteTimeUtc) };
                         StartSearch.Index(e);
                         list.Add(e);
                     }
+                    linkTargets = seen;
                 }
                 catch (Exception ex) { Log.Write("start recent: " + ex.Message); }
                 var cutoff = DateTime.UtcNow.AddDays(-14);
                 var added = new List<AppEntry>();
+                var opts = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0 };
                 foreach (var root in new[] { Environment.GetFolderPath(Environment.SpecialFolder.Programs), Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms) })
                 {
                     try
                     {
-                        foreach (var path in Directory.GetFiles(root, "*.lnk", SearchOption.AllDirectories))
+                        foreach (var fi in new DirectoryInfo(root).EnumerateFiles("*.lnk", opts))
                         {
-                            var made = System.IO.File.GetCreationTimeUtc(path);
-                            string name = Path.GetFileNameWithoutExtension(path);
+                            var made = fi.CreationTimeUtc;
+                            string name = Path.GetFileNameWithoutExtension(fi.Name);
                             if (made < cutoff || Extra(name)) continue;
-                            var e = new AppEntry { Name = name, Target = path, When = made, Sub = Lang.T("Baru ditambahkan") };
+                            var e = new AppEntry { Name = name, Target = fi.FullName, When = made, Sub = Lang.T("Baru ditambahkan") };
                             StartSearch.Index(e);
                             added.Add(e);
                         }
@@ -590,7 +706,7 @@ namespace Deskmate
                             PostIconRender();
                         }
                         if (StartFps && iconN > 0) { Log.Write("start icons " + iconN + " loaded in " + iconMs + "ms, failed " + iconFail); iconN = iconFail = 0; iconMs = 0; }
-                        iconWake.WaitOne(500);
+                        iconWake.WaitOne();
                         continue;
                     }
                     Bitmap bmp;
@@ -704,6 +820,7 @@ namespace Deskmate
                             StartSearch.EnsureIndexed(h.Entry);
                             tiles.Add(new Tile
                             {
+                                Id = "t" + tiles.Count,
                                 Entry = h.Entry,
                                 Rect = new RectangleF(x0, y, rw, SearchRowH),
                                 Style = TileStyle.SearchRow,
@@ -728,6 +845,7 @@ namespace Deskmate
                             StartSearch.EnsureIndexed(se);
                             tiles.Add(new Tile
                             {
+                                Id = "t" + tiles.Count,
                                 Entry = se,
                                 Rect = new RectangleF(x0, y, rw, SearchRowH),
                                 Style = TileStyle.SearchRow,
@@ -763,6 +881,7 @@ namespace Deskmate
                             StartSearch.EnsureIndexed(recent[i]);
                             tiles.Add(new Tile
                             {
+                                Id = "t" + tiles.Count,
                                 Entry = recent[i],
                                 Rect = new RectangleF(x0, y, rw, 54f),
                                 Style = TileStyle.RecentRow
@@ -785,6 +904,7 @@ namespace Deskmate
                         int col = i % lCols, row = i / lCols;
                         tiles.Add(new Tile
                         {
+                            Id = "t" + tiles.Count,
                             Entry = pins[i],
                             Rect = new RectangleF(x0 + col * (LoadoutW + LoadoutGap), y + row * (LoadoutH + LoadoutGap), LoadoutW, LoadoutH),
                             Style = TileStyle.LoadoutCard,
@@ -810,6 +930,7 @@ namespace Deskmate
                         int col = i % 2, row = i / 2;
                         tiles.Add(new Tile
                         {
+                            Id = "t" + tiles.Count,
                             Entry = recent[i],
                             Rect = new RectangleF(x0 + col * (RecentColW + RecentGap), y + row * (RecentRowH + RecentGap), RecentColW, RecentRowH),
                             Style = TileStyle.RecentRow
@@ -836,6 +957,7 @@ namespace Deskmate
                     int col = i % cols, row = i / cols;
                     tiles.Add(new Tile
                     {
+                        Id = "t" + tiles.Count,
                         Entry = list[i],
                         Rect = new RectangleF(x0 + col * (CatTileW + CatGap), y + row * (CatTileH + CatGap), CatTileW, CatTileH),
                         Style = TileStyle.CatalogTile,
@@ -1434,7 +1556,7 @@ namespace Deskmate
                     var r = new RectangleF(t.Rect.X, t.Rect.Y + BodyTop - scroll, t.Rect.Width, t.Rect.Height);
                     if (r.Bottom < BodyTop - 4 || r.Top > H - Foot + 4) continue;
 
-                    string id = "t" + i;
+                    string id = t.Id;
                     hits.Add(new KeyValuePair<RectangleF, string>(r, id));
                     bool on = activeIdx == i;
                     var sq = Squish(id, r, t.Style == TileStyle.CatalogTile ? 0.05f : 0.025f);

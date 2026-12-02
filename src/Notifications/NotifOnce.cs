@@ -189,11 +189,11 @@ namespace Deskmate
         static readonly string[] CallWords = { "incoming call", "incoming voice call", "incoming video call", "is calling", "calling you", "panggilan masuk", "panggilan suara masuk", "panggilan video masuk", "sedang menelepon", "menelepon anda", "menelepon kamu" };
 
         // Decides the pop; the list still updates
-        bool ShouldPop(NotifItem n)
+        bool ShouldPop(NotifItem n, Func<string, bool> readBanner = null)
         {
             if (NotifAppSilenced(n) || IsSummary(n)) return false;
             if (BannerMode == "deskmate") return true;
-            return !WindowsBanner(n.AppId);
+            return !(readBanner != null ? readBanner(n.AppId) : WindowsBanner(n.AppId));
         }
 
         // Chat apps whose Windows banner still shows

@@ -69,6 +69,8 @@ namespace Deskmate
             double holdLastX, holdLastLift, holdLastT, holdVx, holdVy;
             bool autoChase, autoFullscreen;
             double nextAutoSample, nextAutoFullscreen, nextDockFullscreen;
+            Point? lastAutoPointer;
+            double autoStillSince;
 
             bool FocusActive { get { return Isle != null && Isle.timerKind == TimerKind.Focus && !Isle.timerPaused; } }
             bool PlayBlocked { get { return hidden || closing || Anim.Reduced || FocusActive; } }
@@ -251,6 +253,8 @@ namespace Deskmate
             {
                 if (autoChase == on) return;
                 autoChase = on;
+                lastAutoPointer = null;
+                nextAutoSample = 0;
                 if (!on) brain.StopPlay();
                 if (placed) Frame();
             }
@@ -277,11 +281,23 @@ namespace Deskmate
             // Near enough that a sweep could begin: sample quickly; otherwise a slow glance is enough
             bool AutoChaseNear(Point at) { return (!floor.IsEmpty || screenArea) && InChaseBand(StandLane, cw, scale, at, AutoAbove, AutoNear); }
 
+            double AutoChaseDelay(double now)
+            {
+                if (!lastAutoPointer.HasValue || !AutoChaseNear(lastAutoPointer.Value)) return 0.25;
+                // Keep a stationary sample inside the gesture detector's 250 ms window.
+                return now - autoStillSince >= 0.5 ? 0.12 : 0.06;
+            }
+
             void ProbeAutoChase(double now)
             {
                 if (!CanProbeAutoChase(now) || now < nextAutoSample) return;
                 nextAutoSample = now + 0.055;
                 Point at = Cursor.Position;
+                if (lastAutoPointer != at)
+                {
+                    lastAutoPointer = at;
+                    autoStillSince = now;
+                }
                 if (!brain.ProbeAuto(at, now, cw / 2.0, InAutoChaseBand(at) && MouseButtons == MouseButtons.None)) return;
                 nextAutoFullscreen = 0;
                 if (!AutoChaseAllowed(at, now)) brain.StopPlay();

@@ -100,7 +100,7 @@ namespace Deskmate
                 base.OnActivated(e);
                 if (!IsHandleCreated) return;
                 RefreshStatus();
-                list.Relayout();
+                list.RefreshOnActivate();
                 Invalidate(new Rectangle(0, 0, ClientSize.Width, (int)head));
                 island.SyncSuruhDock();
             }

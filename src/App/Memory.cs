@@ -76,7 +76,7 @@ namespace Deskmate
         // Motion ended: restart the rest countdown
         void RestTimer()
         {
-            if (!trimWanted) return;
+            if (!trimWanted && !canvasHeld) return;
             trimTimer.Stop();
             trimTimer.Start();
         }
@@ -84,8 +84,11 @@ namespace Deskmate
         void TrimAtRest()
         {
             // Busy again: wait for the next rest
-            if (!trimWanted || animating || expanded || current == View.Panel || PrompterOn || dragId != null) return;
+            if ((!trimWanted && !canvasHeld) || animating || expanded || current == View.Panel || PrompterOn || dragId != null) return;
             if ((DateTime.UtcNow - lastMotionUtc).TotalMilliseconds < RestMs - 100) { RestTimer(); return; }
+            // Releasing a held canvas alone never forces a collection
+            ReleaseHeldCanvas();
+            if (!trimWanted || animating) return;
             trimWanted = false;
             Trim();
         }

@@ -114,12 +114,15 @@ namespace Deskmate
             return target.Contains(pt);
         }
 
-        bool CanStartHover()
+        bool CanStartHover() { return HoverAllowed() && OverHoverTarget(CursorInIsland()); }
+
+        // Everything but the pointer position
+        bool HoverAllowed()
         {
             return !IsDisposed && !Disposing && windowShown && !fullscreen && opacity.Value > 0.5f &&
                 !expanded && islandMenu == null && !keyboardMode && !Capture && MouseButtons == MouseButtons.None &&
                 pressedCompactBounds.IsEmpty && pressedId == null && dragId == null && !draggingOut &&
-                settings.Get("panel.open", "hover") != "click" && CanExpand() && OverHoverTarget(CursorInIsland());
+                settings.Get("panel.open", "hover") != "click" && CanExpand();
         }
 
         Point lastHoverCursor = new Point(int.MinValue, int.MinValue);
@@ -167,13 +170,15 @@ namespace Deskmate
                 else if (!leaveTimer.Enabled) leaveTimer.Start();
                 return;
             }
-            if (!CanStartHover())
+            // One cursor read per tick; an idle pointer elsewhere skips the settings and state checks
+            Point cur = Cursor.Position;
+            bool over = OverHoverTarget(ToIsland(cur));
+            if (!over || !HoverAllowed())
             {
                 hoverTimer.Stop();
-                if (!OverHoverTarget(CursorInIsland()))
+                if (!over)
                 {
                     openedByHover = false;
-                    Point cur = Cursor.Position;
                     if (!pointerInside && !compactHoverExitPending && cur == lastHoverCursor)
                     {
                         hoverIdleTicks++;
@@ -201,11 +206,9 @@ namespace Deskmate
             PrefetchFrost();
         }
 
-        PointF CursorInIsland()
-        {
-            var at = Cursor.Position;
-            return new PointF((at.X - frameLeft) / scale, (at.Y - frameTop) / scale);
-        }
+        PointF CursorInIsland() { return ToIsland(Cursor.Position); }
+
+        PointF ToIsland(Point at) { return new PointF((at.X - frameLeft) / scale, (at.Y - frameTop) / scale); }
 
         RectangleF ToScreenBounds(RectangleF local)
         {

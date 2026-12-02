@@ -33,6 +33,7 @@ namespace Deskmate
         readonly List<string> pendingDone = new List<string>();
         readonly WorkToast toast = new WorkToast();
         int shownTab = -1;
+        bool tasksLoaded, notesLoaded;
         string activeRailKey = "all";
         string currentSort = TaskTree.SortManual;
         bool doneOpen;
@@ -377,20 +378,18 @@ namespace Deskmate
         {
             i = Math.Max(0, Math.Min(1, i));
             if (tabs.Selected != i && i == 0 && !SaveCurrent(true)) return;
+            bool changed = tabs.Selected != i;
             tabs.Selected = i;
-            ApplyTab();
+            if (IsHandleCreated && (changed || shownTab != i)) ApplyTab();
         }
 
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
             ShellApp.SetWindowAppId(Handle, "Deskmate.Work");
-            Relayout();
             if (owner != null && (owner.todos == null || owner.taskLists == null)) owner.EnsureWorkData();
             if (owner != null && owner.todos != null) owner.todos.RemoveAll(t => t == null);
             savedTasks = CopyTasks(owner != null ? owner.todos : null);
-            RefillTasks(null);
-            RefreshNotes(null);
             ApplyTab();
         }
 
@@ -459,7 +458,15 @@ namespace Deskmate
         void ApplyTabLayout()
         {
             bool t = Tab == 0;
-            if (!t && current == null && notes.Count > 0) { ShowNote(notes[0].Path); RefreshNotes(current); }
+            if (t)
+            {
+                if (!tasksLoaded) { tasksLoaded = true; RefillTasks(null); }
+            }
+            else
+            {
+                if (!notesLoaded) { notesLoaded = true; RefreshNotes(null); }
+                if (current == null && notes.Count > 0) { ShowNote(notes[0].Path); noteList.SelectPath(current); }
+            }
             bool gConn = GoogleWorkOn();
 
             if (BoardOn && taskSearchOn) { taskSearchOn = false; taskSearch.Text = ""; }
@@ -519,6 +526,7 @@ namespace Deskmate
 
         internal void RefreshQuickNote()
         {
+            if (!notesLoaded) return;
             RefreshNotes(current);
             if (current == NoteFiles.QuickPath && !dirty) ShowNote(current);
         }
@@ -699,7 +707,7 @@ namespace Deskmate
             {
                 bool filled = rowsScale > 0;
                 rowsScale = rowKey;
-                if (filled) { RefillTasks(null); RefreshNotes(current); }
+                if (filled) { if (tasksLoaded) RefillTasks(null); if (notesLoaded) RefreshNotes(current); }
             }
         }
 

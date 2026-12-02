@@ -107,7 +107,6 @@ namespace Deskmate
                 if (!inside)
                 {
                     inside = true;
-                    hover.Target = 1;
                     hideLater.Stop();
                 }
                 HoverReveal();
@@ -153,7 +152,6 @@ namespace Deskmate
                 CancelHoverReveal();
                 if (dragApp != null) return;
                 inside = false;
-                hover.Target = 0;
                 pressId = null;
                 dwell.Stop();
                 SetHover(null);
@@ -168,7 +166,6 @@ namespace Deskmate
                 base.OnMouseDown(e);
                 string id = HitAt(new PointF(e.X / scale, e.Y / scale));
                 if (TrayExpanded && id != "chev") CloseCard();
-                string wasPress = pressId;
                 pressId = id;
                 downAt = e.Location;
                 dwell.Stop();
@@ -182,8 +179,6 @@ namespace Deskmate
                     else { Tune(sp, 520, 0.85f); sp.Target = 1f; }
                 }
                 if (id != null && id.StartsWith("tray:", StringComparison.Ordinal)) TrayDown(id, e.Button);
-                if (pressId != wasPress || pressId != null) Animate();
-                Render();
             }
 
             protected override void OnMouseUp(MouseEventArgs e)
@@ -202,9 +197,8 @@ namespace Deskmate
                     var app = AppById(id);
                     if (app != null) Launch(app, false);
                 }
-                if (pressId != null) { pressId = null; Animate(); }
-                else pressId = null;
-                Render();
+                pressId = null;
+                Animate();
             }
 
             static void Run(Action a, string id)

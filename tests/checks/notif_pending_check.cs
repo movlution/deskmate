@@ -72,10 +72,38 @@ namespace Deskmate
             Call("OnNotifs", Windows.UI.Notifications.Management.UserNotificationListenerAccessStatus.Allowed, new List<NotifItem>());
         }
 
+        static void CheckDismissalFile()
+        {
+            string path = Path.Combine(Settings.Dir, "notif-dismissed.txt"), temp = path + ".tmp";
+            var first = new NotifItem { Id = 801, Tag = "first" };
+            var second = new NotifItem { Id = 802, Tag = "kedua" };
+            string firstLine = NotifSource.Sign(first.Id, first.AppId, first.Tag);
+            string secondLine = NotifSource.Sign(second.Id, second.AppId, second.Tag);
+
+            NotifSource.Dismiss(new[] { first });
+            Require(Array.IndexOf(File.ReadAllLines(path), firstLine) >= 0, "the first dismissal creates the file");
+
+            Directory.CreateDirectory(temp);
+            try
+            {
+                NotifSource.Dismiss(new[] { second });
+                Require(NotifSource.IsDismissed(second.Id, second.AppId, second.Tag), "a failed write still hides the notification in this session");
+                var previous = File.ReadAllLines(path);
+                Require(Array.IndexOf(previous, firstLine) >= 0 && Array.IndexOf(previous, secondLine) < 0, "a failed write preserves the committed file");
+            }
+            finally { Directory.Delete(temp); }
+
+            NotifSource.Dismiss(new[] { second });
+            var lines = File.ReadAllLines(path);
+            Require(Array.IndexOf(lines, firstLine) >= 0 && Array.IndexOf(lines, secondLine) >= 0, "retry writes both old and new dismissals");
+            Require(!File.Exists(temp), "the committed write leaves no temporary file");
+        }
+
         public static string Run()
         {
             if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DESKMATE_DIR"))) throw new InvalidOperationException("DESKMATE_DIR must point at a throwaway profile");
-            if (Native.DoNotDisturb()) return "notification queue skipped (Windows Jangan ganggu is on)";
+            CheckDismissalFile();
+            if (Native.DoNotDisturb()) return "notification dismissal passed; queue skipped (Windows Jangan ganggu is on)";
             using (isle = new Island())
             {
                 typeof(Control).GetMethod("CreateHandle", Any).Invoke(isle, null);
@@ -164,7 +192,7 @@ namespace Deskmate
                 Require(!listedChat.Exists(n => n.AppId.StartsWith("Windows.")) && !listedOther.Exists(n => n.AppId.StartsWith("Windows.")), "a system source stays with Windows");
                 Require(reg.Apps["App.Z"]["ShowBanner"].Same(NotifValue.Dword(0)), "the app that just posted is switched off for next time");
                 Require(reg.Apps["Windows.SystemToast.SecurityAndMaintenance"].Count == 0, "the system source was not written");
-                return "notification queue passed: held in Mini, count rolls, one summary, never replayed, read meanwhile, non-chat separated to Dock";
+                return "notification queue and dismissal passed: held in Mini, count rolls, one summary, never replayed, read meanwhile, non-chat separated to Dock, committed file survives failure and retries";
             }
         }
     }

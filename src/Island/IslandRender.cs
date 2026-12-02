@@ -40,8 +40,8 @@ namespace Deskmate
             // Docked: no gap; the arrival dip stretches the island instead
             float gap = side ? Gap : Docked ? 0 : Math.Max(0, topGap.Value);
             if (Docked && !side) H += Math.Max(0, topGap.Value - Gap);
-            int pxH = Math.Min(canvasH, (int)Math.Ceiling((gap + Math.Max(H, BubbleR * 2) + Pad + extra) * scale));
-            if (FlyersMoving(now) && canvasTall) pxH = canvasH;
+            int pxH = Math.Min(DrawH, (int)Math.Ceiling((gap + Math.Max(H, BubbleR * 2) + Pad + extra) * scale));
+            if (FlyersMoving(now) && canvasTall && !canvasHeld) pxH = canvasH;
             float cx = pxW / scale / 2f;
             var origin = CanvasAt(pxW, W, H);
             frameLeft = origin.X;
@@ -57,6 +57,8 @@ namespace Deskmate
             g.SetClip(new Rectangle(0, 0, pxW, pxH));
             g.Clear(Color.Transparent);
             g.ResetClip();
+            // A held tall canvas rasterizes no further than the compact one would
+            if (canvasHeld) g.SetClip(new Rectangle(0, 0, canvasW, DrawH));
             g.ScaleTransform(scale, scale);
             p.HalfPx = 0.5f / scale;
             p.Alpha = 1f;
@@ -615,7 +617,7 @@ namespace Deskmate
                 g.TransformPoints(CoordinateSpace.Device, CoordinateSpace.World, c);
                 centre = c[0];
                 if (zoomLayer == null) zoomLayer = new ZoomLayer();
-                var lg = zoomLayer.Begin(g, canvas.Width, canvas.Height);
+                var lg = zoomLayer.Begin(g, canvas.Width, DrawH);
                 using (var m = g.Transform) lg.Transform = m;
                 g = lg;
                 p.G = lg;

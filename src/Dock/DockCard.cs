@@ -130,6 +130,8 @@ namespace Deskmate
                 if (m.Msg == FrameMsg && FrameMsg != 0) { OnFrame(); return; }
                 if (m.Msg == Native.WM_MOUSEACTIVATE) { m.Result = (IntPtr)Native.MA_NOACTIVATE; return; }
                 base.WndProc(ref m);
+                if (m.Msg == 0x0047 && cardBackdrop != null && Visible && !leaving)
+                    cardBackdrop.SyncOrder(Handle);
             }
 
             protected override void OnFormClosed(FormClosedEventArgs e)
@@ -200,7 +202,7 @@ namespace Deskmate
                 dpiScale = sc;
                 if (!same) DropThumbs();
                 Refill();
-                if (!Visible) Appear();
+                if (!Visible && !IsDisposed) Appear();
             }
 
             public void ShowTray(List<TrayIcon> list, Rectangle at, Rectangle monitor, int top, float sc)
@@ -220,14 +222,15 @@ namespace Deskmate
             void Appear()
             {
                 if (Anim.Reduced) open.Snap(1);
-                else { open.Snap(0); open.Target = 1; }
+                else { open.Snap(0.65f); open.Target = 1; }
                 lastStep = DateTime.UtcNow;
                 Location = new Point(Location.X, baseY + Rise());
                 arrive.Begin(cw / scale, ch / scale, Kind == WindowsKind ? dock.IconOf(App) : null);
                 Render();
+                SyncCardBackdrop(Ease.Clamp01(open.Value), true);
                 Show();
+                if (cardBackdrop != null) cardBackdrop.SyncOrder(Handle);
                 arrive.Restart();
-                SyncCardBackdrop(Ease.Clamp01(open.Value));
                 if (!Anim.Reduced) StartFrames();
             }
 
@@ -305,7 +308,7 @@ namespace Deskmate
                 baseY = top;
                 if (pw2 != cw || ph2 != ch) MakeCanvas(pw2, ph2);
                 Bounds = new Rectangle(left, top + Rise(), pw2, ph2);
-                Render();
+                if (Visible) Render();
             }
 
             int Rise() { return (int)Math.Round((1 - open.Value) * 12 * scale); }
@@ -432,11 +435,14 @@ namespace Deskmate
                 g.Flush(FlushIntention.Sync);
                 if (IsHandleCreated)
                 {
-                    using (var wg = CreateGraphics())
+                    if (Visible)
                     {
-                        IntPtr hdc = wg.GetHdc();
-                        BitBlt(hdc, 0, 0, cw, ch, memDC, 0, 0, 0x00CC0020);
-                        wg.ReleaseHdc(hdc);
+                        using (var wg = CreateGraphics())
+                        {
+                            IntPtr hdc = wg.GetHdc();
+                            BitBlt(hdc, 0, 0, cw, ch, memDC, 0, 0, 0x00CC0020);
+                            wg.ReleaseHdc(hdc);
+                        }
                     }
                     SyncCardBackdrop(fade);
                 }
@@ -445,9 +451,9 @@ namespace Deskmate
             CompGlass.CompBackdrop cardBackdrop;
             readonly CompGlass.PillSpec[] cardPills = new CompGlass.PillSpec[1];
 
-            void SyncCardBackdrop(float fade)
+            void SyncCardBackdrop(float fade, bool forceVisible = false)
             {
-                if (!dock.Glass || !CompGlass.Available || !Visible || fade <= 0.01f)
+                if (!dock.Glass || !CompGlass.Available || (!Visible && !forceVisible) || fade <= 0.01f)
                 {
                     if (cardBackdrop != null) cardBackdrop.HideBackdrop();
                     return;
@@ -565,13 +571,14 @@ namespace Deskmate
                     var close = new RectangleF(t.Close.X + dx, t.Close.Y, t.Close.Width, t.Close.Height);
                     float dy;
                     float e = arrive.Reveal(i, out dy);
+                    float ea = e < 1f ? 0.5f + 0.5f * e : 1f;
                     int dyPx = (int)Math.Round(dy * scale);
                     float keepAlpha = p.Alpha;
                     GraphicsState rs = null;
                     if (e < 1f)
                     {
                         rs = g.Save();
-                        p.Alpha = keepAlpha * e;
+                        p.Alpha = keepAlpha * ea;
                         // Same whole-pixel step as the live thumbnail, so the title never drifts from it
                         g.TranslateTransform(0, scale > 0 ? dyPx / scale : dy);
                     }
@@ -601,7 +608,7 @@ namespace Deskmate
                     {
                         Flags = 0x1 | 0x4 | 0x8 | 0x10,
                         Dest = new Native.RECT { Left = (int)(d.X * scale), Top = (int)(d.Y * scale) + dyPx, Right = (int)(d.Right * scale), Bottom = (int)(d.Bottom * scale) + dyPx },
-                        Opacity = (byte)(255 * fade * e),
+                        Opacity = (byte)(255 * fade * ea),
                         Visible = true,
                         ClientOnly = false
                     };
@@ -636,10 +643,11 @@ namespace Deskmate
                         {
                             float dy;
                             float e = arrive.Reveal(i, out dy);
+                            float ea = e < 1f ? 0.5f + 0.5f * e : 1f;
                             var dst = new RectangleF(cell.X + (Cell - 16) / 2, cell.Y + (Cell - 16) / 2 + dy, 16, 16);
                             if (ia != null)
                             {
-                                cm.Matrix33 = fade * e;
+                                cm.Matrix33 = fade * ea;
                                 ia.SetColorMatrix(cm);
                                 g.DrawImage(bmp, Rectangle.Round(dst), 0, 0, bmp.Width, bmp.Height, GraphicsUnit.Pixel, ia);
                             }

@@ -26,6 +26,32 @@ namespace Deskmate
             }
 
             GlassSheet sheet;
+            // Start is built once per dock and parked between opens
+            StartCard keptStart;
+            bool keptStartHooked;
+
+            internal bool IsClosing { get { return closing; } }
+
+            StartCard KeptStart()
+            {
+                if (keptStart != null && !keptStart.IsDisposed) return keptStart;
+                keptStart = new StartCard(isle, this);
+                if (!keptStartHooked)
+                {
+                    keptStartHooked = true;
+                    // The parked card belongs to this dock and goes with it
+                    FormClosed += delegate { DropKeptStart(); };
+                    Disposed += delegate { DropKeptStart(); };
+                }
+                return keptStart;
+            }
+
+            void DropKeptStart()
+            {
+                var s = keptStart;
+                keptStart = null;
+                if (s != null && !s.IsDisposed) s.Destroy();
+            }
 
             // One card; its button toggles it
             void ToggleSheet(string kind)
@@ -60,7 +86,7 @@ namespace Deskmate
                     case "quick": return new QuickSheet(isle, this);
                     case "cal": return new CalendarSheet(isle, this);
                     case "weather": return new WeatherSheet(isle, this);
-                    default: return new StartCard(isle, this);
+                    default: return KeptStart();
                 }
             }
 
@@ -81,7 +107,7 @@ namespace Deskmate
                 if (s == sheet) sheet = null;
                 MenuGuard.Unwatch(s);
                 if (!s.IsDisposed) s.Dismiss();
-                if (wasStart && !closing) Render();
+                if (wasStart && !closing) Animate();
                 if (sheet == null && !closing && HideMode != "never" && !inside) { hideLater.Stop(); hideLater.Start(); }
             }
 

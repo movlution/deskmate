@@ -132,7 +132,7 @@ namespace Deskmate
 
             readonly KitScrollPanel content = new KitScrollPanel();
             readonly SettingsHub hub = new SettingsHub();
-            bool building, indexing, redrawFrozen, animateNextFill, syncingPartNav, partJumpActive;
+            bool building, indexing, redrawFrozen, animateNextFill, syncingPartNav, partJumpActive, initializingHandle;
             bool overClear, overBack, downBack;
             PartTabStrip partNav;
             PageHeader activeHeader;
@@ -512,7 +512,7 @@ namespace Deskmate
                     if (query.Length == 0) ApplySearch();
                     else if (query != appliedSearch) searchTimer.Start();
                 };
-                search.GotFocus += delegate { BeginInvoke(new Action(EnsureSearchIndex)); PlaceSearchBox(); Invalidate(TopBarRect()); };
+                search.GotFocus += delegate { PlaceSearchBox(); Invalidate(TopBarRect()); };
                 search.LostFocus += delegate { PlaceSearchBox(); Invalidate(TopBarRect()); };
                 hub.Picked += id => EnterSection(id, null, true);
                 search.KeyDown += delegate(object s, KeyEventArgs e)
@@ -671,16 +671,21 @@ namespace Deskmate
                 var area = Screen.FromHandle(Handle).WorkingArea;
                 int chromeW = Width - ClientSize.Width, chromeH = Height - ClientSize.Height;
                 float wantW = 960, wantH = 700;
-                Size = new Size((int)Math.Min(wantW * Ui + chromeW, area.Width - 40), (int)Math.Min(wantH * Ui + chromeH, area.Height - 40));
-                MinimumSize = new Size((int)(680 * Ui), (int)(460 * Ui));
-                Location = new Point(area.X + (area.Width - Width) / 2, area.Y + (area.Height - Height) / 2);
+                initializingHandle = true;
+                try
+                {
+                    Size = new Size((int)Math.Min(wantW * Ui + chromeW, area.Width - 40), (int)Math.Min(wantH * Ui + chromeH, area.Height - 40));
+                    MinimumSize = new Size((int)(680 * Ui), (int)(460 * Ui));
+                    Location = new Point(area.X + (area.Width - Width) / 2, area.Y + (area.Height - Height) / 2);
+                }
+                finally { initializingHandle = false; }
                 Relayout();
             }
 
             protected override void OnResize(EventArgs e)
             {
                 base.OnResize(e);
-                if (!IsHandleCreated) return;
+                if (!IsHandleCreated || initializingHandle) return;
                 Place();
                 if (inHub)
                 {

@@ -52,7 +52,7 @@ namespace Deskmate
             string drawnSig = "";
             int tickN;
             // Dock slides in on open and for auto-hide
-            readonly Spring reveal = new Spring(0, 1, 1, 0.001f), hover = new Spring(0, 1, 1, 0.002f), workDot = new Spring(0, 1, 1, 0.003f), suruhDot = new Spring(0, 1, 1, 0.003f);
+            readonly Spring reveal = new Spring(0, 1, 1, 0.001f), workDot = new Spring(0, 1, 1, 0.003f), suruhDot = new Spring(0, 1, 1, 0.003f);
             // One shape, one motion: the whole bar rises and leaves on the same
             // calm, critically damped spring. Pointer effects wait for arrival.
             const float RevealK = 520f, RevealDamping = 1f;
@@ -109,7 +109,6 @@ namespace Deskmate
                 Text = "Deskmate Dock";
                 Bounds = new Rectangle(-32000, -32000, 1, 1);
                 Tune(reveal, RevealK, RevealDamping);
-                Tune(hover, 260, 0.9f);
                 Tune(workDot, 340, 0.78f);
                 Tune(suruhDot, 340, 0.78f);
                 tick.Tick += delegate { Tick(); };
@@ -613,7 +612,7 @@ namespace Deskmate
             bool Moving()
             {
                 var now = DateTime.UtcNow;
-                if (!reveal.Settled || !hover.Settled || !workDot.Settled || !suruhDot.Settled || !shelfShow.Settled || shelfShow.Target != (ShelfWanted ? 1 : 0) || WidgetsMoving() || DockFlyersMoving(now)) return true;
+                if (!reveal.Settled || !workDot.Settled || !suruhDot.Settled || !shelfShow.Settled || shelfShow.Target != (ShelfWanted ? 1 : 0) || WidgetsMoving() || DockFlyersMoving(now)) return true;
                 if (AppAnimMoving(workSlotApp, now) || AppAnimMoving(suruhSlotApp, now)) return true;
                 foreach (var s in sysGrow.Values) if (!s.Settled) return true;
                 foreach (var s in sysPress.Values) if (!s.Settled) return true;
@@ -829,7 +828,8 @@ namespace Deskmate
                     if (paintDock)
                     {
                         dockNeedsFrame = false;
-                        Render();
+                        // The settle frame updates the signature used by the idle refresh checks.
+                        RenderFrame(captureSignature: !dockMoving);
                     }
                     dockWasMoving = dockMoving || WidgetsMoving();
                     more = dockWasMoving || dockNeedsFrame;

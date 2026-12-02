@@ -162,7 +162,6 @@ namespace Deskmate
                 // Delivered: the dock lets go; the island's Rak still has them
                 if (done != DragDropEffects.None) isle.ReleaseDockHeld(paths);
                 inside = false;
-                hover.Target = 0;
                 SetHover(null);
                 if (HideMode != "never") { hideLater.Stop(); hideLater.Start(); }
                 Animate();

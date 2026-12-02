@@ -80,6 +80,26 @@ namespace Deskmate
             notifAccess = access;
             if (list == null || !NotifOn) { Kick(); return; }
             var keep = AllNotifs ? NotifKeep() : null;
+            Dictionary<string, bool> keptByApp = null;
+            Dictionary<string, bool> bannerByApp = null;
+
+            bool KeptInBatch(string appId)
+            {
+                appId = appId ?? "";
+                keptByApp ??= new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+                if (!keptByApp.TryGetValue(appId, out bool kept))
+                    keptByApp[appId] = kept = NotifSource.Kept(appId);
+                return kept;
+            }
+
+            bool BannerInBatch(string appId)
+            {
+                bannerByApp ??= new Dictionary<string, bool>(StringComparer.Ordinal);
+                if (!bannerByApp.TryGetValue(appId, out bool enabled))
+                    bannerByApp[appId] = enabled = WindowsBanner(appId);
+                return enabled;
+            }
+
             // Notch only shows messages (chat apps); other app notifications go to the Dock panel without popping in the notch
             var visible = list.FindAll(n => n.Chat && !NotifAppHidden(n));
             var visibleOther = list.FindAll(n => !n.Chat && !NotifBanners.Critical(n.AppId) && (keep == null || !keep.Contains(n.AppId)) && !NotifAppHidden(n));
@@ -87,7 +107,7 @@ namespace Deskmate
             var live = new HashSet<uint>();
             foreach (var n in visible) live.Add(n.Id);
             foreach (var n in notifs)
-                if (!live.Contains(n.Id) && !NotifAppHidden(n) && (n.Held || !NotifSource.Kept(n.AppId)))
+                if (!live.Contains(n.Id) && !NotifAppHidden(n) && (n.Held || !KeptInBatch(n.AppId)))
                 {
                     n.Held = true;
                     visible.Add(n);
@@ -96,7 +116,7 @@ namespace Deskmate
             var liveOther = new HashSet<uint>();
             foreach (var n in visibleOther) liveOther.Add(n.Id);
             foreach (var n in otherNotifs)
-                if (!liveOther.Contains(n.Id) && !NotifAppHidden(n) && (n.Held || !NotifSource.Kept(n.AppId)))
+                if (!liveOther.Contains(n.Id) && !NotifAppHidden(n) && (n.Held || !KeptInBatch(n.AppId)))
                 {
                     n.Held = true;
                     visibleOther.Add(n);
@@ -131,6 +151,7 @@ namespace Deskmate
             // Phone copy of this message: pop once
             var pops = new List<NotifItem>();
             int added = 0;
+            Func<string, bool> readBanner = BannerInBatch;
             foreach (var n in fresh)
             {
                 bool dup = SeenElsewhere(n);
@@ -142,15 +163,15 @@ namespace Deskmate
                     continue;
                 }
                 added++;
-                if (ShouldPop(n)) pops.Add(n);
+                if (ShouldPop(n, readBanner)) pops.Add(n);
                 // An app Windows still shows a banner for: it gets switched off now, so the next one comes only here
-                if (keep != null && !NotifBanners.Critical(n.AppId) && !keep.Contains(n.AppId) && WindowsBanner(n.AppId)) sync = true;
+                if (!sync && keep != null && !NotifBanners.Critical(n.AppId) && !keep.Contains(n.AppId) && BannerInBatch(n.AppId)) sync = true;
             }
             int addedOther = 0;
             foreach (var n in freshOther)
             {
                 addedOther++;
-                if (keep != null && !NotifBanners.Critical(n.AppId) && !keep.Contains(n.AppId) && WindowsBanner(n.AppId)) sync = true;
+                if (!sync && keep != null && !NotifBanners.Critical(n.AppId) && !keep.Contains(n.AppId) && BannerInBatch(n.AppId)) sync = true;
             }
             notifs = visible;
             unread = Math.Min(unread, visible.Count);

@@ -375,7 +375,6 @@ namespace Deskmate
             string path = WriteNewNote(text, color, labels, archived, pin);
             if (path == null) return;
             if (noteArchiveFilter.Selected != (archived ? 1 : 0)) noteArchiveFilter.Selected = archived ? 1 : 0;
-            RefreshNotes(path);
             ShowNote(path);
             RefreshNotes(path);
         }
@@ -549,7 +548,7 @@ namespace Deskmate
             if (owner != null && (owner.todos == null || owner.taskLists == null)) owner.EnsureWorkData();
             if (owner != null && owner.todos != null) owner.todos.RemoveAll(t => t == null);
             savedTasks = CopyTasks(owner != null ? owner.todos : null);
-            RefillTasks(null);
+            if (tasksLoaded) RefillTasks(null);
         }
 
         internal void RefreshNoteDriveIds(Dictionary<string, NoteMeta> fresh)
@@ -567,6 +566,7 @@ namespace Deskmate
             if (IsDisposed || !IsHandleCreated) return;
             pins = NoteFiles.LoadPins();
             noteMeta = NoteFiles.LoadMeta();
+            if (!notesLoaded) return;
             RefreshNotes(current);
             if (!dirty) ShowNote(current ?? (notes.Count > 0 ? notes[0].Path : null));
         }

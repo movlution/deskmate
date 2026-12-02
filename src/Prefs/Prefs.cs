@@ -13,18 +13,15 @@ namespace Deskmate
     {
         PrefsWindow prefs;
 
-        void OpenPrefs()
-        {
-            if (prefs != null && !prefs.IsDisposed) { prefs.Activate(); return; }
-            prefs = new PrefsWindow(this);
-            prefs.Show();
-            prefs.Activate();
-        }
+        void OpenPrefs() { OpenPrefs(null); }
 
         void OpenPrefs(string section)
         {
-            OpenPrefs();
-            prefs.Go(section);
+            bool opening = prefs == null || prefs.IsDisposed;
+            if (opening) prefs = new PrefsWindow(this);
+            if (section != null) prefs.Go(section);
+            if (opening) prefs.Show();
+            prefs.Activate();
         }
 
         void SetClock24(bool h24)

@@ -22,23 +22,25 @@ namespace Deskmate
             readonly CompGlass.PillSpec[] gpuBarPills = new CompGlass.PillSpec[1];
             readonly PointF[] deckPip = new PointF[4];
             int gpuBarCount;
-            bool gpuBarText;
 
             static RectangleF Inset(RectangleF r, float d) { return new RectangleF(r.X + d, r.Y + d, r.Width - d * 2, r.Height - d * 2); }
             static RectangleF Inset(RectangleF r, float dx, float dy) { return new RectangleF(r.X + dx, r.Y + dy, r.Width - dx * 2, r.Height - dy * 2); }
 
-            void Render()
+            void Render() { RenderFrame(captureSignature: true); }
+
+            void RenderFrame(bool captureSignature)
             {
                 if (!shown || closing) return;
                 Place();
                 if (g == null) return;
-                drawnSig = Signature();
+                if (captureSignature) drawnSig = Signature();
                 hits.Clear();
                 acts.Clear();
                 menus.Clear();
                 gpuBarCount = 0;
-                gpuBarText = false;
                 p.T = Glass ? Ink.Base.OnGlass() : Ink.Base;
+                GlassKind kind = isle != null ? isle.Kind : GlassKind.Frost;
+                p.Shadow = Glass && (GlassRecipe.NeedsShadow(kind) || (kind != GlassKind.Liquid && p.T.Bg.R < 128));
                 p.Alpha = 1;
                 p.HalfPx = 0.5f / scale;
                 g.ResetTransform();
@@ -52,15 +54,13 @@ namespace Deskmate
                 else
                 {
                     Hit(centerPill, "pill", null, null);
-                    // Text on the bar needs the guarded glass; icons alone get the vivid one
-                    bool text = !leftPill.IsEmpty || !rightPill.IsEmpty;
                     if (Full)
                     {
                         // Snap the top edge to the reserved pixel row so fractional DPI leaves no seam above the bar
                         float fullTop = (float)Math.Floor(barTop * scale) / scale;
-                        DrawBar(new RectangleF(-1, fullTop, cw / scale + 2, Math.Max(BarH, ch / scale - fullTop) + 2), 0, true);
+                        DrawBar(new RectangleF(-1, fullTop, cw / scale + 2, Math.Max(BarH, ch / scale - fullTop) + 2), 0);
                     }
-                    else DrawBar(centerPill, Radius, text);
+                    else DrawBar(centerPill, Radius);
                     Dividers();
                     DrawSpan(leftPill, true);
                     DrawSpan(rightPill, false);
@@ -96,12 +96,11 @@ namespace Deskmate
                     if (dockBackdrop != null) dockBackdrop.HideBackdrop();
                     return;
                 }
-                if (dockBackdrop == null) dockBackdrop = new CompGlass.CompBackdrop();
+                if (dockBackdrop == null) dockBackdrop = new CompGlass.CompBackdrop { PassInput = true };
                 GlassKind kind = isle != null ? isle.Kind : GlassKind.Frost;
-                // bar: true asks for the denser tint. The bar spans whatever window is behind it, so it needs to
-                // hide background detail that the island can safely let through over wallpaper.
-                var spec = CompGlass.Spec(kind, gpuBarText, scale, 1f, true);
-                dockBackdrop.Sync(Handle, new Rectangle(winX, winY, cw, ch), true, spec, gpuBarPills, gpuBarCount, null, null, scale, "", clipToPill: true);
+                // Match the island's compact pill backdrop (Glass.cs SyncIslandBackdrop).
+                var spec = CompGlass.Spec(kind, false, scale, 1f);
+                dockBackdrop.Sync(Handle, new Rectangle(winX, winY, cw, ch), true, spec, gpuBarPills, gpuBarCount, null, null, scale, "");
             }
 
             // DESKMATE_DUMP: the dock skips screenshots too
@@ -132,43 +131,77 @@ namespace Deskmate
                 Hit(new RectangleF(0, ch / scale - h, cw / scale, h), "sensor", null, null);
             }
 
-            void DrawBar(RectangleF r, float radius, bool text)
+            void DrawBar(RectangleF r, float radius)
             {
                 if (r.IsEmpty) return;
                 using (var path = radius > 0 ? Ink.Round(r, radius) : Box(r))
                 {
-                    var st = g.Save();
-                    g.SetClip(path, CombineMode.Intersect);
+                    GlassKind kind = isle != null ? isle.Kind : GlassKind.Frost;
+                    if (!Glass)
+                    {
+                        var solidState = g.Save();
+                        g.SetClip(path, CombineMode.Intersect);
+                        g.FillPath(p.B(Ink.A(Ink.Veil, 0.9f)), path);
+                        Sheen(r, kind);
+                        g.Restore(solidState);
+                        if (Ink.Tactile && !Ink.HighContrast)
+                        {
+                            if (radius > 0)
+                            {
+                                var ir = RectangleF.Inflate(r, -0.75f, -0.75f);
+                                p.StrokeRound(ir, Math.Max(1f, radius - 0.75f), KitInk.InkEdge, 1.5f);
+                            }
+                            else p.DrawLine(KitInk.InkEdge, 1.5f, r.X, r.Y + 0.75f, r.Right, r.Y + 0.75f);
+                        }
+                        if (!Ink.Tactile) SolidRimLight(r, path, kind);
+                        return;
+                    }
+
                     bool gpu = GpuGlass;
                     if (gpu)
                     {
                         gpuBarPills[0] = new CompGlass.PillSpec(r.X * scale, r.Y * scale, r.Width * scale, r.Height * scale, radius * scale);
                         gpuBarCount = 1;
-                        gpuBarText |= text;
                     }
-                    GlassKind kind = isle != null ? isle.Kind : GlassKind.Frost;
-                    // Over GPU glass only a light veil (alpha >= 10 keeps hit-testing active); otherwise lightweight tinted fill
-                    float veilA = gpu ? GlassRecipe.Overlay(kind, false, true) : 0.9f;
-                    g.FillPath(p.B(Ink.A(Ink.Veil, veilA)), path);
-                    Sheen(r, kind);
-                    g.Restore(st);
-                    if (Ink.Tactile && !Glass && !Ink.HighContrast)
+                    bool light = Ink.Base.Bg.R > 128;
+                    var st = g.Save();
+                    g.SetClip(path, CombineMode.Intersect);
+                    // Per-pixel alpha keeps any non-zero veil clickable, so the lighter island veil stays hit-testable.
+                    if (gpu)
                     {
-                        if (radius > 0)
-                        {
-                            var ir = RectangleF.Inflate(r, -0.75f, -0.75f);
-                            p.StrokeRound(ir, Math.Max(1f, radius - 0.75f), KitInk.InkEdge, 1.5f);
-                        }
-                        else p.DrawLine(KitInk.InkEdge, 1.5f, r.X, r.Y + 0.75f, r.Right, r.Y + 0.75f);
+                        g.FillPath(p.B(Ink.A(Ink.Veil, GlassRecipe.Overlay(kind, false, false))), path);
                     }
-                    if (!(Ink.Tactile && !Glass)) RimLight(r, path, kind);
-                    Rim(r, radius);
+                    else
+                    {
+                        var fbVeil = GlassRecipe.TintBase(kind, Ink.Veil, Ink.Light);
+                        float fbAlpha = Math.Max(0.84f, GlassRecipe.TintAlpha(kind, Ink.Light, false, false) / 255f);
+                        g.FillPath(p.B(Ink.A(fbVeil, fbAlpha)), path);
+                    }
+                    int lightA = Math.Max(0, Math.Min(255, (int)(GlassRecipe.InnerLight(kind, light) * p.Alpha)));
+                    SkiaKit.DrawVerticalLight(g, r.X, r.Y, r.Width, r.Height * 0.35f, Color.FromArgb(lightA, p.T.Highlight));
+                    g.DrawPath(p.P(Ink.Scrim(GlassRecipe.InnerLine(kind, light)), 3f), path);
+                    g.Restore(st);
+                    RimLight(r, path, kind);
                 }
             }
 
-            // One specular line: clear along the top edge, softer along the bottom. Two stops only, because a
-            // bright stop in the middle lit the bar's waist and read as a seam across the dock.
+            // Island compact glass rim: bright top, thin sides, soft bottom lip.
             void RimLight(RectangleF r, GraphicsPath path, GlassKind kind)
+            {
+                bool light = Ink.Base.Bg.R > 128;
+                int top = GlassRecipe.RimTop(kind, light), side = GlassRecipe.RimSide(kind, light), lip = GlassRecipe.RimLip(kind, light);
+                float topPos = Math.Min(26f, r.Height * 0.4f) / (r.Height + 2f);
+                SkiaKit.DrawGlassRim(g, path, r, false, false, KitInk.InkEdge,
+                    light ? Ink.Scrim(30) : Color.Empty, RimColor(top), RimColor(side), RimColor(lip), topPos);
+            }
+
+            Color RimColor(int alpha)
+            {
+                return Color.FromArgb(Math.Max(0, Math.Min(255, (int)(alpha * p.Alpha))), p.T.Highlight);
+            }
+
+            // One specular line for the no-glass bar (Solid material or capture mode) when Tactile is off.
+            void SolidRimLight(RectangleF r, GraphicsPath path, GlassKind kind)
             {
                 SkiaKit.DrawLinearStrokePath(g, path,
                     new PointF(r.X, r.Y), new PointF(r.X, r.Y + Math.Max(1f, r.Height)),
@@ -192,21 +225,6 @@ namespace Deskmate
                 SkiaKit.DrawLinearGradientRect(g, r,
                     new PointF(r.X, r.Y - 1f), new PointF(r.X, r.Bottom + 1f),
                     new[] { Color.FromArgb(GlassRecipe.Sheen(kind, Ink.Light), p.T.Highlight), Color.FromArgb(0, p.T.Highlight) });
-            }
-
-            // Top edge catches the light near the pointer
-            void Rim(RectangleF r, float radius)
-            {
-                if (!RevealReady || hover.Value < 0.01f || mouseX < r.Left || mouseX > r.Right) return;
-                float span = Math.Max(60, r.Height * 1.5f);
-                float a = Math.Max(r.Left + radius * 0.7f, mouseX - span), b = Math.Min(r.Right - radius * 0.7f, mouseX + span);
-                if (b - a < 2) return;
-                int peak = (int)(hover.Value * (Ink.Light ? 230 : 150));
-                SkiaKit.DrawLinearLine(g,
-                    new PointF(a, r.Top + 0.65f), new PointF(b, r.Top + 0.65f),
-                    new PointF(mouseX - span, 0), new PointF(mouseX + span, 0),
-                    new[] { Color.FromArgb(0, p.T.Highlight), Color.FromArgb(peak, p.T.Highlight), Color.FromArgb(0, p.T.Highlight) },
-                    new[] { 0f, 0.5f, 1f }, 1.3f);
             }
 
             void Hit(RectangleF r, string id, Action act, Action menu)

@@ -67,6 +67,8 @@
     and a checklist, so the Tasks/Notes surfaces show their non-empty states.
 .PARAMETER TextScale
     Override the Windows text size in this child process only (100–225). No registry changes.
+.PARAMETER VisualStyle
+    Render Tactile or Calm in both themes.
 #>
 param(
     [string]$BinaryPath = '',
@@ -74,7 +76,8 @@ param(
     [string[]]$Only = @(),
     [string]$Accent = $null,
     [switch]$Seed,
-    [ValidateRange(100, 225)][int]$TextScale = 100
+    [ValidateRange(100, 225)][int]$TextScale = 100,
+    [ValidateSet('tactile', 'calm')][string]$VisualStyle = 'tactile'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -132,7 +135,7 @@ if ($env:DESKMATE_SURFACES_CHILD -ne '1') {
         $env:DESKMATE_SURFACES_ACCENT = $(if (-not $PSBoundParameters.ContainsKey('Accent')) { 'default' } elseif ([string]::IsNullOrEmpty($Accent)) { 'none' } else { $Accent })
         $env:DESKMATE_SURFACES_SEED = $(if ($Seed) { '1' } else { '0' })
         $childArgs = @('-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath, '-BinaryPath', $BinaryPath, '-OutDir', $OutDir,
-            '-TextScale', ([string]$TextScale))
+            '-TextScale', ([string]$TextScale), '-VisualStyle', $VisualStyle)
         if ($Only.Count) { $childArgs += '-Only'; $childArgs += ($Only -join ',') }
         & $ps @childArgs
         $code = $LASTEXITCODE
@@ -668,7 +671,7 @@ function Render-DockBar {
         $center = Get-Member2 $dw 'centerPill'
         $left = Get-Member2 $dw 'leftPill'
         $right = Get-Member2 $dw 'rightPill'
-        Invoke-Member2 $dw 'DrawBar' @($center, [single](Get-Member2 $dw 'Radius'), [bool](-not $left.IsEmpty -or -not $right.IsEmpty))
+        Invoke-Member2 $dw 'DrawBar' @($center, [single](Get-Member2 $dw 'Radius'))
         Invoke-Member2 $dw 'Dividers'
         Invoke-Member2 $dw 'DrawSpan' @($left, $true)
         Invoke-Member2 $dw 'DrawSpan' @($right, $false)
@@ -1163,6 +1166,7 @@ foreach ($theme in 'dark', 'light') {
     $rendered = New-Object Collections.Generic.List[object]
     foreach ($name in $surfaces.Keys) {
         Reset-DeskmateTheme -Light ($theme -eq 'light')
+        Invoke-DeskmateStaticMethod 'Ink' 'SetStyle' @($VisualStyle)
         Set-DeskmateStaticField 'Ink' 'TextScale' ([single]($TextScale / 100.0))
         # Theme pickers read the saved mode: keep it in step with what is being rendered
         (Get-Member2 (Get-Island) 'settings').Set('theme', $(if ($theme -eq 'light') { 'terang' } else { 'gelap' }))

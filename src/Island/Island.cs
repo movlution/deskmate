@@ -377,7 +377,8 @@ namespace Deskmate
                 var sw = Stopwatch.StartNew();
                 CleanUpdate();
                 ShellApp.EnsureStartEntry();
-                CleanShots(false);
+                // Plain file deletes of day-old temp copies: no UI state, no shell COM
+                System.Threading.ThreadPool.QueueUserWorkItem(delegate { CleanShots(false); });
                 AgentSetup.Refresh(settings);
                 CheckLinks();
                 LogQuota("codex");

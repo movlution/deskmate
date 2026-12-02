@@ -30,8 +30,8 @@ namespace Deskmate
 
         public static bool IsGlass(GlassKind kind) { return kind != GlassKind.Solid; }
 
-        // Denser frost, thinner liquid, and a very thin clear pane. The dock bar
-        // is denser than the island because it can sit over arbitrary windows.
+        // Denser frost, thinner liquid, and a very thin clear pane. The Dock bar
+        // shares the island's compact recipe; the bar variant is no longer used by the Dock.
         public static int TintAlpha(GlassKind kind, bool light, bool panelOrSheet, bool bar)
         {
             if (kind == GlassKind.Solid) return 255;
@@ -180,8 +180,8 @@ namespace Deskmate
             return 22;
         }
 
-        // Dock rim: slightly softer than the island because it crosses window
-        // content and must not draw a hard second outline over a feathered edge.
+        // No-glass Dock bar rim (Solid material or dockbar.capture enabled);
+        // the glass Dock bar uses the island's RimTop/RimSide/RimLip recipe.
         public static int DockRimTop(GlassKind kind, bool light)
         {
             if (kind == GlassKind.Clear) return light ? 168 : 122;

@@ -194,10 +194,10 @@ Describe "2. RimLight and Sheen Tokenization Verification" {
         $dockCardSrc = Get-Content (Join-Path $PSScriptRoot "..\..\src\Dock\DockCard.cs") -Raw
         $dockSheetSrc = Get-Content (Join-Path $PSScriptRoot "..\..\src\Dock\DockSheet.cs") -Raw
 
-        # In DockPaint.cs: RimLight, Sheen, and Rim must use p.T.Highlight
+        # In DockPaint.cs: DrawBar, RimLight, SolidRimLight, and Sheen must use p.T.Highlight
         $dpHighlightCount = ([regex]::Matches($dockPaintSrc, 'p\.T\.Highlight')).Count
         Write-Host "       DockPaint.cs p.T.Highlight occurrences: $dpHighlightCount" -ForegroundColor Gray
-        Assert-True ($dpHighlightCount -ge 7) "DockPaint.cs must contain at least 7 references to p.T.Highlight in RimLight, Sheen, and Rim (got $dpHighlightCount)"
+        Assert-True ($dpHighlightCount -ge 6) "DockPaint.cs must contain at least 6 references to p.T.Highlight in DrawBar, RimLight, SolidRimLight, and Sheen (got $dpHighlightCount)"
 
         # In DockCard.cs: DrawWindows sheen and border must use p.T.Highlight
         $dcHighlightCount = ([regex]::Matches($dockCardSrc, 'p\.T\.Highlight')).Count

@@ -663,6 +663,7 @@ namespace Deskmate
             {
                 workWin = new WorkWindow(this);
                 workWin.FormClosed += delegate { workWin = null; SyncWorkDock(); };
+                workWin.SelectTab(tab);
                 workWin.Show();
             }
             else
@@ -671,8 +672,8 @@ namespace Deskmate
                 // forward, the X hides it, and nothing is rebuilt on reopening
                 if (workWin.WindowState == FormWindowState.Minimized) workWin.WindowState = FormWindowState.Normal;
                 if (!workWin.Visible) workWin.Show();
+                workWin.SelectTab(tab);
             }
-            workWin.SelectTab(tab);
             ShellApp.Activate(workWin.Handle);
             workWin.FocusInput();
             SyncWorkDock();

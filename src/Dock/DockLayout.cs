@@ -520,14 +520,15 @@ namespace Deskmate
             bool Step(float dt)
             {
                 bool moving = false;
+                var now = DateTime.UtcNow;
+                var foreground = GetForegroundWindow();
                 reveal.Step(dt);
-                hover.Step(dt);
                 workDot.Target = WorkDotTarget();
                 workDot.Step(dt);
                 suruhDot.Target = SuruhDotTarget();
                 suruhDot.Step(dt);
-                moving |= !reveal.Settled || !hover.Settled || !workDot.Settled || !suruhDot.Settled
-                    || AppAnimMoving(workSlotApp, DateTime.UtcNow) || AppAnimMoving(suruhSlotApp, DateTime.UtcNow);
+                moving |= !reveal.Settled || !workDot.Settled || !suruhDot.Settled
+                    || AppAnimMoving(workSlotApp, now) || AppAnimMoving(suruhSlotApp, now);
                 foreach (var s in sysGrow.Values) { s.Step(dt); moving |= !s.Settled; }
                 foreach (var kv in sysPress)
                 {
@@ -542,7 +543,7 @@ namespace Deskmate
                         moving |= !kv.Value.Settled;
                     }
                 }
-                if (!Anim.Reduced && startPulseUtc > DateTime.MinValue && (DateTime.UtcNow - startPulseUtc).TotalSeconds < 0.40) moving = true;
+                if (!Anim.Reduced && startPulseUtc > DateTime.MinValue && (now - startPulseUtc).TotalSeconds < 0.40) moving = true;
                 foreach (var s in widgetShow.Values) { s.Step(dt); moving |= !s.Settled; }
                 for (int i = apps.Count - 1; i >= 0; i--)
                 {
@@ -550,7 +551,7 @@ namespace Deskmate
                     a.Grow.Step(dt);
                     if (a.Delay > 0) { a.Delay -= dt; moving = true; }
                     else a.Show.Step(dt);
-                    a.Dot.Target = DotTarget(a);
+                    a.Dot.Target = DotTarget(a, foreground);
                     a.Dot.Step(dt);
                     moving |= !a.Grow.Settled || !a.Show.Settled || !a.Dot.Settled;
                     if (a.Hop >= 0)
@@ -563,11 +564,10 @@ namespace Deskmate
                             a.Hop = a.Hops > 0 ? 0 : -1;
                         }
                     }
-                    var now = DateTime.UtcNow;
                     if (AppAnimMoving(a, now)) moving = true;
                     if (a.Leaving && a.Show.Value < 0.02f && a.Show.Target == 0) { apps.RemoveAt(i); moving = true; }
                 }
-                if (DockFlyersMoving(DateTime.UtcNow)) moving = true;
+                if (DockFlyersMoving(now)) moving = true;
                 if (StepDrag(dt)) moving = true;
                 if (StepLabel(dt)) moving = true;
                 if (StepShelf(dt)) moving = true;
@@ -594,11 +594,12 @@ namespace Deskmate
                 return GetForegroundWindow() == isle.SuruhHwnd ? 2 : 1;
             }
 
-            float DotTarget(DockApp a)
+            static float DotTarget(DockApp a, IntPtr foreground)
             {
                 if (!a.Running) return 0;
-                IntPtr fg = GetForegroundWindow();
-                return a.Wins.Exists(w => w.H == fg) ? 2 : 1;
+                foreach (var window in a.Wins)
+                    if (window.H == foreground) return 2;
+                return 1;
             }
 
             // Spans on either side of the apps

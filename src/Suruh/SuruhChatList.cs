@@ -33,6 +33,18 @@ namespace Deskmate
             // Follows new messages until scrolled up
             bool pinned = true;
             int laidW = -1, laidH = -1, focus = -1, hoverItem = -1;
+            float laidUi = -1f, laidTextScale = -1f;
+            bool laidEnglish, laidH24, laidEmpty, laidBusy, laidHasCleared, laidAiReady;
+            int laidChatCount = -1;
+            DateTime laidDay;
+            Item typingItem;
+            readonly Dictionary<ChatMsg, MsgMeasure> msgCache = new Dictionary<ChatMsg, MsgMeasure>();
+            readonly Dictionary<ChatAct, ChipMeasure> chipCache = new Dictionary<ChatAct, ChipMeasure>();
+            readonly List<ChatAct> undoableActs = new List<ChatAct>();
+            int measureGen, cacheW = -1;
+            float cacheUi = -1f, cacheTextScale = -1f;
+            bool cacheEnglish;
+            Font cacheMsgFont, cacheChipFont;
             string hot, pressed;
             // Thumb drag: pointer offset inside it
             float grab = -1;
@@ -41,6 +53,23 @@ namespace Deskmate
             bool bannerInFlow;
             float FlowInset { get { return bannerInFlow ? banner.Bottom : 0; } }
             string emptyNote = "";
+
+            struct MsgMeasure
+            {
+                public string Text;
+                public bool HasFix;
+                public Size Size;
+                public int Gen;
+            }
+
+            struct ChipMeasure
+            {
+                public string Text;
+                public bool Undone;
+                public float TextW;
+                public float ChipH;
+                public int Gen;
+            }
 
             class Item
             {
@@ -94,8 +123,19 @@ namespace Deskmate
             {
                 items.Clear();
                 taps.Clear();
+                typingItem = null;
                 laidW = Width;
                 laidH = Height;
+                laidUi = Ui;
+                laidTextScale = Ink.TextScale;
+                laidEnglish = Lang.English;
+                laidH24 = Fmt.H24;
+                laidEmpty = Empty;
+                laidBusy = island.suruhBusy;
+                laidHasCleared = island.chatCleared != null;
+                laidAiReady = laidEmpty && Ai.Ready(Ai.Text);
+                laidChatCount = Chat.Count;
+                laidDay = DateTime.Today;
                 LayoutBanner();
                 if (Empty) LayoutEmpty();
                 else LayoutChat();
@@ -107,8 +147,27 @@ namespace Deskmate
                 float s = Ui, w = Width, pad = 16 * s, lead = pad + 38 * s;
                 float maxW = Math.Max(140 * s, Math.Min(w * 0.82f, w - lead - pad - 36 * s));
                 float y = FlowInset + 10 * s, right = w - pad;
-                float chipH = KitInk.ControlH(ChipFont, (int)(32 * s), s), undoH = KitInk.ControlH(ButtonFont, (int)(26 * s), s);
-                float buttonH = KitInk.ControlH(ButtonFont, (int)(28 * s), s);
+                var msgFont = MsgFont;
+                var chipFont = ChipFont;
+                var buttonFont = ButtonFont;
+                if (cacheW != Width || cacheUi != s || cacheTextScale != Ink.TextScale || cacheEnglish != Lang.English || !ReferenceEquals(cacheMsgFont, msgFont) || !ReferenceEquals(cacheChipFont, chipFont))
+                {
+                    msgCache.Clear();
+                    chipCache.Clear();
+                    cacheW = Width;
+                    cacheUi = s;
+                    cacheTextScale = Ink.TextScale;
+                    cacheEnglish = Lang.English;
+                    cacheMsgFont = msgFont;
+                    cacheChipFont = chipFont;
+                }
+                measureGen++;
+                int textCount = 0, actCount = 0;
+                undoableActs.Clear();
+                string undoLabel = null;
+                float undoLabelW = 0;
+                float chipH = KitInk.ControlH(chipFont, (int)(32 * s), s), undoH = KitInk.ControlH(buttonFont, (int)(26 * s), s);
+                float buttonH = KitInk.ControlH(buttonFont, (int)(28 * s), s);
                 ChatMsg prev = null;
                 foreach (var m in Chat)
                 {
@@ -127,8 +186,22 @@ namespace Deskmate
                     var msg = m;
                     if (m.Text.Length > 0)
                     {
+                        textCount++;
                         float inset = m.Fix != null ? 22 * s : 0;
-                        var size = TextRenderer.MeasureText(m.Text, MsgFont, new Size((int)(maxW - 28 * s - inset), int.MaxValue), Wrap);
+                        bool hasFix = m.Fix != null;
+                        MsgMeasure mm;
+                        if (!msgCache.TryGetValue(m, out mm) || mm.HasFix != hasFix || !string.Equals(mm.Text, m.Text, StringComparison.Ordinal))
+                        {
+                            mm = new MsgMeasure
+                            {
+                                Text = m.Text,
+                                HasFix = hasFix,
+                                Size = TextRenderer.MeasureText(m.Text, msgFont, new Size((int)(maxW - 28 * s - inset), int.MaxValue), Wrap),
+                            };
+                        }
+                        mm.Gen = measureGen;
+                        msgCache[m] = mm;
+                        var size = mm.Size;
                         float bw = size.Width + 28 * s + inset, bh = size.Height + 18 * s;
                         it.Bubble = new RectangleF(m.Mine ? w - pad - bw : lead, y, bw, bh);
                         float cy = y + Math.Min(bh, 38 * s) / 2;
@@ -140,22 +213,37 @@ namespace Deskmate
                     for (int k = 0; k < m.Acts.Count; k++)
                     {
                         var a = m.Acts[k];
+                        actCount++;
                         if (y > top) y += 6 * s;
-                        float tw = Math.Min(maxW - 64 * s, TextRenderer.MeasureText(a.Text, ChipFont, Size.Empty, Single).Width);
-                        float cw = tw + 54 * s;
-                        float ch = Ink.TextScale > 1f ? Math.Max(chipH, KitInk.WrapH(ChipText(a), ChipFont, (int)(cw - 48 * s)) + 12 * s) : chipH;
+                        ChipMeasure cm;
+                        if (!chipCache.TryGetValue(a, out cm) || cm.Undone != a.Undone || !string.Equals(cm.Text, a.Text, StringComparison.Ordinal))
+                        {
+                            float tw = Math.Min(maxW - 64 * s, TextRenderer.MeasureText(a.Text, chipFont, Size.Empty, Single).Width);
+                            float cwTmp = tw + 54 * s;
+                            float chTmp = Ink.TextScale > 1f ? Math.Max(chipH, KitInk.WrapH(ChipText(a), chipFont, (int)(cwTmp - 48 * s)) + 12 * s) : chipH;
+                            cm = new ChipMeasure { Text = a.Text, Undone = a.Undone, TextW = tw, ChipH = chTmp };
+                        }
+                        cm.Gen = measureGen;
+                        chipCache[a] = cm;
+                        float cw = cm.TextW + 54 * s;
+                        float ch = cm.ChipH;
                         var chip = new RectangleF(m.Mine ? right - cw : lead, y, cw, ch);
                         it.Chips.Add(chip);
                         y = chip.Bottom;
                         if (island.CanUndo(a))
                         {
+                            undoableActs.Add(a);
                             var act = a;
-                            string label = Lang.T("Batalkan");
-                            float uw = TextRenderer.MeasureText(label, ButtonFont).Width + 22 * s;
+                            if (undoLabel == null)
+                            {
+                                undoLabel = Lang.T("Batalkan");
+                                undoLabelW = TextRenderer.MeasureText(undoLabel, buttonFont).Width + 22 * s;
+                            }
+                            float uw = undoLabelW;
                             bool beside = chip.Right + 6 * s + uw <= right;
                             float ux = beside ? chip.Right + 6 * s : m.Mine ? right - uw : lead;
                             float uy = beside ? chip.Y + (ch - undoH) / 2 : chip.Bottom + 6 * s;
-                            taps.Add(new Tap { Id = "undo" + at + "." + k, Label = label, Rect = new RectangleF(ux, uy, uw, undoH), Act = delegate { island.UndoAct(act); } });
+                            taps.Add(new Tap { Id = "undo" + at + "." + k, Label = undoLabel, Rect = new RectangleF(ux, uy, uw, undoH), Act = delegate { island.UndoAct(act); } });
                             y = Math.Max(y, uy + undoH);
                         }
                     }
@@ -177,13 +265,30 @@ namespace Deskmate
                     items.Add(it);
                     prev = m;
                 }
+                if (msgCache.Count > textCount) PruneMsgCache();
+                if (chipCache.Count > actCount) PruneChipCache();
                 if (island.suruhBusy)
                 {
                     y += 14 * s;
-                    items.Add(new Item { Typing = true, Bubble = new RectangleF(lead, y, 62 * s, 38 * s), Face = new RectangleF(pad, y, 28 * s, 28 * s), Box = new RectangleF(0, y, w, 38 * s) });
+                    typingItem = new Item { Typing = true, Bubble = new RectangleF(lead, y, 62 * s, 38 * s), Face = new RectangleF(pad, y, 28 * s, 28 * s), Box = new RectangleF(0, y, w, 38 * s) };
+                    items.Add(typingItem);
                     y += 38 * s;
                 }
                 contentH = y + 18 * s;
+            }
+
+            void PruneMsgCache()
+            {
+                var stale = new List<ChatMsg>();
+                foreach (var kv in msgCache) if (kv.Value.Gen != measureGen) stale.Add(kv.Key);
+                for (int i = 0; i < stale.Count; i++) msgCache.Remove(stale[i]);
+            }
+
+            void PruneChipCache()
+            {
+                var stale = new List<ChatAct>();
+                foreach (var kv in chipCache) if (kv.Value.Gen != measureGen) stale.Add(kv.Key);
+                for (int i = 0; i < stale.Count; i++) chipCache.Remove(stale[i]);
             }
 
             float ButtonWidth(string label) { return TextRenderer.MeasureText(label, ButtonFont).Width + 24 * Ui; }
@@ -199,8 +304,10 @@ namespace Deskmate
             // Empty: a face, what Deskmate can do, ideas to try
             void LayoutEmpty()
             {
+                if (Chat.Count == 0) { msgCache.Clear(); chipCache.Clear(); }
+                undoableActs.Clear();
                 float s = Ui, w = Width, cx = w / 2;
-                bool ai = Ai.Ready(Ai.Text);
+                bool ai = laidAiReady;
                 float y = FlowInset + Math.Max(20 * s, Height * 0.12f);
                 emptyFace = new RectangleF(cx - 30 * s, y, 60 * s, 60 * s);
                 y += 76 * s;
@@ -305,6 +412,21 @@ namespace Deskmate
                 ScrollTo(end ? MaxScroll : target, false);
             }
 
+            public void RefreshOnActivate()
+            {
+                if (NeedsRelayout()) Relayout();
+            }
+
+            bool NeedsRelayout()
+            {
+                if (laidW != Width || laidH != Height || laidUi != Ui || laidTextScale != Ink.TextScale || laidEnglish != Lang.English || laidH24 != Fmt.H24) return true;
+                if (laidEmpty != Empty || laidBusy != island.suruhBusy || laidHasCleared != (island.chatCleared != null) || laidChatCount != Chat.Count) return true;
+                if (Empty && laidAiReady != Ai.Ready(Ai.Text)) return true;
+                if (!Empty && laidDay != DateTime.Today) return true;
+                for (int i = 0; i < undoableActs.Count; i++) if (!island.CanUndo(undoableActs[i])) return true;
+                return false;
+            }
+
             public void ToEnd() { if (laidW != Width || laidH != Height) Arrange(); ScrollTo(Empty ? 0 : MaxScroll, false); }
 
             public void Clear()
@@ -319,13 +441,10 @@ namespace Deskmate
 
             public void Pulse()
             {
-                foreach (var it in items)
-                {
-                    if (!it.Typing) continue;
-                    var r = On(RectangleF.Union(it.Face, it.Bubble));
-                    r.Inflate(4, 4);
-                    Invalidate(Rectangle.Round(r));
-                }
+                if (typingItem == null) return;
+                var r = On(RectangleF.Union(typingItem.Face, typingItem.Bubble));
+                r.Inflate(4, 4);
+                Invalidate(Rectangle.Round(r));
             }
 
             protected override void OnResize(EventArgs e)

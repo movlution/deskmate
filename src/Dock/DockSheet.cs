@@ -58,6 +58,21 @@ namespace Deskmate
             GraphicsState revealState;
             float revealAlpha;
             bool revealOn;
+            // Start is rebuilt on every press otherwise (window, canvas, GPU glass, frame thread); a kept sheet hides instead
+            protected virtual bool KeepAlive { get { return false; } }
+            bool parked;
+            DateTime parkedUtc = DateTime.MinValue;
+            // Bumped per open, so a deactivation queued by an earlier open cannot close this one
+            int openGen;
+            // Frees the canvas of a sheet left parked, so an idle Start holds no pixel buffer
+            System.Windows.Forms.Timer releaseLater;
+            const int ReleaseAfterMs = 30000;
+            // Reopened this soon after closing: plain fade and rise, the arrival steps already played moments ago
+            const double QuickReopenMs = 2000;
+            // Only opacity and rise change: present the finished frame with a constant alpha instead of repainting it
+            bool fadeOnly, contentDirty;
+            // The canvas holds a complete frame at full strength, so a fade-out can reuse it without painting
+            bool fullFrame;
 
             // Fading out: no more input
             protected bool Leaving { get { return leaving; } }
@@ -109,21 +124,65 @@ namespace Deskmate
             // Sinks and fades, then closes
             public void Dismiss()
             {
-                if (leaving) return;
+                if (leaving || parked) return;
                 if (!Visible || Anim.Reduced || g == null || open.Value < 0.05f) { Finish(); return; }
                 EndArrival();
                 leaving = true;
                 Tune(open, 760, 0.96f);
                 open.Target = 0;
                 lastStep = DateTime.UtcNow;
+                // Prepare the fade buffer on the next frame so closing one sheet cannot delay opening another.
+                fadeOnly = sheetFlyers.Count == 0;
+                if (fadeOnly && (!fullFrame || renderQueued)) contentDirty = true;
                 Animate();
             }
 
             void Finish()
             {
+                if (KeepAlive && !IsDisposed && !dock.IsDisposed && !dock.IsClosing) { Park(); return; }
                 allowClose = true;
                 Close();
                 Dispose();
+            }
+
+            // Hidden with its window, canvas, glass and frame thread kept; the next OpenAt shows it again
+            void Park()
+            {
+                parked = true;
+                parkedUtc = DateTime.UtcNow;
+                leaving = false;
+                fadeOnly = contentDirty = false;
+                pacerActive = false;
+                if (pacer != null) pacer.Done(false);
+                EndArrival();
+                ClearSheetFlyers();
+                squish.Clear();
+                hotId = pressId = null;
+                dragging = false;
+                tipText = null;
+                if (sheetBackdrop != null) sheetBackdrop.HideBackdrop();
+                Hide();
+                if (releaseLater == null)
+                {
+                    releaseLater = new System.Windows.Forms.Timer { Interval = ReleaseAfterMs };
+                    releaseLater.Tick += delegate
+                    {
+                        releaseLater.Stop();
+                        if (parked && !IsDisposed) Free();
+                    };
+                }
+                releaseLater.Stop();
+                releaseLater.Start();
+            }
+
+            // Really closes a kept sheet: its dock is going away
+            public void Destroy()
+            {
+                if (IsDisposed) return;
+                parked = false;
+                allowClose = true;
+                Close();
+                if (!IsDisposed) Dispose();
             }
 
             protected override void OnFormClosing(FormClosingEventArgs e)
@@ -136,18 +195,34 @@ namespace Deskmate
             {
                 pacerActive = false;
                 if (pacer != null) pacer.Stop();
+                if (releaseLater != null) { releaseLater.Dispose(); releaseLater = null; }
                 if (sheetBackdrop != null) { sheetBackdrop.Dispose(); sheetBackdrop = null; }
                 arrive.Dispose();
                 Teardown();
                 Free();
+                p.Dispose();
                 base.OnFormClosed(e);
+            }
+
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing)
+                {
+                    pacerActive = false;
+                    if (pacer != null) pacer.Stop();
+                    if (releaseLater != null) { releaseLater.Dispose(); releaseLater = null; }
+                    if (sheetBackdrop != null) { sheetBackdrop.Dispose(); sheetBackdrop = null; }
+                }
+                base.Dispose(disposing);
             }
 
             // Focus left: close
             protected override void OnDeactivate(EventArgs e)
             {
                 base.OnDeactivate(e);
-                if (!menuOpen && !allowClose) BeginInvoke(new Action(Done));
+                if (menuOpen || allowClose || parked) return;
+                int gen = openGen;
+                BeginInvoke(new Action(delegate { if (gen == openGen && !parked) Done(); }));
             }
 
             protected virtual void Opening(Rectangle mon, int barTop) { }
@@ -176,8 +251,8 @@ namespace Deskmate
 
             protected void RequestRender()
             {
-                if (IsDisposed) return;
-                if (pacerActive && pacer != null) return;
+                if (IsDisposed || parked) return;
+                if (pacerActive && pacer != null) { contentDirty = true; return; }
                 double now = clock.Elapsed.TotalSeconds;
                 if (!renderQueued && (now - lastRenderSec) >= 0.011)
                 {
@@ -219,6 +294,19 @@ namespace Deskmate
             public void OpenAt(Rectangle anchor, Rectangle span, Rectangle mon, int barTop, float sc)
             {
                 var tw = System.Diagnostics.Stopwatch.StartNew();
+                // A kept sheet still fading out turns around where it is; one parked a moment ago skips the arrival steps
+                bool revive = Visible && leaving;
+                bool quick = revive || (parked && (DateTime.UtcNow - parkedUtc).TotalMilliseconds < QuickReopenMs);
+                openGen++;
+                parked = false;
+                leaving = false;
+                fadeOnly = contentDirty = false;
+                if (releaseLater != null) releaseLater.Stop();
+                hotId = pressId = null;
+                tipText = null;
+                dragging = false;
+                menuOpen = false;
+                Tune(open, 420, 0.86f);
                 scale = sc;
                 // Keep Opening's measurements in the same logical coordinates as Render.
                 using (new Ink.LayoutText(true)) Opening(mon, barTop);
@@ -232,19 +320,21 @@ namespace Deskmate
                 int left = Math.Max(mon.Left + (int)(8 * scale), Math.Min(mon.Right - (int)(8 * scale) - pw, want));
                 baseX = left;
                 baseY = Math.Min(barTop, anchor.Top) - (int)(10 * scale) - ph;
-                BeginArrival(pw, ph, mon);
+                if (quick) { EndArrival(); stagePad = 0; }
+                else BeginArrival(pw, ph, mon);
+                fadeOnly = !arrive.Active && !Anim.Reduced;
                 MakeCanvas(pw, ph, stagePad);
-                Bounds = new Rectangle(baseX - stagePad, baseY + Rise() - stagePad, pw + stagePad * 2, ph + stagePad * 2);
                 if (Anim.Reduced) open.Snap(1);
-                else { open.Snap(0.12f); open.Target = 1; }
+                else { if (!revive) open.Snap(0.65f); open.Target = 1; }
                 lastStep = DateTime.UtcNow;
+                Bounds = new Rectangle(baseX - stagePad, baseY + Rise() - stagePad, pw + stagePad * 2, ph + stagePad * 2);
                 double tSetup = tw.Elapsed.TotalMilliseconds;
                 Render();
                 double tRender = tw.Elapsed.TotalMilliseconds;
                 // Position and show the GPU glass backdrop before showing the sheet so frame 0 never flashes transparent
                 SyncSheetBackdrop(baseX - stagePad, baseY + Rise() - stagePad, true);
                 Show();
-                Present();
+                if (sheetBackdrop != null) sheetBackdrop.SyncOrder(Handle);
                 arrive.Restart();
                 double tShow = tw.Elapsed.TotalMilliseconds;
                 if (!Anim.Reduced) Animate();
@@ -314,7 +404,7 @@ namespace Deskmate
                 revealAlpha = p.Alpha;
                 revealState = g.Save();
                 revealOn = true;
-                p.Alpha = revealAlpha * e;
+                p.Alpha = revealAlpha * (0.5f + 0.5f * e);
                 // Whole device pixels: the block moves as one, its text never snaps apart from its plate
                 g.TranslateTransform(0, scale > 0 ? (float)Math.Round(dy * scale) / scale : dy);
             }
@@ -338,6 +428,7 @@ namespace Deskmate
             void OnFrame()
             {
                 if (IsDisposed) return;
+                if (parked) { pacerActive = false; if (pacer != null) pacer.Done(false); return; }
                 double t = clock.Elapsed.TotalSeconds;
                 float dt = (float)Math.Min(0.05, Math.Max(0.001, t - lastT));
                 lastT = t;
@@ -364,7 +455,10 @@ namespace Deskmate
                     return false;
                 }
                 bool more = !leaving && (Animating(dt) || moreSquish || moreFly);
-                Render();
+                // Opened and still: one last paint at full quality, then ordinary renders take over
+                if (fadeOnly && !leaving && open.Settled) fadeOnly = false;
+                if (fadeOnly && !contentDirty && !more && !moreSquish && !moreFly) Present();
+                else Render();
                 return !open.Settled || more || arriving || (leaving && open.Value >= 0.03f);
             }
 
@@ -510,6 +604,8 @@ namespace Deskmate
 
             void MakeCanvas(int w, int hh, int pad)
             {
+                // A kept sheet reopening at the same size keeps its canvas; a wider margin than asked is harmless
+                if (g != null && canvas != null && cw == w && ch == hh && canvasPad >= pad) { ClearSheetFlyers(); return; }
                 Free();
                 cw = w;
                 ch = hh;
@@ -547,18 +643,22 @@ namespace Deskmate
                 Native.DeleteObject(dib);
                 Native.DeleteDC(memDC);
                 g = null;
+                // A parked sheet keeps its window after this, so OnPaint must not reach the freed bitmap
+                canvas = null;
             }
 
             protected void Render()
             {
-                if (g == null || IsDisposed) return;
+                if (g == null || IsDisposed || parked) return;
+                contentDirty = false;
+                fullFrame = false;
                 lastRenderSec = clock.Elapsed.TotalSeconds;
                 hits.Clear();
                 revealOn = false;
                 p.T = dock.Glass ? Ink.Base.OnGlass() : Ink.Base;
                 p.Shadow = dock.Glass && isle != null && GlassRecipe.NeedsShadow(isle.Kind);
                 p.HalfPx = 0.5f / scale;
-                float fade = Ease.Clamp01(open.Value);
+                float fade = fadeOnly ? 1f : Ease.Clamp01(open.Value);
                 p.Alpha = fade;
                 g.ResetTransform();
                 bool moving = !open.Settled || arrive.Active;
@@ -650,6 +750,7 @@ namespace Deskmate
                         popLayer.Draw(g, canvasPad + cw / 2f, canvasPad + ch, pop);
                     }
                 }
+                fullFrame = fade >= 0.999f && !popped && !arrive.Active;
                 Present();
             }
 
@@ -657,13 +758,14 @@ namespace Deskmate
 
             void Present()
             {
-                if (g == null || IsDisposed) return;
+                if (g == null || IsDisposed || parked) return;
                 g.Flush(FlushIntention.Sync);
                 if (!IsHandleCreated || cw <= 0 || ch <= 0) return;
                 var dst = new Native.POINT(baseX - stagePad, baseY + Rise() - stagePad);
                 var size = new Native.SIZE(cw + stagePad * 2, ch + stagePad * 2);
                 var src = new Native.POINT(canvasPad - stagePad, canvasPad - stagePad);
-                var blend = new Native.BLENDFUNCTION { SourceConstantAlpha = 255, AlphaFormat = 1 };
+                byte alpha = fadeOnly ? (byte)Math.Round(255f * Ease.Clamp01(open.Value)) : (byte)255;
+                var blend = new Native.BLENDFUNCTION { SourceConstantAlpha = alpha, AlphaFormat = 1 };
                 Native.UpdateLayeredWindow(Handle, IntPtr.Zero, ref dst, ref size, memDC, ref src, 0, ref blend, Native.ULW_ALPHA);
                 SyncSheetBackdrop(dst.X, dst.Y);
             }

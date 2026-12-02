@@ -32,9 +32,8 @@ namespace Deskmate
             public float Opacity;
         }
 
-        // All surfaces read the same material recipe. The bar is the exception:
-        // it floats over arbitrary window content, so every material gets a
-        // denser tint there than it does on the island.
+        // All surfaces read the same material recipe. The Dock bar shares the
+        // island's compact recipe, and the bar variant is no longer used by the Dock.
         public static Color TintFor(Color veil, bool light, bool liquid, bool panelOrSheet, bool bar = false)
         {
             return GlassRecipe.Tint(liquid ? GlassKind.Liquid : GlassKind.Frost, veil, light, panelOrSheet, bar);
@@ -376,10 +375,6 @@ namespace Deskmate
             float lastMaskBlur = -1, lastMaskSat = -1;
             Color lastMaskTint;
 
-            Rectangle pillRegion;
-            int pillDiameter = -1;
-
-            [DllImport("user32.dll")] static extern int SetWindowRgn(IntPtr hwnd, IntPtr region, bool redraw);
             [DllImport("gdi32.dll")] static extern IntPtr CreateRectRgn(int left, int top, int right, int bottom);
             [DllImport("gdi32.dll")] static extern IntPtr CreateRoundRectRgn(int left, int top, int right, int bottom, int width, int height);
 
@@ -388,26 +383,6 @@ namespace Deskmate
             {
                 if (diameter <= 0) return CreateRectRgn(rect.Left, rect.Top, rect.Right, rect.Bottom);
                 return CreateRoundRectRgn(rect.Left, rect.Top, rect.Right + 1, rect.Bottom + 1, diameter, diameter);
-            }
-
-            void ClipToPill(PillSpec pill, Size size)
-            {
-                var rect = Rectangle.Intersect(new Rectangle(Point.Empty, size),
-                    Rectangle.FromLTRB((int)Math.Floor(pill.X), (int)Math.Floor(pill.Y),
-                        (int)Math.Ceiling(pill.X + pill.W), (int)Math.Ceiling(pill.Y + pill.H)));
-                int diameter = (int)Math.Round(pill.Radius * 2);
-                if (rect == pillRegion && diameter == pillDiameter) return;
-
-                // Composition clips pixels, so give Windows the matching region for mouse input.
-                IntPtr region = CreateClipRegion(rect, diameter);
-                if (region == IntPtr.Zero) return;
-                if (SetWindowRgn(Handle, region, true) == 0)
-                {
-                    Native.DeleteObject(region);
-                    return;
-                }
-                pillRegion = rect;
-                pillDiameter = diameter;
             }
 
             // Set before the first Sync; the backdrop then never takes the pointer, whatever the pixels under it.
@@ -471,8 +446,7 @@ namespace Deskmate
                 GraphicsPath customPath,
                 GraphicsPath customExtra,
                 float scale,
-                string maskKey,
-                bool clipToPill = false)
+                string maskKey)
             {
                 if (disposed || !Available) return;
                 if (!visible || spec.Opacity <= 0.01f || bounds.Width <= 0 || bounds.Height <= 0 || ownerHwnd == IntPtr.Zero)
@@ -482,7 +456,6 @@ namespace Deskmate
                 }
 
                 EnsureCreated();
-                if (clipToPill) ClipToPill(pillList[0], bounds.Size);
 
                 if (lastRootW != bounds.Width || lastRootH != bounds.Height)
                 {

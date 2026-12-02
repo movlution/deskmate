@@ -484,6 +484,23 @@ Describe "Tier 1 Feature Suite: Desktop Pet" {
         Assert-False (& $in 300 500 24 160) "Far away keeps the slow glance"
     }
 
+    It "Backs off automatic chase sampling while the pointer is still near the dock" {
+        $floor = [Drawing.Rectangle]::new(0, 760, 800, 40)
+        $pet = [Activator]::CreateInstance($winType, @([Drawing.Rectangle]::new(0, 0, 800, 800), [single]1, [IntPtr]::Zero, $null))
+        try {
+            $winType.GetField("floor", $flags).SetValue($pet, $floor)
+            $winType.GetField("lane", $flags).SetValue($pet, [Drawing.Rectangle]::new(0, 760, 750, 0))
+            $pointer = $winType.GetField("lastAutoPointer", $flags)
+            $delay = $winType.GetMethod("AutoChaseDelay", $flags)
+            $pointer.SetValue($pet, [Drawing.Point]::new(300, 760))
+            Assert-Equal ($delay.Invoke($pet, @(0.25))) 0.06 "Recently moving near the dock uses the fast interval"
+            Assert-Equal ($delay.Invoke($pet, @(0.75))) 0.12 "A still pointer backs off within the gesture window"
+            $pointer.SetValue($pet, [Drawing.Point]::new(300, 300))
+            Assert-Equal ($delay.Invoke($pet, @(0.75))) 0.25 "Outside the band uses the existing slow interval"
+        }
+        finally { $pet.Dispose() }
+    }
+
     It "Automatic chase does not start during focus or reduced motion and cancels when blocked" {
         $b = New-Brain 7 0 400
         $b.X = 100

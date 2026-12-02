@@ -31,8 +31,26 @@ namespace Deskmate
                 Require(Field(isle, "spareHits").GetValue(isle) != null, "A click on the bare pill must not null the spare hit list");
                 RenderFrame(isle, "The frame after a click on the bare pill renders");
                 RenderFrame(isle, "Frames keep rendering after that click");
+
+                var compactFrame = (Rectangle)Field(isle, "frameRect").GetValue(isle);
+                int compactHeight = (int)Field(isle, "canvasH").GetValue(isle);
+                Field(isle, "canvasTall").SetValue(isle, true);
+                Call(isle, "CreateCanvas");
+                var tall = Field(isle, "canvas").GetValue(isle);
+                Call(isle, "HoldTallCanvas");
+                RenderFrame(isle, "Held tall canvas draws a compact frame");
+                Require(ReferenceEquals(tall, Field(isle, "canvas").GetValue(isle)), "Holding keeps the same tall allocation");
+                Require(((Rectangle)Field(isle, "frameRect").GetValue(isle)).Size == compactFrame.Size, "Holding does not enlarge the presented frame");
+
+                Field(isle, "expanded").SetValue(isle, true);
+                Call(isle, "GrowCanvas");
+                Require(ReferenceEquals(tall, Field(isle, "canvas").GetValue(isle)), "Reopening reuses the held allocation");
+                Field(isle, "expanded").SetValue(isle, false);
+                Call(isle, "HoldTallCanvas");
+                Call(isle, "ReleaseHeldCanvas");
+                Require((int)Field(isle, "canvasH").GetValue(isle) == compactHeight, "Releasing returns to the compact allocation");
             }
-            return "Island hit frame stays paired after a click on the bare pill";
+            return "Island hit frames stay paired and a held tall canvas preserves the compact presentation";
         }
 
         // The same begin, render and abort that Island.Frame runs

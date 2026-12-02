@@ -114,6 +114,7 @@ namespace Deskmate
 
         static readonly object dismissedGate = new object();
         static HashSet<string> dismissed;
+        static bool dismissedDirty;
 
         static string DismissFile { get { return Path.Combine(Settings.Dir, "notif-dismissed.txt"); } }
 
@@ -152,17 +153,21 @@ namespace Deskmate
             {
                 var set = Dismissed;
                 foreach (var n in items) if (set.Add(Sign(n.Id, n.AppId, n.Tag))) changed = true;
-                if (!changed) return;
-                try
+                dismissedDirty |= changed;
+                if (dismissedDirty)
                 {
-                    // Ids are cheap and every one of them can come back, so keep them all
-                    Directory.CreateDirectory(Settings.Dir);
-                    var lines = new List<string>(set);
-                    lines.Sort(StringComparer.Ordinal);
-                    File.WriteAllLines(DismissFile, lines.ToArray());
+                    try
+                    {
+                        Directory.CreateDirectory(Settings.Dir);
+                        string path = DismissFile, temp = path + ".tmp";
+                        File.WriteAllLines(temp, set);
+                        File.Move(temp, path, overwrite: true);
+                        dismissedDirty = false;
+                    }
+                    catch (Exception ex) { Log.Write("notif dismissed write: " + ex.Message); }
                 }
-                catch (Exception ex) { Log.Write("notif dismissed write: " + ex.Message); }
             }
+            if (!changed) return;
             // Action Center is best effort; the local list already dropped it
             ThreadPool.QueueUserWorkItem(delegate
             {
