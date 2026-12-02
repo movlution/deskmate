@@ -36,7 +36,8 @@ namespace Deskmate
                         add(Row(Lang.T("Format jam"), null, Seg(new[] { "14.30", "2.30 pm" }, Fmt.H24 ? 0 : 1, i => island.SetClock24(i == 0))));
                         cap(Lang.T("Sistem"));
                         add(Row(Lang.T("Mulai bersama Windows"), null, StartupSwitch()));
-                        add(Row(Lang.T("Cek versi baru"), Lang.T("Sekali sehari ke GitHub; unduhan hanya saat diminta"), Switch("update.check", true, on => { settings.Set("update.check", on); settings.Save(); })));
+                        add(Row(Lang.T("Cek versi baru"), Lang.T("Sekali sehari ke GitHub; versi baru diunduh di latar kecuali di koneksi berkuota"), Switch("update.check", true, on => { settings.Set("update.check", on); settings.Save(); })));
+                        add(Row(Lang.T("Pasang otomatis"), Lang.T("Versi baru aktif saat Deskmate dibuka ulang"), Switch("update.auto", false, on => { settings.Set("update.auto", on); settings.Save(); })));
                         cap(Lang.T("Data"));
                         add(Row(Lang.T("Folder data"), Settings.Dir, Button(Lang.T("Buka"), false, delegate { try { Process.Start("explorer.exe", "\"" + Settings.Dir + "\""); } catch (Exception) { } })));
                         KitRow io = null;

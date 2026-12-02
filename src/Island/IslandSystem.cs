@@ -305,8 +305,9 @@ namespace Deskmate
                         new ToolStripMenuItem(Lang.T("Hentikan"), null, delegate { StopPrompter(); }) { ShortcutKeyDisplayString = HotkeyText(PrompterStop) },
                     });
                 FillFocusMenu(focusItem);
-                updateItem.Visible = newVersion != null;
-                if (newVersion != null) updateItem.Text = newRebuild && newAsset != null ? Lang.T("Perbarui Deskmate") : Lang.F(newAsset != null ? Lang.T("Perbarui ke Deskmate {0}") : Lang.T("Unduh Deskmate {0}"), newVersion);
+                updateItem.Visible = newVersion != null || UpdateReady;
+                if (UpdateReady) updateItem.Text = Lang.T("Buka ulang untuk memperbarui");
+                else if (newVersion != null) updateItem.Text = newRebuild && newAsset != null ? Lang.T("Perbarui Deskmate") : Lang.F(newAsset != null ? Lang.T("Perbarui ke Deskmate {0}") : Lang.T("Unduh Deskmate {0}"), newVersion);
                 CheckLinks();
                 FillHookItems(hookItem.DropDownItems);
                 kuliaItem.DropDownItems.Clear();

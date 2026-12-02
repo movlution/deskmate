@@ -21,8 +21,10 @@ namespace Deskmate
                 {
                     if (row.IsDisposed) return;
                     bool found = island.newVersion != null;
-                    b.Text = found ? (island.newAsset != null ? Lang.T("Perbarui") : "GitHub") : Lang.T("Cek pembaruan");
-                    b.Primary = found;
+                    b.Text = island.UpdateReady ? Lang.T("Buka ulang")
+                        : found ? (island.newAsset != null ? Lang.T("Perbarui") : "GitHub")
+                        : Lang.T("Cek pembaruan");
+                    b.Primary = found || island.UpdateReady;
                     b.Enabled = !island.checking && !island.updating;
                     b.Width = TextRenderer.MeasureText(b.Text, b.Font).Width + (int)(32 * Ui);
                     row.Detail = island.UpdateText();

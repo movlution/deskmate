@@ -102,6 +102,7 @@ Semua kunci di `%APPDATA%\Deskmate\settings.ini` (ubah saat Deskmate tidak berja
 | `agent.done` | `0` | Berapa kali agen selesai tanpa gagal; dipakai pencapaian **Agen pertama selesai** |
 | `ach.init`, `ach.<id>` | kosong | Penanda pencapaian sudah dicatat, dan tanggal tiap pencapaian (`yyyy-MM-dd`, atau `lama` bila sudah benar sebelum fitur ada). `<id>`: `task1`, `task10`, `focus1`, `streak3`, `streak7`, `level5`, `level10`, `agent1` |
 | `update.check` | `1` | Cek versi baru sekali sehari |
+| `update.auto` | `0` | Pasang pembaruan yang sudah diunduh di latar secara otomatis tanpa buka ulang langsung; versi baru aktif saat Deskmate dibuka ulang |
 | `accent` | tidak ada (Ungu tenang `#AE9DEB`) | Warna aksen, misalnya `#8FB1E6`; kosong untuk Grafit (monokrom); `album` mengambil warna dari sampul lagu yang diputar. Preset jenuh dari versi lama dipindah otomatis ke versi tenangnya saat Deskmate dibuka |
 | `wall.sync` | `0` | Kaca notch, dock, dan kartu diwarnai dari wallpaper; Bening paling tembus pandang, Frost paling pekat; dock punya inti solid dan tepi tembus pandang agar latar belakang samar terlihat; perubahan wallpaper ikut terdeteksi; aksen ikut wallpaper selama `accent` belum diatur atau kosong; mati saat warna sendiri dipakai |
 | `monitor` | kosong | Monitor pilihan untuk island; kosong berarti monitor utama. Jika monitor pilihan dicabut, island kembali sementara ke monitor utama tanpa melupakan pilihan. |

@@ -207,7 +207,7 @@ namespace Deskmate
             en.Add("Tambah aplikasi", "Add app");
             en.Add("Island menyingkir atau diam saat aplikasinya di depan", "The island hides or stays quiet while the app is in front");
             en.Add("Salin jalur", "Copy path");
-            en.Add("Sekali sehari ke GitHub; unduhan hanya saat diminta", "Once a day to GitHub; downloads only when you ask");
+            en.Add("Sekali sehari ke GitHub; versi baru diunduh di latar kecuali di koneksi berkuota", "Once a day to GitHub; new versions download in the background except on metered connections");
             en.Add("Selang minum", "Drink every");
             en.Add("Selang peregangan", "Stretch every");
             en.Add("Sembunyikan", "Hide");

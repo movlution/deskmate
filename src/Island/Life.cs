@@ -86,7 +86,7 @@ namespace Deskmate
             StartUpdateCheck();
         }
 
-        // Daily release check; never downloads anything
+        // Daily release check; stages new versions in the background
         public const string AppVersion = "2.26.1";
         string newVersion, newUrl;
         bool newRebuild, checking, checkFailed;
@@ -105,7 +105,7 @@ namespace Deskmate
         // Newer tag, or same tag rebuilt
         void CheckUpdate(bool manual)
         {
-            if (checking || updating) return;
+            if (checking || updating || appliedPendingRestart) return;
             checking = true;
             ThreadPool.QueueUserWorkItem(delegate
             {
@@ -139,9 +139,9 @@ namespace Deskmate
                         newAsset = release.Asset;
                         newDigest = release.Digest;
                         newRebuild = rebuild;
-                        if (first && !manual) ShowInfo(Ink.IcoRefresh, rebuild ? Lang.T("Pembaruan Deskmate tersedia") : Lang.F("Deskmate {0} tersedia", tag), Lang.T("tray › Perbarui"), true);
+                        StageUpdate(first && !manual);
                     }
-                    else if (ok) newVersion = newUrl = newAsset = newDigest = null;
+                    else if (ok) newVersion = newUrl = newAsset = newDigest = stagedDigest = null;
                     if (UpdateChanged != null) UpdateChanged();
                 });
             });
@@ -151,9 +151,14 @@ namespace Deskmate
         // Status line for Settings › About
         string UpdateText()
         {
+            if (appliedPendingRestart) return Lang.F("Deskmate {0} terpasang, aktif setelah dibuka ulang", newVersion);
             if (updating) return Lang.T("Mengunduh pembaruan");
             if (checking) return Lang.T("Memeriksa GitHub");
-            if (newVersion != null) return newRebuild ? Lang.F("Build baru Deskmate {0} tersedia", newVersion) : Lang.F("Deskmate {0} tersedia", newVersion);
+            if (newVersion != null)
+            {
+                if (stagedDigest != null && stagedDigest == newDigest) return Lang.F("Deskmate {0} siap dipasang", newVersion);
+                return newRebuild ? Lang.F("Build baru Deskmate {0} tersedia", newVersion) : Lang.F("Deskmate {0} tersedia", newVersion);
+            }
             if (checkFailed) return Lang.T("GitHub tidak terjangkau");
             if (checkedUtc != DateTime.MinValue) return Lang.F("Sudah terbaru · dicek {0}", Fmt.Hm(checkedUtc.ToLocalTime()));
             return Lang.T("Dicocokkan lewat SHA-256 dengan rilis di GitHub");
