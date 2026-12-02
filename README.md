@@ -4,11 +4,13 @@
 
 Dynamic island dan dock untuk Windows. Lihat musik, notifikasi, jadwal, dan tugas dari desktop.
 
-[**Unduh installer**](https://github.com/movlution/deskmate/releases/latest/download/Deskmate-Setup.exe) · [EXE portable](https://github.com/movlution/deskmate/releases/latest/download/Deskmate.exe) · [Catatan rilis](https://github.com/movlution/deskmate/releases/latest)
+[**Unduh installer**](https://github.com/movlution/deskmate/releases/latest/download/Deskmate-Setup.exe) · [EXE portable](https://github.com/movlution/deskmate/releases/latest/download/Deskmate-app.exe) · [Catatan rilis](https://github.com/movlution/deskmate/releases/latest)
 
 Jalankan installer, lalu arahkan kursor ke island di tepi atas layar. Mendukung Windows 10 versi 2004 ke atas dan Windows 11 (64-bit).
 
-Installer memasang Deskmate untuk akun Anda saja di `%LOCALAPPDATA%\Programs\Deskmate`, tanpa izin admin, dan update di dalam aplikasi tetap berjalan. Copot lewat **Settings → Apps**: hook agent, statusline, dan autostart ikut dibersihkan, dan Anda bisa memilih menyimpan atau menghapus data di `%APPDATA%\Deskmate`. Versi portable tetap bisa dipakai; jangan hapus EXE-nya sebelum menutup Deskmate dan menjalankan `Deskmate.exe --uninstall`.
+Installer memasang Deskmate untuk akun kamu di `%LOCALAPPDATA%\Programs\Deskmate`. Jika .NET 10 Desktop Runtime (x64) belum tersedia, installer menawarkan unduhan dari Microsoft dan Windows meminta izin admin untuk memasang runtime. Versi portable juga membutuhkan runtime yang sama. Untuk pindah dari Deskmate 2.26.0 atau lebih lama, jalankan installer dari halaman rilis.
+
+Copot lewat **Settings → Apps** agar Deskmate juga membersihkan hook agent, statusline, dan autostart. Kamu bisa memilih menyimpan atau menghapus data di `%APPDATA%\Deskmate`. Untuk versi portable, simpan unduhan sebagai `Deskmate.exe`. Tutup Deskmate dan jalankan `Deskmate.exe --uninstall` sebelum menghapus EXE.
 
 ## Fitur utama
 
@@ -23,7 +25,9 @@ Installer memasang Deskmate untuk akun Anda saja di `%LOCALAPPDATA%\Programs\Des
 
 ## Build sendiri
 
-Butuh Windows 10/11 64-bit dan .NET 10 SDK (atau cukup jalankan installer yang sudah membundel runtime .NET 10 LTS secara self-contained). Jalankan `build.cmd` untuk menghasilkan `Deskmate.exe` (`.NET 10 LTS + SkiaSharp`). Untuk installer, pasang Inno Setup 6 (`winget install JRSoftware.InnoSetup`) lalu jalankan `build-installer.cmd`; hasilnya `release\Deskmate-Setup.exe`.
+Butuh Windows 10/11 64-bit dan .NET 10 SDK. Jalankan `build.cmd` untuk menghasilkan `Deskmate.exe` (`.NET 10 LTS + SkiaSharp`). Untuk installer, pasang Inno Setup 6 (`winget install JRSoftware.InnoSetup`) lalu jalankan `build-installer.cmd`. Hasilnya ada di `release\Deskmate-Setup.exe`.
+
+Untuk rilis pertama yang memakai runtime sistem, gunakan versi yang lebih baru dari 2.26.0. Unggah `Deskmate-Setup.exe` dan salinan EXE dengan nama `Deskmate-app.exe`. Pakai nama aset yang sama di `SHA256SUMS.txt`. Saat pengguna versi 2.26.0 atau sebelumnya memilih **Perbarui**, Deskmate membuka halaman rilis agar pengguna bisa memasang runtime lewat installer.
 
 ## Struktur
 
@@ -41,7 +45,7 @@ Butuh Windows 10/11 64-bit dan .NET 10 SDK (atau cukup jalankan installer yang s
   - `Resources/` — ikon, atlas gambar, manifest, dan font yang di-embed.
 - `tests/` — harness E2E PowerShell 7 (`pwsh`), suite tier 1–4, `checks/` (regression check terkompilasi), `stress/`, dan `render/`.
 - `docs/` — panduan fitur, pengaturan, integrasi, dan privasi; catatan rilis ada di `docs/rilis/`.
-- `Deskmate.csproj`, `build.cmd` — kompilasi `.NET 10 LTS` (`net10.0-windows10.0.19041.0`) + `SkiaSharp` single-file self-contained.
+- `Deskmate.csproj`, `build.cmd` menghasilkan EXE single-file framework-dependent dengan `.NET 10 LTS` (`net10.0-windows10.0.19041.0`) dan `SkiaSharp`.
 - `installer/Deskmate.iss`, `build-installer.cmd` — installer per-user (Inno Setup 6); `src/App/Lifecycle.cs` berisi `--quit`, `--adopt`, dan `--uninstall` yang dipanggil installer; uninstall juga mengembalikan banner dan bunyi notifikasi Windows yang dimatikan Deskmate.
 - `TEST_INFRA.md` — spesifikasi harness pengujian.
 

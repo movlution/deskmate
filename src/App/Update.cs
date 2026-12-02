@@ -15,7 +15,7 @@ namespace Deskmate
     {
         const string ReleaseRoot = "https://github.com/movlution/deskmate/releases/";
         const string LatestApi = "https://api.github.com/repos/movlution/deskmate/releases/latest";
-        const string ExeAsset = "Deskmate.exe";
+        const string ExeAsset = "Deskmate-app.exe";
         const long AssetMax = 1024L * 1024 * 1024;
         string newAsset, newDigest;
         bool updating;
@@ -107,7 +107,7 @@ namespace Deskmate
                     return release;
                 }
             }
-            Log.Write("update: no verified Deskmate.exe checksum (manifest status " + sums.Status + ")");
+            Log.Write("update: no verified " + ExeAsset + " checksum (manifest status " + sums.Status + ")");
             return release;
         }
 
@@ -167,7 +167,7 @@ namespace Deskmate
             string hash = null;
             try
             {
-            // Straight to disk, hashed on the way: the self-contained exe is too big to hold in memory twice
+            // Stream the download so memory use stays bounded regardless of asset size.
             using (var req = new HttpRequestMessage(HttpMethod.Get, url))
             {
                 req.Headers.TryAddWithoutValidation("User-Agent", "Deskmate/" + AppVersion);

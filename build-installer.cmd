@@ -1,11 +1,11 @@
 @echo off
-rem Builds release\Deskmate-Setup.exe: the per-user installer around .NET 10 LTS + SkiaSharp Deskmate.exe (Inno Setup 6)
-rem Optional: build-installer.cmd [Deskmate.exe to package]   (default: publishes .NET 10 LTS single-file self-contained)
+rem Builds release\Deskmate-Setup.exe: the per-user installer around .NET 10 LTS + SkiaSharp Deskmate.exe, which downloads the .NET 10 Desktop Runtime when missing (Inno Setup 6)
+rem Optional: build-installer.cmd [Deskmate.exe to package]   (default: publishes .NET 10 LTS single-file, framework-dependent)
 setlocal
 set ROOT=%~dp0
 set EXE=%~1
 if "%EXE%"=="" (
-  dotnet publish "%ROOT%Deskmate.csproj" -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=false -o "%ROOT%obj\publish-net10" || exit /b 1
+  dotnet publish "%ROOT%Deskmate.csproj" -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o "%ROOT%obj\publish-net10" || exit /b 1
   set EXE=%ROOT%obj\publish-net10\Deskmate.exe
 )
 

@@ -1,8 +1,7 @@
 @echo off
-rem Builds Deskmate.exe on .NET 10 LTS + SkiaSharp (win-x64 self-contained single-file)
+rem Builds Deskmate.exe on .NET 10 LTS + SkiaSharp (win-x64 single-file, framework-dependent)
+rem Needs the .NET 10 Desktop Runtime on the machine; the installer offers to download it
 rem Optional: build.cmd [output.exe] [extra source file]
-rem Uncompressed on purpose: compressed assemblies are unpacked into private memory at start (~60 MB more RAM);
-rem uncompressed ones are mapped from the file. The installer compresses the exe anyway.
 setlocal
 set ROOT=%~dp0
 set DEST_FILE=%~1
@@ -12,7 +11,7 @@ for %%I in ("%DEST_FILE%") do set DEST_DIR=%%~dpI
 if not "%~2"=="" goto :extra
 
 dotnet build "%ROOT%Deskmate.csproj" -c Release || exit /b 1
-dotnet publish "%ROOT%Deskmate.csproj" -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=false -o "%ROOT%obj\publish-net10" || exit /b 1
+dotnet publish "%ROOT%Deskmate.csproj" -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o "%ROOT%obj\publish-net10" || exit /b 1
 if not exist "%DEST_DIR%" mkdir "%DEST_DIR%" >nul 2>&1
 copy /Y "%ROOT%obj\publish-net10\Deskmate.exe" "%DEST_FILE%" >nul || exit /b 1
 echo Build OK: %DEST_FILE%

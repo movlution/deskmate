@@ -8,6 +8,9 @@ namespace Deskmate
     {
         static void AddWhatsNew(Dictionary<string, string> en)
         {
+            // What's new 2.26.1
+            AddOnce(en, "Unduhan jauh lebih kecil", "Much smaller downloads");
+            AddOnce(en, "Deskmate kini memakai .NET 10 Desktop Runtime yang terpasang di Windows, jadi installer dan pembaruan jauh lebih ringan. Installer menawarkan unduhan runtime dari Microsoft bila belum ada.", "Deskmate now uses the .NET 10 Desktop Runtime installed in Windows, so the installer and updates are much lighter. The installer offers to download the runtime from Microsoft if it is missing.");
             // What's new 2.26.0
             AddOnce(en, "Pin Dock ikut taskbar Windows", "Dock pins follow the Windows taskbar");
             AddOnce(en, "Sematkan, lepas, atau urutkan aplikasi di taskbar Windows dan Dock ikut berubah, termasuk aplikasi Store. Atur lewat Ikuti taskbar Windows.", "Pin, unpin, or reorder apps on the Windows taskbar and the Dock follows, Store apps included. Set it with Follow the Windows taskbar.");

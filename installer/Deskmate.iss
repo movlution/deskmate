@@ -1,6 +1,6 @@
 ; Deskmate per-user installer (Inno Setup 6)
-; Installs to %LOCALAPPDATA%\Programs\Deskmate: no admin prompt, and the in-app updater
-; can still swap Deskmate.exe in place. Build with build-installer.cmd.
+; Installs to %LOCALAPPDATA%\Programs\Deskmate so the updater can swap Deskmate.exe in place.
+; Only the Microsoft Desktop Runtime installer needs elevation. Build with build-installer.cmd.
 
 #ifndef SourceExe
   #define SourceExe AddBackslash(SourcePath) + "..\Deskmate.exe"
@@ -115,6 +115,18 @@ id.UninstallRunning=Deskmate belum tertutup, jadi hook agent dan autostart mungk
 en.UninstallRunning=Deskmate did not close, so agent hooks and autostart may remain. Quit Deskmate and run the uninstaller again if needed.
 id.PurgeData=Hapus juga data Deskmate (pengaturan, catatan, Ingatan, pet) di:%n%1%n%nData yang dihapus tidak bisa dikembalikan.
 en.PurgeData=Also delete Deskmate's data (settings, notes, Ingatan, pets) in:%n%1%n%nDeleted data cannot be recovered.
+id.RuntimePrompt=Deskmate perlu .NET 10 Desktop Runtime (x64) dari Microsoft. Unduhannya gratis dan berukuran sekitar 60 MB.%n%nUnduh dan pasang sekarang?
+en.RuntimePrompt=Deskmate needs the .NET 10 Desktop Runtime (x64) from Microsoft. The download is free and about 60 MB.%n%nDownload and install it now?
+id.RuntimeManual=Unduh .NET 10 Desktop Runtime (x64) dari %1. Setelah memasangnya, jalankan lagi pemasangan Deskmate.
+en.RuntimeManual=Download the .NET 10 Desktop Runtime (x64) from %1. After installing it, run Deskmate Setup again.
+id.RuntimeDownloadTitle=Mengunduh .NET 10 Desktop Runtime
+en.RuntimeDownloadTitle=Downloading the .NET 10 Desktop Runtime
+id.RuntimeDownloadDesc=Setelah unduhan selesai, Windows akan meminta izin memasang runtime.
+en.RuntimeDownloadDesc=After the download, Windows will ask for permission to install the runtime.
+id.RuntimeDownloadFailed=Unduhan .NET 10 Desktop Runtime gagal. Periksa koneksi internet kamu dan coba lagi, atau unduh dari %1.
+en.RuntimeDownloadFailed=The .NET 10 Desktop Runtime download failed. Check your internet connection and try again, or download it from %1.
+id.RuntimeInstallFailed=.NET 10 Desktop Runtime (x64) belum terpasang. Coba lagi dan izinkan pemasangan saat Windows meminta konfirmasi, atau unduh dari %1.
+en.RuntimeInstallFailed=The .NET 10 Desktop Runtime (x64) is missing. Try again and allow the installation when Windows prompts, or download it from %1.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:DesktopIcon}"; Flags: unchecked
@@ -151,12 +163,139 @@ Type: dirifempty; Name: "{app}"
 [Code]
 const
   StillRunning = 2;
+  RuntimeDownloadUrl = 'https://aka.ms/dotnet/10.0/windowsdesktop-runtime-win-x64.exe';
+  RuntimePageUrl = 'https://dotnet.microsoft.com/download/dotnet/10.0';
+  RuntimeInstaller = 'windowsdesktop-runtime-win-x64.exe';
+  DesktopRuntimePath = 'shared\Microsoft.WindowsDesktop.App\';
+  DotnetRegistryKey = 'SOFTWARE\dotnet\Setup\InstalledVersions\x64';
+
+var
+  RuntimeDownloadApproved: Boolean;
+  RuntimeDownloadPage: TDownloadWizardPage;
+
+function HasDesktopRuntimeAt(const DotnetPath: String): Boolean;
+var
+  Entry: TFindRec;
+begin
+  Result := False;
+  if FindFirst(AddBackslash(DotnetPath) + DesktopRuntimePath + '10.*', Entry) then
+  try
+    repeat
+      Result := (Entry.Attributes and FILE_ATTRIBUTE_DIRECTORY) <> 0;
+    until Result or not FindNext(Entry);
+  finally
+    FindClose(Entry);
+  end;
+end;
+
+function HasDesktopRuntime: Boolean;
+var
+  InstallLocation: String;
+begin
+  Result := HasDesktopRuntimeAt(ExpandConstant('{commonpf64}\dotnet'));
+  if Result then
+    Exit;
+  if RegQueryStringValue(HKLM64, DotnetRegistryKey, 'InstallLocation', InstallLocation) then
+    if InstallLocation <> '' then
+      Result := HasDesktopRuntimeAt(InstallLocation);
+end;
+
+function InitializeSetup: Boolean;
+var
+  Code: Integer;
+begin
+  Result := True;
+  if WizardSilent or HasDesktopRuntime then
+    Exit;
+  RuntimeDownloadApproved := MsgBox(ExpandConstant('{cm:RuntimePrompt}'), mbConfirmation, MB_YESNO) = IDYES;
+  Result := RuntimeDownloadApproved;
+  if not Result then
+  begin
+    MsgBox(FmtMessage(CustomMessage('RuntimeManual'), [RuntimePageUrl]), mbInformation, MB_OK);
+    if not ShellExec('', RuntimePageUrl, '', '', SW_SHOWNORMAL, ewNoWait, Code) then
+      Log('Could not open the .NET download page: ' + SysErrorMessage(Code));
+  end;
+end;
+
+procedure InitializeWizard;
+begin
+  if RuntimeDownloadApproved then
+  begin
+    RuntimeDownloadPage := CreateDownloadPage(CustomMessage('RuntimeDownloadTitle'), CustomMessage('RuntimeDownloadDesc'), nil);
+    RuntimeDownloadPage.ShowBaseNameInsteadOfUrl := True;
+  end;
+end;
+
+function InstallDesktopRuntime: String;
+var
+  Params: String;
+  Code: Integer;
+begin
+  Result := '';
+  try
+    if WizardSilent then
+      DownloadTemporaryFile(RuntimeDownloadUrl, RuntimeInstaller, '', nil)
+    else
+    begin
+      RuntimeDownloadPage.Clear;
+      RuntimeDownloadPage.Add(RuntimeDownloadUrl, RuntimeInstaller, '');
+      RuntimeDownloadPage.Show;
+      try
+        RuntimeDownloadPage.Download;
+      finally
+        RuntimeDownloadPage.Hide;
+      end;
+    end;
+  except
+    Log(GetExceptionMessage);
+    Result := FmtMessage(CustomMessage('RuntimeDownloadFailed'), [RuntimePageUrl]);
+    Exit;
+  end;
+
+  if WizardSilent then
+    Params := '/install /quiet /norestart'
+  else
+    Params := '/install /passive /norestart';
+
+  if ShellExec('', ExpandConstant('{tmp}\' + RuntimeInstaller), Params, '', SW_SHOWNORMAL, ewWaitUntilTerminated, Code) then
+    Log('.NET Desktop Runtime installer exit code: ' + IntToStr(Code))
+  else
+    Log('Could not start the .NET Desktop Runtime installer: ' + SysErrorMessage(Code));
+
+  if not HasDesktopRuntime then
+    Result := FmtMessage(CustomMessage('RuntimeInstallFailed'), [RuntimePageUrl]);
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+var
+  ErrorText: String;
+begin
+  Result := True;
+  { The ready page is disabled. The desktop shortcut task keeps this page available. }
+  if (CurPageID <> wpSelectTasks) or not RuntimeDownloadApproved or HasDesktopRuntime then
+    Exit;
+
+  ErrorText := InstallDesktopRuntime;
+  Result := ErrorText = '';
+  if not Result and not RuntimeDownloadPage.AbortedByUser then
+    MsgBox(ErrorText, mbError, MB_OK);
+end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Code: Integer;
 begin
   Result := '';
+  if not HasDesktopRuntime then
+  begin
+    if WizardSilent then
+      Result := InstallDesktopRuntime
+    else
+      Result := FmtMessage(CustomMessage('RuntimeManual'), [RuntimePageUrl]);
+    if Result <> '' then
+      Exit;
+  end;
+
   { The new copy closes whatever version is running, through the island's own Quit path }
   ExtractTemporaryFile('Deskmate.exe');
   if Exec(ExpandConstant('{tmp}\Deskmate.exe'), '--quit', '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = StillRunning) then

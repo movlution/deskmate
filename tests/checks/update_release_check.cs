@@ -19,15 +19,16 @@ namespace Deskmate
         {
             var old = new Version(2, 17, 1);
             var current = new Version(2, 21, 0);
-            string metadata = "{\"tag_name\":\"v2.21.0\",\"html_url\":\"" + Tag + "\",\"assets\":[{\"name\":\"Deskmate.exe\"," +
-                "\"browser_download_url\":\"" + Download + "Deskmate.exe\",\"digest\":\"sha256:" + Digest +
+            string metadata = "{\"tag_name\":\"v2.21.0\",\"html_url\":\"" + Tag + "\",\"assets\":[{\"name\":\"Deskmate-app.exe\"," +
+                "\"browser_download_url\":\"" + Download + "Deskmate-app.exe\",\"digest\":\"sha256:" + Digest +
                 "\",\"updated_at\":\"2026-11-27T01:56:59Z\"}]}";
             var api = Island.FindUpdateRelease(current, (url, follow) =>
             {
                 Assert(url == Api && !follow, "Usable API metadata should need only one request");
                 return new WebResult { Status = 200, Body = metadata };
             });
-            Assert(api.Version == current && api.Digest == Digest && api.Uploaded > DateTime.MinValue, "API should preserve same-version rebuild metadata");
+            Assert(api.Version == current && api.Asset == Download + "Deskmate-app.exe" &&
+                   api.Digest == Digest && api.Uploaded > DateTime.MinValue, "API should preserve same-version rebuild metadata");
 
             foreach (int status in new[] { 0, 200, 403, 429 })
             {
@@ -40,17 +41,18 @@ namespace Deskmate
                         return new WebResult { Status = 302, Location = Tag };
                     }
                     Assert(url == Download + "SHA256SUMS.txt" && follow, "Look up the checksum for the pinned release");
-                    return new WebResult { Status = 200, Body = new string('b', 64) + "  Deskmate-Setup.exe\r\n" + Digest.ToUpperInvariant() + "  Deskmate.exe\r\n" };
+                    return new WebResult { Status = 200, Body = new string('b', 64) + "  Deskmate-Setup.exe\r\n" + Digest.ToUpperInvariant() + "  *Deskmate-app.exe\r\n" };
                 });
-                Assert(fallback.Version == current && fallback.Url == Tag && fallback.Asset == Download + "Deskmate.exe" &&
+                Assert(fallback.Version == current && fallback.Url == Tag && fallback.Asset == Download + "Deskmate-app.exe" &&
                        fallback.Digest == Digest, "Resolve a verified update when the API is unavailable or invalid");
             }
 
             var manual = Island.FindUpdateRelease(old, (url, follow) =>
             {
-                if (url == Api) return new WebResult { Status = 200, Body = metadata.Replace(Digest, new string('z', 64)) };
+                if (url == Api) return new WebResult { Status = 200, Body = metadata.Replace("Deskmate-app.exe", "Deskmate.exe") };
                 Assert(url == Download + "SHA256SUMS.txt", "Try the manifest when the API has no usable checksum");
-                return new WebResult { Status = 200, Body = Digest + "  Deskmate-Setup.exe\n" + new string('z', 64) + "  Deskmate.exe" };
+                return new WebResult { Status = 200, Body = Digest + "  Deskmate-Setup.exe\n" +
+                    new string('z', 64) + "  Deskmate-app.exe\n" + Digest + "  Deskmate.exe" };
             });
             Assert(manual.Url == Tag && manual.Asset == null && manual.Digest == null, "Offer the official page when verification metadata is unavailable");
 

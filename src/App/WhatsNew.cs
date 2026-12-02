@@ -20,6 +20,14 @@ namespace Deskmate
         {
             new Note
             {
+                Version = "2.26.1",
+                Items = new[]
+                {
+                    new[] { "Unduhan jauh lebih kecil", "Deskmate kini memakai .NET 10 Desktop Runtime yang terpasang di Windows, jadi installer dan pembaruan jauh lebih ringan. Installer menawarkan unduhan runtime dari Microsoft bila belum ada.", "" },
+                },
+            },
+            new Note
+            {
                 Version = "2.26.0",
                 Items = new[]
                 {
