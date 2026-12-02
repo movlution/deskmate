@@ -238,6 +238,7 @@ namespace Deskmate
             internal void MinimizeWindow(IntPtr window)
             {
                 bool queued = Toggling(window, true);
+                if (pendingOutline == window) CancelOpeningOutline();
                 if (WindowMotionEnabled && !queued) DockWindowFrame.Update(watch.Find(window));
                 SetToggle(window, false);
                 // A restore is still on its way: IsIconic says minimized, but the window is coming back

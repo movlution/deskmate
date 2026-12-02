@@ -79,9 +79,9 @@ namespace Deskmate
                     foreach (var f in Clipboard.GetFileDropList()) files.Add(f);
                     AddToShelf(files);
                 }
-                else if (Clipboard.ContainsImage())
+                else if (Clipboard.ContainsImage() || Clipboard.ContainsData("PNG"))
                 {
-                    using (var img = Clipboard.GetImage())
+                    using (var img = ClipBitmap(Clipboard.GetDataObject()))
                     {
                         if (img == null) return;
                         string dir = ShotsTemp();

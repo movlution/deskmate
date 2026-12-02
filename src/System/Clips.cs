@@ -101,7 +101,7 @@ namespace Deskmate
             {
                 if (hasBitmap)
                 {
-                    using (var bitmap = data.GetData(DataFormats.Bitmap, true) as Bitmap)
+                    using (var bitmap = ClipBitmap(data))
                         if (bitmap != null)
                         {
                             if (ClipsOn) RecordImageClip(bitmap, sequence);
@@ -131,6 +131,23 @@ namespace Deskmate
             clips.Insert(0, new ClipItem { Id = ++clipId, Text = text, Utc = DateTime.UtcNow });
             if (clips.Count > ClipMax) clips.RemoveRange(ClipMax, clips.Count - ClipMax);
             if (expanded && (page == PageHome || (page == PageShelf && shelfSeg == 1 && !showImageClips))) Kick();
+        }
+
+        // Snipping Tool renders Bitmap on demand and .NET 10 reads it back as null; its PNG copy still decodes
+        static Bitmap ClipBitmap(IDataObject data)
+        {
+            var bitmap = data.GetData(DataFormats.Bitmap, true) as Bitmap;
+            if (bitmap != null || !data.GetDataPresent("PNG", false)) return bitmap;
+            object png = data.GetData("PNG", false);
+            var bytes = png as byte[];
+            using (var stream = bytes != null ? new MemoryStream(bytes) : png as MemoryStream)
+            {
+                if (stream == null || !AllowedClipPng(stream)) return null;
+                stream.Position = 0;
+                // Detached copy: a Bitmap read from a stream needs that stream for its whole life
+                try { using (var decoded = new Bitmap(stream)) return new Bitmap(decoded); }
+                catch (ArgumentException) { return null; } // Clipboard data can be malformed.
+            }
         }
 
         static bool AllowedClipPng(MemoryStream stream)

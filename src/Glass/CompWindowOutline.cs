@@ -18,6 +18,8 @@ namespace Deskmate
 
             [DllImport("dwmapi.dll")]
             static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+            [DllImport("user32.dll")]
+            static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint key, byte alpha, uint flags);
 
             DesktopWindowTarget target;
             ContainerVisual root;
@@ -31,18 +33,28 @@ namespace Deskmate
                 lifetime.Tick += delegate { Hide(); };
             }
 
+            protected override void WndProc(ref Message m)
+            {
+                const int WmNcHitTest = 0x0084;
+                if (m.Msg == WmNcHitTest) { m.Result = (IntPtr)(-1); return; }
+                if (m.Msg == Native.WM_MOUSEACTIVATE) { m.Result = (IntPtr)Native.MA_NOACTIVATE; return; }
+                base.WndProc(ref m);
+            }
+
             void CreateSurface()
             {
-                const int WsDisabled = 0x08000000, TransitionsForcedDisabled = 3;
+                const int TransitionsForcedDisabled = 3;
                 CreateHandle(new CreateParams
                 {
                     Caption = "Deskmate Window Outline",
-                    Style = Native.WS_POPUP | WsDisabled,
-                    ExStyle = Native.WS_EX_NOREDIRECTIONBITMAP | Native.WS_EX_TOOLWINDOW |
+                    Style = Native.WS_POPUP,
+                    ExStyle = Native.WS_EX_NOREDIRECTIONBITMAP | Native.WS_EX_LAYERED | Native.WS_EX_TOOLWINDOW |
                         Native.WS_EX_NOACTIVATE | Native.WS_EX_TRANSPARENT | Native.WS_EX_TOPMOST,
                     Width = 1,
                     Height = 1
                 });
+                // WS_EX_TRANSPARENT requires WS_EX_LAYERED so Windows hit-testing passes clicks through to the dock.
+                SetLayeredWindowAttributes(Handle, 0, 255, 2);
                 int disabled = 1;
                 DwmSetWindowAttribute(Handle, TransitionsForcedDisabled, ref disabled, 4);
                 target = CreateWindowTarget(Handle);

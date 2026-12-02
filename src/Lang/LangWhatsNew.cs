@@ -13,6 +13,8 @@ namespace Deskmate
             AddOnce(en, "Sematkan, lepas, atau urutkan aplikasi di taskbar Windows dan Dock ikut berubah, termasuk aplikasi Store. Atur lewat Ikuti taskbar Windows.", "Pin, unpin, or reorder apps on the Windows taskbar and the Dock follows, Store apps included. Set it with Follow the Windows taskbar.");
             AddOnce(en, "Atur urutan ikon Dock", "Arrange Dock icons");
             AddOnce(en, "Seret ikon ke posisi baru, termasuk aplikasi yang sedang terbuka, klik kanan lalu Geser ke kiri atau Geser ke kanan, atau tekan Ctrl+panah saat memilih dengan Win+T.", "Drag an icon to a new spot, open apps included, right-click and choose Move left or Move right, or press Ctrl+arrow while choosing with Win+T.");
+            AddOnce(en, "Klik Dock tetap cepat", "Dock clicks stay quick");
+            AddOnce(en, "Klik ikon Dock berkali-kali untuk membuka dan menutup aplikasi yang dimaksimalkan kini langsung direspons, sama seperti jendela biasa.", "Clicking a Dock icon again and again to open and close a maximized app now responds right away, the same as a regular window.");
             AddOnce(en, "Lebih ringan saat diam", "Lighter when idle");
             AddOnce(en, "Deskmate kini berjalan di .NET 10 dengan SkiaSharp, sehingga memakai CPU dan memori lebih sedikit saat tidak dipakai. Efek kaca tetap sama.", "Deskmate now runs on .NET 10 with SkiaSharp, so it uses less CPU and memory while idle. The glass effects stay the same.");
             AddOnce(en, "Teks tetap tenang saat dibuka", "Text stays steady as it opens");

@@ -57,7 +57,7 @@ namespace Deskmate
             Bitmap copy = null;
             try
             {
-                using (var clip = data.GetData(DataFormats.Bitmap, true) as Bitmap)
+                using (var clip = ClipBitmap(data))
                     if (clip != null) copy = OwnCopy(clip);
             }
             catch (Exception ex) { Log.Write("screen text read: " + ex.Message); }

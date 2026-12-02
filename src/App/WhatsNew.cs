@@ -26,6 +26,7 @@ namespace Deskmate
                     new[] { "Pin Dock ikut taskbar Windows", "Sematkan, lepas, atau urutkan aplikasi di taskbar Windows dan Dock ikut berubah, termasuk aplikasi Store. Atur lewat Ikuti taskbar Windows.", "" },
                     new[] { "Atur urutan ikon Dock", "Seret ikon ke posisi baru, termasuk aplikasi yang sedang terbuka, klik kanan lalu Geser ke kiri atau Geser ke kanan, atau tekan Ctrl+panah saat memilih dengan Win+T.", "" },
                     new[] { "Teks tetap tenang saat dibuka", "Teks di island dan kartu Dock tidak lagi membesar, mengecil, atau bergetar saat halaman baru dibuka atau berpindah.", "" },
+                    new[] { "Klik Dock tetap cepat", "Klik ikon Dock berkali-kali untuk membuka dan menutup aplikasi yang dimaksimalkan kini langsung direspons, sama seperti jendela biasa.", "" },
                     new[] { "Lebih ringan saat diam", "Deskmate kini berjalan di .NET 10 dengan SkiaSharp, sehingga memakai CPU dan memori lebih sedikit saat tidak dipakai. Efek kaca tetap sama.", "" },
                 },
             },

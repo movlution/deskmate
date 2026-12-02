@@ -105,12 +105,15 @@ namespace Deskmate
                 {
                     var files = d.GetDataPresent(DataFormats.FileDrop) ? d.GetData(DataFormats.FileDrop) as string[] : null;
                     if (files != null && files.Length > 0) { list.AddRange(files); return list; }
-                    var bmp = d.GetDataPresent(DataFormats.Bitmap) ? d.GetData(DataFormats.Bitmap) as Image : null;
+                    var bmp = d.GetDataPresent(DataFormats.Bitmap) || d.GetDataPresent("PNG") ? ClipBitmap(d) : null;
                     if (bmp != null)
                     {
-                        string f = DropFile("Gambar", ".png");
-                        bmp.Save(f, ImageFormat.Png);
-                        list.Add(f);
+                        using (bmp)
+                        {
+                            string f = DropFile("Gambar", ".png");
+                            bmp.Save(f, ImageFormat.Png);
+                            list.Add(f);
+                        }
                         return list;
                     }
                     string text = d.GetData(DataFormats.UnicodeText) as string ?? d.GetData(DataFormats.Text) as string;

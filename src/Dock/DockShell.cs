@@ -596,7 +596,11 @@ namespace Deskmate
         }
         public static void QueueRestore(IntPtr h)
         {
-            if (IsWindow(h) && !PostMessage(h, 0x0112, new IntPtr(0xF120), IntPtr.Zero)) FocusDockApp(h);
+            if (!IsWindow(h)) return;
+            uint pid;
+            Native.GetWindowThreadProcessId(h, out pid);
+            AllowSetForegroundWindow(pid != 0 ? (int)pid : -1);
+            if (!PostMessage(h, 0x0112, new IntPtr(0xF120), IntPtr.Zero)) FocusDockApp(h);
         }
         public static void Restore(IntPtr h) { if (!ShowWindowAsync(h, 9)) { SwitchToThisWindow(h, true); return; } Activate(h); }
         public static void Maximize(IntPtr h) { ShowWindowAsync(h, 3); Activate(h); }
