@@ -389,6 +389,7 @@ namespace Deskmate
             {
                 if (disposing)
                 {
+                    EnsureWheelFilter(false);
                     searchTimer.Dispose();
                     preview.Dispose();
                     FinishPageEntrance();

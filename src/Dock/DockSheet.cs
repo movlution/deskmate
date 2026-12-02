@@ -29,10 +29,10 @@ namespace Deskmate
             protected readonly List<KeyValuePair<RectangleF, string>> hits = new List<KeyValuePair<RectangleF, string>>();
             protected readonly Spring open = new Spring(0, 1, 1, 0.003f);
             static readonly int FrameMsg = Taskbar.RegisterWindowMessage("DeskmateSheetFrame");
-            IntPtr memDC, dib, oldBmp;
+            IntPtr memDC, dib, oldBmp, canvasBits;
             Bitmap canvas;
             int cw, ch, baseX, baseY;
-            bool allowClose, leaving;
+            bool allowClose, leaving, firstAnimFrame;
             readonly Stopwatch clock = Stopwatch.StartNew();
             double lastT;
             DockPacer pacer;
@@ -160,6 +160,7 @@ namespace Deskmate
                 hotId = pressId = null;
                 dragging = false;
                 tipText = null;
+                Parking();
                 if (sheetBackdrop != null) sheetBackdrop.HideBackdrop();
                 Hide();
                 if (releaseLater == null)
@@ -226,6 +227,7 @@ namespace Deskmate
             }
 
             protected virtual void Opening(Rectangle mon, int barTop) { }
+            protected virtual void Parking() { }
             protected virtual void Teardown() { }
             protected abstract void Draw();
             protected virtual void Backdrop(RectangleF r) { }
@@ -335,17 +337,19 @@ namespace Deskmate
                 SyncSheetBackdrop(baseX - stagePad, baseY + Rise() - stagePad, true);
                 Show();
                 if (sheetBackdrop != null) sheetBackdrop.SyncOrder(Handle);
-                arrive.Restart();
                 double tShow = tw.Elapsed.TotalMilliseconds;
-                if (!Anim.Reduced) Animate();
                 // Test runs leave the user's focus alone
                 if (!DockWindow.Dry)
                 {
-                    // Keyboard opens too: take focus, then immediately re-glue the glass backdrop underneath
+                    // Activate BEFORE starting the arrival clock and frame pacer so foreground focus
+                    // handoff never burns the opening spring/sheen duration.
                     ShellApp.Activate(Handle);
                     Activate();
                     if (sheetBackdrop != null) sheetBackdrop.SyncOrder(Handle);
                 }
+                arrive.Restart();
+                firstAnimFrame = !Anim.Reduced;
+                if (!Anim.Reduced) Animate();
                 if (Environment.GetEnvironmentVariable("DESKMATE_FPS") == "1")
                     Log.Write("sheet open " + Kind + " opening=" + tOpening.ToString("0.0") + " setup=" + (tSetup - tOpening).ToString("0.0") + " render=" + (tRender - tSetup).ToString("0.0") +
                               " show=" + (tShow - tRender).ToString("0.0") + " activate=" + (tw.Elapsed.TotalMilliseconds - tShow).ToString("0.0") + " " + cw + "x" + ch);
@@ -431,6 +435,12 @@ namespace Deskmate
                 if (parked) { pacerActive = false; if (pacer != null) pacer.Done(false); return; }
                 double t = clock.Elapsed.TotalSeconds;
                 float dt = (float)Math.Min(0.05, Math.Max(0.001, t - lastT));
+                if (firstAnimFrame)
+                {
+                    firstAnimFrame = false;
+                    arrive.Restart();
+                    dt = Math.Min(dt, 1f / 60f);
+                }
                 lastT = t;
                 bool more = false;
                 try { more = StepFrame(dt); }
@@ -617,6 +627,7 @@ namespace Deskmate
                 Native.ReleaseDC(IntPtr.Zero, screen);
                 IntPtr bits;
                 dib = Native.CreateDIBSection(memDC, ref bmi, 0, out bits, IntPtr.Zero, 0);
+                canvasBits = bits;
                 oldBmp = Native.SelectObject(memDC, dib);
                 canvas = new Bitmap(bw, bh, bw * 4, PixelFormat.Format32bppPArgb, bits);
                 g = Graphics.FromImage(canvas);
@@ -642,6 +653,7 @@ namespace Deskmate
                 Native.SelectObject(memDC, oldBmp);
                 Native.DeleteObject(dib);
                 Native.DeleteDC(memDC);
+                canvasBits = IntPtr.Zero;
                 g = null;
                 // A parked sheet keeps its window after this, so OnPaint must not reach the freed bitmap
                 canvas = null;
@@ -676,12 +688,12 @@ namespace Deskmate
                 if (popped)
                 {
                     if (popLayer == null) popLayer = new ZoomLayer();
-                    g = popLayer.Begin(main, canvas.Width, canvas.Height);
+                    g = popLayer.Begin(main, cw, ch);
                     p.G = g;
                 }
                 try
                 {
-                if (canvasPad > 0) g.TranslateTransform(popped ? canvasPad : stageDx, popped ? canvasPad : stageDy);
+                if (!popped && canvasPad > 0) g.TranslateTransform(stageDx, stageDy);
                 g.ScaleTransform(scale * (popped ? 1f : pop), scale * (popped ? 1f : pop));
                 var r = new RectangleF(0.5f, 0.5f, cw / scale - 1, ch / scale - 1);
                 bool gpu = dock.Glass && CompGlass.Available;
@@ -694,7 +706,7 @@ namespace Deskmate
                 }
                 var path = cardPath;
                 {
-                    g.Clear(Color.Transparent);
+                    if (!popped) g.Clear(Color.Transparent);
                     if (gpu)
                     {
                         float veil = Math.Max(GlassRecipe.Overlay(kind, true, false), GlassRecipe.PanelScrim(kind, Ink.Light, true));
@@ -745,9 +757,16 @@ namespace Deskmate
                         g = main;
                         p.G = main;
                         g.ResetTransform();
-                        g.Clear(Color.Transparent);
-                        // The card's rest anchor (bottom centre) stays put as the pixels scale
-                        popLayer.Draw(g, canvasPad + cw / 2f, canvasPad + ch, pop);
+                        if (canvasBits != IntPtr.Zero)
+                        {
+                            g.Flush(FlushIntention.Sync);
+                            popLayer.DrawToBuffer(canvasBits, canvas.Width, canvas.Height, stageDx, stageDy, cw * pop, ch * pop, Math.Abs(pop - 1f) < 0.0005f);
+                        }
+                        else
+                        {
+                            g.Clear(Color.Transparent);
+                            popLayer.Draw(g, canvasPad + cw / 2f, canvasPad + ch, pop);
+                        }
                     }
                 }
                 fullFrame = fade >= 0.999f && !popped && !arrive.Active;

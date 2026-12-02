@@ -11,14 +11,14 @@ namespace Deskmate
     {
         const int PageHome = 0, PageMusic = 1, PageAgents = 2, PageClass = 3, PageMessages = 4, PageShelf = 5, PageControl = 6, PageRemind = 7, PagePhone = 8;
         // Ids for settings; names for labels
-        static readonly string[] PageIds = { "home", "music", "agents", "class", "messages", "shelf", "control", "remind", "phone", "convert", "suara" };
-        static readonly string[] PageNames = { "Ringkasan", "Musik", "Agen", "Kerja", "Pesan", "Rak", "Kontrol", "Pengingat", "HP", "Ubah", "Bicara" };
+        static readonly string[] PageIds = { "home", "music", "agents", "class", "messages", "shelf", "control", "remind", "phone", "convert", "suara", "tools" };
+        static readonly string[] PageNames = { "Ringkasan", "Musik", "Agen", "Kerja", "Pesan", "Rak", "Kontrol", "Pengingat", "HP", "Ubah", "Bicara", "Alat" };
         static readonly string[] PageTabHits = Array.ConvertAll(PageIds, id => "tab" + Array.IndexOf(PageIds, id));
         readonly Action[] pageTabActions = new Action[PageIds.Length];
-        // Six tabs keep the strip short; the rest are one switch away in Settings. HP joins once a phone is linked
-        const string DefaultTabs = "home,music,class,messages,shelf,control";
+        // Seven tabs keep the strip short; the rest are one switch away in Settings. HP joins once a phone is linked
+        const string DefaultTabs = "home,music,class,messages,shelf,control,tools";
         // The 2.x default: an install that never saved its own list keeps what it showed
-        const string TenTabs = "home,music,agents,class,messages,shelf,control,remind,convert,suara";
+        const string TenTabs = "home,music,agents,class,messages,shelf,control,remind,convert,suara,tools";
         const float PanelTop = 54, SegTop = 36;
         float panelW = 560;
         float PanelW { get { return panelW; } }
@@ -36,6 +36,7 @@ namespace Deskmate
             MigrateTabs();
             AddConvertTab();
             AddVoiceTab();
+            AddToolsTab();
             var list = new List<int>();
             foreach (var part in settings.Get("panel.tabs", DefaultTabs).Split(','))
             {
@@ -126,6 +127,7 @@ namespace Deskmate
                 case PagePhone: return PhoneHeight();
                 case PageConvert: return ConvertPageHeight();
                 case PageVoice: return VoicePageHeight();
+                case PageTools: return ToolsHeight();
                 default: return MessagesHeight();
             }
         }
@@ -211,7 +213,7 @@ namespace Deskmate
         void StepPanel(float dt)
         {
             classSegX.Step(dt); shelfSegX.Step(dt);
-            agentScroll.Step(dt); taskScroll.Step(dt); notifScroll.Step(dt); controlScroll.Step(dt); plainScroll.Step(dt); scheduleScroll.Step(dt); clipScroll.Step(dt); clipLift.Step(dt); shelfScroll.Step(dt); convScroll.Step(dt); homeScroll.Step(dt);
+            agentScroll.Step(dt); taskScroll.Step(dt); notifScroll.Step(dt); controlScroll.Step(dt); plainScroll.Step(dt); scheduleScroll.Step(dt); clipScroll.Step(dt); clipLift.Step(dt); shelfScroll.Step(dt); convScroll.Step(dt); homeScroll.Step(dt); toolsScroll.Step(dt);
             // Rubber band: let go after a beat
             if (rubber != null && (DateTime.UtcNow - rubberUtc).TotalSeconds > 0.14)
             {
@@ -230,7 +232,7 @@ namespace Deskmate
                  (now - panelOpenedUtc).TotalSeconds < rowEnd ||
                  (now - segSwitchUtc).TotalSeconds < SegmentTransitionSeconds);
             return !classSegX.Settled || !shelfSegX.Settled ||
-                   !agentScroll.Settled || !taskScroll.Settled || !notifScroll.Settled || !controlScroll.Settled || !plainScroll.Settled || !scheduleScroll.Settled || !clipScroll.Settled || !shelfScroll.Settled || !homeScroll.Settled ||
+                   !agentScroll.Settled || !taskScroll.Settled || !notifScroll.Settled || !controlScroll.Settled || !plainScroll.Settled || !scheduleScroll.Settled || !clipScroll.Settled || !shelfScroll.Settled || !homeScroll.Settled || !toolsScroll.Settled ||
                    (current == View.Panel && page == PageShelf && shelfSeg == 1 && !clipLift.Settled) ||
                    contentMoving || MusicMoving(now) || (current == View.Panel && TabGlideMoving(now)) ||
                    (page == PageAgents && (now - agentFocusUtc).TotalSeconds < 1.6);
@@ -278,6 +280,7 @@ namespace Deskmate
             else if (page == PageShelf && shelfSeg == 1) return ScrollClipCards(-Math.Sign(delta));
             else if (page == PageShelf) { s = shelfScroll; content = ShelfContentH(); step = 60; }
             else if (page == PageVoice) { s = voiceScroll; content = VoiceContentH(VoiceItems(), PanelW); view = VoiceListView(PanelHeight()); step = VoiceRowH * 1.5f; }
+            else if (page == PageTools) { s = toolsScroll; content = ToolsContentH(); view = ToolsView(PanelHeight()); step = ToolCardH + Ink.ModuleGap; }
             else if (page == PageConvert && ConvertSetting) { s = convScroll; content = convHistory.Count * ConvRowH; view = ConvListView(PanelHeight()); step = ConvRowH * 1.5f; }
             else if (page == PageControl && (controlMode == 2 || controlMode == 3))
             {
@@ -390,6 +393,7 @@ namespace Deskmate
                 case PagePhone: DrawPhonePage(w, h, now); break;
                 case PageConvert: DrawConvertPage(w, h, now); break;
                 case PageVoice: DrawVoicePage(w, h, now); break;
+                case PageTools: DrawToolsPage(w, h, now); break;
             }
         }
 
@@ -782,6 +786,10 @@ namespace Deskmate
                     p.DrawLine(c, 1.7f, cx + 7, cy + 3.5f, cx - 7, cy + 3.5f);
                     p.DrawLines(c, 1.7f, new[] { new PointF(cx - 3.5f, cy), new PointF(cx - 7, cy + 3.5f), new PointF(cx - 3.5f, cy + 7) });
                     break;
+                case PageTools:
+                    // Wrench: an open jaw on a diagonal handle
+                    DrawWrench(c);
+                    break;
                 case PageControl:
                     // Two sliders
                     p.DrawLine(c, 1.7f, cx - 7.5f, cy - 3.5f, cx + 7.5f, cy - 3.5f);
@@ -861,6 +869,7 @@ namespace Deskmate
             else if (pg == PageRemind) target = "remind";
             else if (pg == PagePhone) target = "phone";
             else if (pg == PageVoice) target = "dikte";
+            else if (pg == PageTools) target = "keys";
             OpenPrefs(target);
         }
 

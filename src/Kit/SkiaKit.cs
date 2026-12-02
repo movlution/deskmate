@@ -46,10 +46,86 @@ namespace Deskmate
         static int dotGen;
         [ThreadStatic] static TextureBrush dotBrush;
         [ThreadStatic] static int dotBrushGen;
-        [ThreadStatic] static Bitmap scratchBmp;
-        [ThreadStatic] static SKSurface scratchSurface;
-        [ThreadStatic] static int scratchW, scratchH;
+        [ThreadStatic] static ScratchBuffer scratch;
         [ThreadStatic] static bool scratchBusy;
+        [ThreadStatic] static SKPaint sharedFillPaint;
+        [ThreadStatic] static SKPaint sharedStrokePaint;
+        [ThreadStatic] static SKPathBuilder sharedPathBuilder;
+
+        sealed class ScratchBuffer : IDisposable
+        {
+            public IntPtr Bits;
+            public Bitmap Bmp;
+            public SKSurface Surface;
+            public int W, H;
+
+            public unsafe ScratchBuffer(int w, int h)
+            {
+                W = w;
+                H = h;
+                int stride = w * 4;
+                Bits = (IntPtr)NativeMemory.AllocZeroed((nuint)(stride * h));
+                Bmp = new Bitmap(w, h, stride, PixelFormat.Format32bppPArgb, Bits);
+                Surface = SKSurface.Create(new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Premul), Bits, stride);
+            }
+
+            public unsafe void ClearRect(int cw, int ch)
+            {
+                if (Bits == IntPtr.Zero) return;
+                int stride = W * 4;
+                if (cw >= W)
+                {
+                    NativeMemory.Clear((void*)Bits, (nuint)(stride * ch));
+                    return;
+                }
+                int rowBytes = cw * 4;
+                byte* p = (byte*)Bits;
+                for (int y = 0; y < ch; y++)
+                    NativeMemory.Clear(p + y * stride, (nuint)rowBytes);
+            }
+
+            public void Dispose()
+            {
+                if (Surface != null) { Surface.Dispose(); Surface = null; }
+                if (Bmp != null) { Bmp.Dispose(); Bmp = null; }
+                FreeBits();
+                GC.SuppressFinalize(this);
+            }
+
+            unsafe void FreeBits()
+            {
+                if (Bits != IntPtr.Zero)
+                {
+                    NativeMemory.Free((void*)Bits);
+                    Bits = IntPtr.Zero;
+                }
+            }
+
+            ~ScratchBuffer() { FreeBits(); }
+        }
+
+        static SKPaint FillPaint(Color c)
+        {
+            var p = sharedFillPaint;
+            if (p == null)
+                sharedFillPaint = p = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Fill };
+            p.Color = ToSK(c);
+            return p;
+        }
+
+        static SKPaint StrokePaint(Color c, float width, SKStrokeCap cap = SKStrokeCap.Butt, SKStrokeJoin join = SKStrokeJoin.Miter)
+        {
+            var p = sharedStrokePaint;
+            if (p == null)
+                sharedStrokePaint = p = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke };
+            p.Color = ToSK(c);
+            p.StrokeWidth = width;
+            p.StrokeCap = cap;
+            p.StrokeJoin = join;
+            return p;
+        }
+
+        public static void WarmTypefaces() { EnsureInterTypefaces(); }
 
         // Cached Inter SKTypeface instances + fallback family cache
         static readonly object typefaceLock = new object();
@@ -143,15 +219,19 @@ namespace Deskmate
             dotGen++;
             if (checkerTile != null) { checkerTile.Dispose(); checkerTile = null; }
             checkerTileKey = 0;
-            if (scratchSurface != null) { scratchSurface.Dispose(); scratchSurface = null; }
-            if (scratchBmp != null) { scratchBmp.Dispose(); scratchBmp = null; }
-            scratchW = scratchH = 0;
+            if (scratch != null) { scratch.Dispose(); scratch = null; }
+            if (sharedFillPaint != null) { sharedFillPaint.Dispose(); sharedFillPaint = null; }
+            if (sharedStrokePaint != null) { sharedStrokePaint.Dispose(); sharedStrokePaint = null; }
+            if (sharedPathBuilder != null) { sharedPathBuilder.Dispose(); sharedPathBuilder = null; }
         }
 
-        // Subtle 16px dot-grid stationery paper pattern (Tactile style only)
-        public static void DrawDeskPaperPattern(Graphics g, Rectangle clip, float s)
+        // Subtle 16px dot-grid stationery paper pattern (Tactile style only).
+        // Optional originX/originY aligns the tiled texture with scrolled or nested containers.
+        // Uses SourceCopy + NearestNeighbor because dotTile is already anti-aliased and opaque.
+        public static void DrawDeskPaperPattern(Graphics g, Rectangle clip, float s, int originX = 0, int originY = 0)
         {
             if (!Ink.Tactile || !Ink.PatternOn || Ink.HighContrast) return;
+            if (clip.Width <= 0 || clip.Height <= 0) return;
             int step = Math.Max(10, (int)Math.Round(16f * s));
             Color bg = KitInk.Window;
             Color dot = Ink.Light
@@ -172,7 +252,68 @@ namespace Deskmate
                 dotBrush = new TextureBrush(dotTile, WrapMode.Tile);
                 dotBrushGen = dotGen;
             }
-            g.FillRectangle(dotBrush, clip);
+            var prevSmooth = g.SmoothingMode;
+            var prevOffset = g.PixelOffsetMode;
+            var prevInterp = g.InterpolationMode;
+            var prevComp = g.CompositingMode;
+            g.SmoothingMode = SmoothingMode.None;
+            g.PixelOffsetMode = PixelOffsetMode.None;
+            g.InterpolationMode = InterpolationMode.NearestNeighbor;
+            g.CompositingMode = CompositingMode.SourceCopy;
+            try
+            {
+                int ox = ((originX % step) + step) % step;
+                int oy = ((originY % step) + step) % step;
+                if (ox != 0 || oy != 0)
+                {
+                    dotBrush.ResetTransform();
+                    dotBrush.TranslateTransform(ox, oy);
+                    g.FillRectangle(dotBrush, clip);
+                    dotBrush.ResetTransform();
+                }
+                else
+                {
+                    g.FillRectangle(dotBrush, clip);
+                }
+            }
+            finally
+            {
+                g.SmoothingMode = prevSmooth;
+                g.PixelOffsetMode = prevOffset;
+                g.InterpolationMode = prevInterp;
+                g.CompositingMode = prevComp;
+            }
+        }
+
+        // Fast DPI-safe 1:1 integer pixel blit: avoids GDI+ Bilinear/HighQuality subpixel resampling on pre-rendered bitmaps.
+        public static void BlitUnscaled(Graphics g, Bitmap bmp, int x, int y)
+        {
+            if (bmp == null) return;
+            var prevInterp = g.InterpolationMode;
+            var prevOffset = g.PixelOffsetMode;
+            var prevSmooth = g.SmoothingMode;
+            g.InterpolationMode = InterpolationMode.NearestNeighbor;
+            g.PixelOffsetMode = PixelOffsetMode.None;
+            g.SmoothingMode = SmoothingMode.None;
+            g.DrawImage(bmp, new Rectangle(x, y, bmp.Width, bmp.Height), 0, 0, bmp.Width, bmp.Height, GraphicsUnit.Pixel);
+            g.InterpolationMode = prevInterp;
+            g.PixelOffsetMode = prevOffset;
+            g.SmoothingMode = prevSmooth;
+        }
+
+        public static void BlitSlice(Graphics g, Bitmap bmp, Rectangle dst, Rectangle src)
+        {
+            if (bmp == null || dst.Width <= 0 || dst.Height <= 0) return;
+            var prevInterp = g.InterpolationMode;
+            var prevOffset = g.PixelOffsetMode;
+            var prevSmooth = g.SmoothingMode;
+            g.InterpolationMode = InterpolationMode.NearestNeighbor;
+            g.PixelOffsetMode = PixelOffsetMode.None;
+            g.SmoothingMode = SmoothingMode.None;
+            g.DrawImage(bmp, dst, src, GraphicsUnit.Pixel);
+            g.InterpolationMode = prevInterp;
+            g.PixelOffsetMode = prevOffset;
+            g.SmoothingMode = prevSmooth;
         }
 
         static Bitmap BuildDotTile(int step, Color bg, Color dot, float dotSize)
@@ -201,7 +342,7 @@ namespace Deskmate
             int h = Math.Max(2, (int)Math.Ceiling(bounds.Height));
             int dstX = (int)Math.Round(bounds.X), dstY = (int)Math.Round(bounds.Y);
             RenderBitmap(w, h, c => draw(c, w, h), bmp =>
-                g.DrawImage(bmp, new Rectangle(dstX, dstY, w, h), 0, 0, w, h, GraphicsUnit.Pixel));
+                BlitSlice(g, bmp, new Rectangle(dstX, dstY, w, h), new Rectangle(0, 0, w, h)));
         }
 
         // Renders a logical-coordinate vector scene respecting g.Transform's active scale (Island/Dock/GlassSheet).
@@ -265,41 +406,43 @@ namespace Deskmate
             });
         }
 
+        static ScratchBuffer AcquireScratch(int w, int h)
+        {
+            var sb = scratch;
+            if (sb == null || sb.W < w || sb.H < h)
+            {
+                int nw = sb != null ? Math.Max(w, sb.W) : w;
+                int nh = sb != null ? Math.Max(h, sb.H) : h;
+                if (sb != null) sb.Dispose();
+                scratch = sb = new ScratchBuffer(nw, nh);
+            }
+            // Clear a 2px transparent gutter past (w, h) so GDI+ bilinear edge
+            // sampling never bleeds stale pixels from a previous larger scratch render.
+            int clearW = Math.Min(w + 2, sb.W);
+            int clearH = Math.Min(h + 2, sb.H);
+            sb.ClearRect(clearW, clearH);
+            return sb;
+        }
+
         static void RenderBitmap(int w, int h, Action<SKCanvas> draw, Action<Bitmap> blit)
         {
             if (!scratchBusy && w <= 2048 && h <= 1280)
             {
-                if (scratchSurface == null || scratchBmp == null || scratchW < w || scratchH < h)
-                {
-                    int nw = Math.Max(w, scratchW), nh = Math.Max(h, scratchH);
-                    if (scratchSurface != null) scratchSurface.Dispose();
-                    if (scratchBmp != null) scratchBmp.Dispose();
-                    scratchBmp = new Bitmap(nw, nh, PixelFormat.Format32bppPArgb);
-                    scratchSurface = SKSurface.Create(new SKImageInfo(nw, nh, SKColorType.Bgra8888, SKAlphaType.Premul));
-                    scratchW = nw;
-                    scratchH = nh;
-                }
+                var sb = AcquireScratch(w, h);
                 scratchBusy = true;
-                // Clear and copy a 2px transparent gutter past (w, h) so GDI+ bilinear edge
-                // sampling never bleeds stale pixels from a previous larger scratch render.
-                int clearW = Math.Min(w + 2, scratchW);
-                int clearH = Math.Min(h + 2, scratchH);
-                var canvas = scratchSurface.Canvas;
+                var canvas = sb.Surface.Canvas;
                 canvas.Save();
-                canvas.ClipRect(new SKRect(0, 0, clearW, clearH));
-                canvas.Clear(SKColors.Transparent);
                 canvas.ClipRect(new SKRect(0, 0, w, h));
                 try
                 {
                     draw(canvas);
-                    CopySurfaceToBitmap(scratchSurface, scratchBmp, clearW, clearH);
                 }
                 finally
                 {
                     canvas.Restore();
                     scratchBusy = false;
                 }
-                blit(scratchBmp);
+                blit(sb.Bmp);
                 return;
             }
 
@@ -572,15 +715,22 @@ namespace Deskmate
         static void FillSquircle(SKCanvas c, SKRect r, float rad, Color fill)
         {
             using (var p = SquirclePath(r, rad))
-            using (var paint = new SKPaint { IsAntialias = true, Color = ToSK(fill) })
-                c.DrawPath(p, paint);
+                c.DrawPath(p, FillPaint(fill));
         }
 
         static void StrokeSquircle(SKCanvas c, SKRect r, float rad, Color stroke, float width)
         {
             using (var p = SquirclePath(r, rad))
-            using (var paint = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = width, Color = ToSK(stroke) })
-                c.DrawPath(p, paint);
+                c.DrawPath(p, StrokePaint(stroke, width));
+        }
+
+        static void FillStrokeSquircle(SKCanvas c, SKRect r, float rad, Color fill, Color stroke, float width)
+        {
+            using (var p = SquirclePath(r, rad))
+            {
+                if (fill.A > 0) c.DrawPath(p, FillPaint(fill));
+                if (stroke.A > 0) c.DrawPath(p, StrokePaint(stroke, width));
+            }
         }
 
         static void StrokeFocusRing(SKCanvas c, SKRect ring, float radius, Color under, float s)
@@ -883,33 +1033,65 @@ namespace Deskmate
         public static void DrawPlateBox(Graphics g, RectangleF rect, float radius, Color fill, Color stroke = default, float strokeWidth = 1f, bool shadow = false, float offX = 1.5f, float offY = 2.2f, float dashOn = 0f, float dashOff = 0f)
         {
             if (rect.Width <= 0f || rect.Height <= 0f) return;
+            if (!shadow && fill.A == 0 && stroke.A == 0) return;
             float padLT = Math.Max(2f, strokeWidth + 1f);
             float padR = padLT + (shadow ? Math.Max(0f, offX) : 0f);
             float padB = padLT + (shadow ? Math.Max(0f, offY) : 0f);
-            var outer = new RectangleF((float)Math.Floor(rect.X - padLT), (float)Math.Floor(rect.Y - padLT), rect.Width + padLT + padR, rect.Height + padLT + padB);
-            float ox = outer.X, oy = outer.Y;
-            RenderVector(g, outer, (ctx, w, h) =>
+            float ox = (float)Math.Floor(rect.X - padLT);
+            float oy = (float)Math.Floor(rect.Y - padLT);
+            int w = Math.Max(2, (int)Math.Ceiling(rect.Width + padLT + padR));
+            int h = Math.Max(2, (int)Math.Ceiling(rect.Height + padLT + padB));
+            int dstX = (int)Math.Round(ox), dstY = (int)Math.Round(oy);
+            var local = new SKRect(rect.Left - ox, rect.Top - oy, rect.Right - ox, rect.Bottom - oy);
+
+            if (!scratchBusy && w <= 2048 && h <= 1280)
             {
-                var c = (SKCanvas)ctx;
-                var local = new SKRect(rect.Left - ox, rect.Top - oy, rect.Right - ox, rect.Bottom - oy);
-                if (shadow)
+                var sb = AcquireScratch(w, h);
+                scratchBusy = true;
+                var c = sb.Surface.Canvas;
+                c.Save();
+                c.ClipRect(new SKRect(0, 0, w, h));
+                try
                 {
-                    var sh = local; sh.Offset(offX, offY);
-                    FillSquircle(c, sh, radius, KitInk.HardShadow);
+                    DrawPlateBoxCore(c, local, radius, fill, stroke, strokeWidth, shadow, offX, offY, dashOn, dashOff);
                 }
-                if (fill.A > 0) FillSquircle(c, local, radius, fill);
-                if (stroke.A > 0)
+                finally
                 {
-                    if (dashOn > 0f && dashOff > 0f)
-                    {
-                        using (var p = SquirclePath(local, radius))
-                        using (var eff = SKPathEffect.CreateDash(new[] { dashOn, dashOff }, 0f))
-                        using (var paint = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = Math.Max(1f, strokeWidth), Color = ToSK(stroke), PathEffect = eff })
-                            c.DrawPath(p, paint);
-                    }
-                    else StrokeSquircle(c, local, radius, stroke, Math.Max(1f, strokeWidth));
+                    c.Restore();
+                    scratchBusy = false;
                 }
-            });
+                BlitSlice(g, sb.Bmp, new Rectangle(dstX, dstY, w, h), new Rectangle(0, 0, w, h));
+                return;
+            }
+
+            RenderVector(g, new RectangleF(ox, oy, rect.Width + padLT + padR, rect.Height + padLT + padB), (ctx, bw, bh) =>
+                DrawPlateBoxCore((SKCanvas)ctx, local, radius, fill, stroke, strokeWidth, shadow, offX, offY, dashOn, dashOff));
+        }
+
+        static void DrawPlateBoxCore(SKCanvas c, SKRect local, float radius, Color fill, Color stroke, float strokeWidth, bool shadow, float offX, float offY, float dashOn, float dashOff)
+        {
+            if (shadow)
+            {
+                var sh = local; sh.Offset(offX, offY);
+                FillSquircle(c, sh, radius, KitInk.HardShadow);
+            }
+            if (stroke.A > 0 && dashOn > 0f && dashOff > 0f)
+            {
+                using (var p = SquirclePath(local, radius))
+                {
+                    if (fill.A > 0) c.DrawPath(p, FillPaint(fill));
+                    using (var eff = SKPathEffect.CreateDash(new[] { dashOn, dashOff }, 0f))
+                    using (var paint = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = Math.Max(1f, strokeWidth), Color = ToSK(stroke), PathEffect = eff })
+                        c.DrawPath(p, paint);
+                }
+                return;
+            }
+            if (fill.A > 0 && stroke.A > 0)
+                FillStrokeSquircle(c, local, radius, fill, stroke, Math.Max(1f, strokeWidth));
+            else if (fill.A > 0)
+                FillSquircle(c, local, radius, fill);
+            else if (stroke.A > 0)
+                StrokeSquircle(c, local, radius, stroke, Math.Max(1f, strokeWidth));
         }
 
         // Renders a squircle card with an inner clipped top header band, divider hairline, optional shadow, and border.
@@ -1073,19 +1255,42 @@ namespace Deskmate
         public static void DrawRowChrome(Graphics g, int width, int height, float s, bool drawHover, RectangleF hoverRect, Color hoverBg, bool drawWell, RectangleF wellRect, Color wellBg, Color wellEdge, float wellEdgeW, bool drawDivider, float divX, float divY0, float divY1, Color divColor)
         {
             if (!drawHover && !drawWell && !drawDivider) return;
-            RenderVector(g, new RectangleF(0, 0, width, height), (ctx, w, h) =>
+            float minX = float.MaxValue, minY = float.MaxValue, maxX = float.MinValue, maxY = float.MinValue;
+            if (drawHover)
+            {
+                minX = Math.Min(minX, hoverRect.Left); minY = Math.Min(minY, hoverRect.Top);
+                maxX = Math.Max(maxX, hoverRect.Right); maxY = Math.Max(maxY, hoverRect.Bottom);
+            }
+            if (drawWell)
+            {
+                minX = Math.Min(minX, wellRect.Left); minY = Math.Min(minY, wellRect.Top);
+                maxX = Math.Max(maxX, wellRect.Right); maxY = Math.Max(maxY, wellRect.Bottom);
+            }
+            if (drawDivider)
+            {
+                float halfW = Math.Max(1f, s);
+                minX = Math.Min(minX, divX - halfW); minY = Math.Min(minY, Math.Min(divY0, divY1));
+                maxX = Math.Max(maxX, divX + halfW); maxY = Math.Max(maxY, Math.Max(divY0, divY1));
+            }
+            float pad = Math.Max(2f, wellEdgeW + 1f);
+            float ox = Math.Max(0f, (float)Math.Floor(minX - pad));
+            float oy = Math.Max(0f, (float)Math.Floor(minY - pad));
+            float rx = Math.Min(width, (float)Math.Ceiling(maxX + pad));
+            float ry = Math.Min(height, (float)Math.Ceiling(maxY + pad));
+            if (rx - ox <= 1f || ry - oy <= 1f) return;
+
+            RenderVector(g, new RectangleF(ox, oy, rx - ox, ry - oy), (ctx, w, h) =>
             {
                 var c = (SKCanvas)ctx;
                 if (drawHover)
-                    FillSquircle(c, new SKRect(hoverRect.Left, hoverRect.Top, hoverRect.Right, hoverRect.Bottom), 9f * s, hoverBg);
+                    FillSquircle(c, new SKRect(hoverRect.Left - ox, hoverRect.Top - oy, hoverRect.Right - ox, hoverRect.Bottom - oy), 9f * s, hoverBg);
                 if (drawDivider)
-                    using (var lp = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = Math.Max(1f, s), Color = ToSK(divColor) })
-                        c.DrawLine(divX, divY0, divX, divY1, lp);
+                    c.DrawLine(divX - ox, divY0 - oy, divX - ox, divY1 - oy, StrokePaint(divColor, Math.Max(1f, s)));
                 if (drawWell)
                 {
-                    var wr = new SKRect(wellRect.Left, wellRect.Top, wellRect.Right, wellRect.Bottom);
-                    FillSquircle(c, wr, 8f * s, wellBg);
-                    if (wellEdge.A > 0) StrokeSquircle(c, wr, 8f * s, wellEdge, Math.Max(1f, wellEdgeW));
+                    var wr = new SKRect(wellRect.Left - ox, wellRect.Top - oy, wellRect.Right - ox, wellRect.Bottom - oy);
+                    if (wellEdge.A > 0) FillStrokeSquircle(c, wr, 8f * s, wellBg, wellEdge, Math.Max(1f, wellEdgeW));
+                    else FillSquircle(c, wr, 8f * s, wellBg);
                 }
             });
         }
@@ -1316,8 +1521,7 @@ namespace Deskmate
             RenderLogical(g, bounds, (ctx, w, h) =>
             {
                 var c = (SKCanvas)ctx;
-                using (var p = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = Math.Max(0.5f, width), StrokeCap = SKStrokeCap.Round, Color = ToSK(color) })
-                    c.DrawLine(x1 - bounds.X, y1 - bounds.Y, x2 - bounds.X, y2 - bounds.Y, p);
+                c.DrawLine(x1 - bounds.X, y1 - bounds.Y, x2 - bounds.X, y2 - bounds.Y, StrokePaint(color, Math.Max(0.5f, width), SKStrokeCap.Round));
             });
         }
 
@@ -1381,18 +1585,15 @@ namespace Deskmate
         public static void DrawEllipseBox(Graphics g, RectangleF rect, Color fill, Color stroke = default, float strokeWidth = 1f)
         {
             if (rect.Width <= 0f || rect.Height <= 0f) return;
+            if (fill.A == 0 && (stroke.A == 0 || strokeWidth <= 0f)) return;
             float pad = Math.Max(2f, strokeWidth + 1f);
             var bounds = new RectangleF(rect.X - pad, rect.Y - pad, rect.Width + pad * 2f, rect.Height + pad * 2f);
             RenderLogical(g, bounds, (ctx, w, h) =>
             {
                 var c = (SKCanvas)ctx;
                 var lr = new SKRect(pad, pad, pad + rect.Width, pad + rect.Height);
-                if (fill.A > 0)
-                    using (var fp = new SKPaint { IsAntialias = true, Color = ToSK(fill) })
-                        c.DrawOval(lr, fp);
-                if (stroke.A > 0 && strokeWidth > 0f)
-                    using (var sp = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = strokeWidth, Color = ToSK(stroke) })
-                        c.DrawOval(lr, sp);
+                if (fill.A > 0) c.DrawOval(lr, FillPaint(fill));
+                if (stroke.A > 0 && strokeWidth > 0f) c.DrawOval(lr, StrokePaint(stroke, strokeWidth));
             });
         }
 
@@ -2039,31 +2240,31 @@ namespace Deskmate
 
         public static SKPath SquirclePath(SKRect r, float radius)
         {
-            using (var builder = new SKPathBuilder())
-            {
-                float budget = Math.Min(r.Width, r.Height) * 0.5f;
-                float rad = Math.Max(0f, Math.Min(radius, budget));
-                if (rad <= 0.5f) { builder.AddRect(r); return builder.Detach(); }
-                // Matches Ink.AddRound (figma-squircle smoothing = 0.6)
-                float s = Ink.Smoothing, len = (1f + s) * rad;
-                if (len > budget) { s = Math.Max(0f, budget / rad - 1f); len = Math.Max(rad, budget); }
-                float arcMeasure = 90f * (1f - s);
-                float arc = (float)(Math.Sin(arcMeasure * 0.5 * Math.PI / 180.0) * rad * Math.Sqrt(2));
-                float alpha = (90f - arcMeasure) * 0.5f;
-                float p34 = rad * (float)Math.Tan(alpha * 0.5 * Math.PI / 180.0);
-                float beta = 45f * s;
-                float c = p34 * (float)Math.Cos(beta * Math.PI / 180.0);
-                float d = c * (float)Math.Tan(beta * Math.PI / 180.0);
-                float b = Math.Max(0f, (len - arc - c - d) / 3f);
-                float a = 2f * b;
+            var builder = sharedPathBuilder;
+            if (builder == null) sharedPathBuilder = builder = new SKPathBuilder();
+            else builder.Reset();
+            float budget = Math.Min(r.Width, r.Height) * 0.5f;
+            float rad = Math.Max(0f, Math.Min(radius, budget));
+            if (rad <= 0.5f) { builder.AddRect(r); return builder.Detach(); }
+            // Matches Ink.AddRound (figma-squircle smoothing = 0.6)
+            float s = Ink.Smoothing, len = (1f + s) * rad;
+            if (len > budget) { s = Math.Max(0f, budget / rad - 1f); len = Math.Max(rad, budget); }
+            float arcMeasure = 90f * (1f - s);
+            float arc = (float)(Math.Sin(arcMeasure * 0.5 * Math.PI / 180.0) * rad * Math.Sqrt(2));
+            float alpha = (90f - arcMeasure) * 0.5f;
+            float p34 = rad * (float)Math.Tan(alpha * 0.5 * Math.PI / 180.0);
+            float beta = 45f * s;
+            float c = p34 * (float)Math.Cos(beta * Math.PI / 180.0);
+            float d = c * (float)Math.Tan(beta * Math.PI / 180.0);
+            float b = Math.Max(0f, (len - arc - c - d) / 3f);
+            float a = 2f * b;
 
-                AddSquircleCorner(builder, rad, len, a, b, c, d, arc, alpha, r.Right, r.Top, 0, true);
-                AddSquircleCorner(builder, rad, len, a, b, c, d, arc, alpha, r.Right, r.Bottom, 1, false);
-                AddSquircleCorner(builder, rad, len, a, b, c, d, arc, alpha, r.Left, r.Bottom, 2, false);
-                AddSquircleCorner(builder, rad, len, a, b, c, d, arc, alpha, r.Left, r.Top, 3, false);
-                builder.Close();
-                return builder.Detach();
-            }
+            AddSquircleCorner(builder, rad, len, a, b, c, d, arc, alpha, r.Right, r.Top, 0, true);
+            AddSquircleCorner(builder, rad, len, a, b, c, d, arc, alpha, r.Right, r.Bottom, 1, false);
+            AddSquircleCorner(builder, rad, len, a, b, c, d, arc, alpha, r.Left, r.Bottom, 2, false);
+            AddSquircleCorner(builder, rad, len, a, b, c, d, arc, alpha, r.Left, r.Top, 3, false);
+            builder.Close();
+            return builder.Detach();
         }
 
         static void AddSquircleCorner(SKPathBuilder path, float r, float p, float a, float b, float c, float d, float arc, float alpha, float cx, float cy, int q, bool moveFirst)
@@ -2563,19 +2764,56 @@ namespace Deskmate
         public static void DrawArrivalSheen(Graphics g, GraphicsPath clip, float w, float h, Color tintColor, float peak, float sheenW, float x, float tiltDeg, bool stripOnly, PointF[] stripPoly)
         {
             if (w <= 0f || h <= 0f || sheenW <= 0f || peak <= 0f) return;
-            var outer = new RectangleF(0, 0, w, h);
+            RectangleF outer;
+            if (stripOnly && stripPoly != null && stripPoly.Length >= 3)
+            {
+                float minX = stripPoly[0].X, maxX = minX, minY = stripPoly[0].Y, maxY = minY;
+                for (int i = 1; i < stripPoly.Length; i++)
+                {
+                    if (stripPoly[i].X < minX) minX = stripPoly[i].X;
+                    if (stripPoly[i].X > maxX) maxX = stripPoly[i].X;
+                    if (stripPoly[i].Y < minY) minY = stripPoly[i].Y;
+                    if (stripPoly[i].Y > maxY) maxY = stripPoly[i].Y;
+                }
+                float x0 = Math.Max(0f, (float)Math.Floor(minX - 2f));
+                float y0 = Math.Max(0f, (float)Math.Floor(minY - 2f));
+                float x1 = Math.Min(w, (float)Math.Ceiling(maxX + 2f));
+                float y1 = Math.Min(h, (float)Math.Ceiling(maxY + 2f));
+                if (x1 <= x0 || y1 <= y0) return;
+                outer = new RectangleF(x0, y0, x1 - x0, y1 - y0);
+            }
+            else
+            {
+                double rad = tiltDeg * Math.PI / 180.0;
+                float cos = (float)Math.Cos(rad), sin = (float)Math.Sin(rad);
+                if (Math.Abs(cos) > 0.05f)
+                {
+                    float a0 = x, a1 = x + sheenW / cos;
+                    float b0 = x - h * sin / cos, b1 = x + (sheenW - h * sin) / cos;
+                    float bx0 = Math.Min(Math.Min(a0, a1), Math.Min(b0, b1)) - 2f;
+                    float bx1 = Math.Max(Math.Max(a0, a1), Math.Max(b0, b1)) + 2f;
+                    float x0 = Math.Max(0f, (float)Math.Floor(bx0));
+                    float x1 = Math.Min(w, (float)Math.Ceiling(bx1));
+                    if (x1 <= x0) return;
+                    outer = new RectangleF(x0, 0f, x1 - x0, h);
+                }
+                else
+                {
+                    outer = new RectangleF(0f, 0f, w, h);
+                }
+            }
+            float ox = outer.X, oy = outer.Y;
             RenderLogical(g, outer, (ctx, lw, lh) =>
             {
                 var c = (SKCanvas)ctx;
-                using (var skClip = clip != null ? ToSKPath(clip, 0f, 0f) : null)
+                using (var skClip = clip != null ? ToSKPath(clip, -ox, -oy) : null)
                 {
                     if (skClip != null)
                     {
                         c.Save();
                         c.ClipPath(skClip, antialias: true);
                     }
-                    var matrix = SKMatrix.CreateRotationDegrees(tiltDeg).PreConcat(SKMatrix.Identity);
-                    matrix = SKMatrix.Concat(SKMatrix.CreateTranslation(x, 0), matrix);
+                    var matrix = SKMatrix.Concat(SKMatrix.CreateTranslation(x - ox, -oy), SKMatrix.CreateRotationDegrees(tiltDeg));
                     var c0 = new SKColor(tintColor.R, tintColor.G, tintColor.B, 0);
                     var c1 = new SKColor(tintColor.R, tintColor.G, tintColor.B, (byte)Math.Max(0, Math.Min(255, (int)Math.Round(peak * 255f))));
                     using (var sh = SKShader.CreateLinearGradient(new SKPoint(0, 0), new SKPoint(sheenW, 0),
@@ -2583,13 +2821,13 @@ namespace Deskmate
                     using (var p = new SKPaint { IsAntialias = true, Shader = sh })
                     {
                         if (!stripOnly || stripPoly == null || stripPoly.Length < 3)
-                            c.DrawRect(0, 0, w, h, p);
+                            c.DrawRect(0, 0, lw, lh, p);
                         else
                         {
                             using (var pb = new SKPathBuilder())
                             {
-                                pb.MoveTo(stripPoly[0].X, stripPoly[0].Y);
-                                for (int i = 1; i < stripPoly.Length; i++) pb.LineTo(stripPoly[i].X, stripPoly[i].Y);
+                                pb.MoveTo(stripPoly[0].X - ox, stripPoly[0].Y - oy);
+                                for (int i = 1; i < stripPoly.Length; i++) pb.LineTo(stripPoly[i].X - ox, stripPoly[i].Y - oy);
                                 pb.Close();
                                 using (var poly = pb.Detach()) c.DrawPath(poly, p);
                             }

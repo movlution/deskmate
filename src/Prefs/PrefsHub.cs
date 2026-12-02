@@ -94,6 +94,8 @@ namespace Deskmate
                     h = h * 397 ^ KitInk.Line.ToArgb();
                     h = h * 397 ^ KitInk.Text.ToArgb();
                     h = h * 397 ^ (Ink.Light ? 1 : 0);
+                    h = h * 397 ^ (Ink.Tactile ? 2 : 0);
+                    h = h * 397 ^ (Ink.HighContrast ? 4 : 0);
                     h = h * 397 ^ (int)Math.Round(Ui * 100f);
                     h = h * 397 ^ (int)Math.Round(Ink.TextScale * 100f);
                     return h;
@@ -107,14 +109,14 @@ namespace Deskmate
                 cacheThemeKey = 0;
             }
 
-            void RefreshCardMetrics(Card c)
+            void RefreshCardMetrics(Card c, IDeviceContext dc = null)
             {
                 Color tile = string.IsNullOrEmpty(c.TileKey) ? KitInk.Accent : Ink.Label(c.TileKey, true);
                 if (tile.IsEmpty) tile = Ink.Label("slate", true);
                 c.TileColor = tile;
-                c.StatusWidth = string.IsNullOrEmpty(c.Status)
-                    ? 0
-                    : TextRenderer.MeasureText(c.Status, Ink.Semi(11f * Ui)).Width;
+                if (string.IsNullOrEmpty(c.Status)) c.StatusWidth = 0;
+                else if (dc != null) c.StatusWidth = TextRenderer.MeasureText(dc, c.Status, Ink.Semi(11f * Ui)).Width;
+                else c.StatusWidth = TextRenderer.MeasureText(c.Status, Ink.Semi(11f * Ui)).Width;
             }
 
             void EnsureThemeCacheValid()
@@ -123,7 +125,8 @@ namespace Deskmate
                 if (key == cacheThemeKey) return;
                 InvalidateCaches();
                 cacheThemeKey = key;
-                for (int i = 0; i < cards.Count; i++) RefreshCardMetrics(cards[i]);
+                using (var dc = IsHandleCreated ? CreateGraphics() : Graphics.FromHwnd(IntPtr.Zero))
+                    for (int i = 0; i < cards.Count; i++) RefreshCardMetrics(cards[i], dc);
             }
 
             public void Bind(List<Card> items, string[] decks, string focusId)
@@ -137,7 +140,8 @@ namespace Deskmate
                 int idx = IndexOf(focusId);
                 focusIndex = idx >= 0 ? idx : 0;
                 cacheThemeKey = CurrentThemeKey();
-                for (int i = 0; i < cards.Count; i++) RefreshCardMetrics(cards[i]);
+                using (var dc = IsHandleCreated ? CreateGraphics() : Graphics.FromHwnd(IntPtr.Zero))
+                    for (int i = 0; i < cards.Count; i++) RefreshCardMetrics(cards[i], dc);
                 LayoutCards();
                 Invalidate();
             }
@@ -263,7 +267,7 @@ namespace Deskmate
                 // Smooth wheel inertia (frame-rate independent exponential decay)
                 if (Math.Abs(scrollTarget - scroll) > 0.35f)
                 {
-                    scroll += (scrollTarget - scroll) * KitAnim.Decay(dt, 0.056f);
+                    scroll += (scrollTarget - scroll) * KitAnim.Decay(dt, 0.042f);
                     if (Math.Abs(scrollTarget - scroll) <= 0.35f) scroll = scrollTarget;
                     else busy = true;
                     fullDirty = true;
@@ -586,20 +590,32 @@ namespace Deskmate
                 if (h != null) h(id);
             }
 
+            public void HandleWheel(int delta, Point clientPt)
+            {
+                float maxS = MaxScroll();
+                if (maxS <= 0 || delta == 0) return;
+                float step = Math.Max(48f * Ui, SystemInformation.MouseWheelScrollLines * 26f * Ui);
+                float next = Math.Max(0f, Math.Min(maxS, scrollTarget - (delta / 120f) * step));
+                if (Math.Abs(next - scrollTarget) < 0.01f && Math.Abs(next - scroll) < 0.5f) return;
+                bool direct = Anim.Reduced || (Math.Abs(delta) < 120);
+                if (direct)
+                {
+                    scroll = scrollTarget = next;
+                    if (ClientRectangle.Contains(clientPt)) SetHover(HitCard(clientPt));
+                    Invalidate();
+                    return;
+                }
+                scrollTarget = next;
+                // Advance an immediate first fraction on the wheel event so visual response has zero 1-frame lag
+                scroll += (scrollTarget - scroll) * 0.24f;
+                Invalidate();
+                KickAnim();
+            }
+
             protected override void OnMouseWheel(MouseEventArgs e)
             {
                 base.OnMouseWheel(e);
-                float maxS = MaxScroll();
-                if (maxS <= 0) return;
-                float step = Math.Max(48f * Ui, SystemInformation.MouseWheelScrollLines * 26f * Ui);
-                scrollTarget = Math.Max(0f, Math.Min(maxS, scrollTarget - (e.Delta / 120f) * step));
-                if (Anim.Reduced)
-                {
-                    scroll = scrollTarget;
-                    if (ClientRectangle.Contains(e.Location)) SetHover(HitCard(e.Location));
-                    Invalidate();
-                }
-                else KickAnim();
+                HandleWheel(e.Delta, e.Location);
             }
 
             protected override void OnMouseMove(MouseEventArgs e)
@@ -739,20 +755,26 @@ namespace Deskmate
                 return cachedAppIcon;
             }
 
+            static int RestCachePad(float s) { return Math.Max(2, (int)Math.Ceiling(2f * s)); }
+
             Bitmap EnsureRestCache(Card c, float s)
             {
-                int cw = Math.Max(4, (int)Math.Ceiling(c.Rect.Width) + 2);
-                int ch = Math.Max(4, (int)Math.Ceiling(c.Rect.Height) + 2);
+                int pad = RestCachePad(s);
+                int cw = Math.Max(4, (int)Math.Ceiling(c.Rect.Width) + pad * 2);
+                int ch = Math.Max(4, (int)Math.Ceiling(c.Rect.Height) + pad * 2);
                 if (c.RestCache != null && c.CacheW == cw && c.CacheH == ch) return c.RestCache;
                 c.ClearCache();
-                // 24bpp RGB avoids the 32bpp 0-alpha halo when TextRenderer draws ClearType on light surfaces.
-                var bmp = new Bitmap(cw, ch, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
+                // Transparent 32bppPArgb preserves rounded corners and hard shadows over the Tactile dot-grid;
+                // opaque text boxes have their alpha byte restored once after ClearType GDI text renders.
+                var bmp = new Bitmap(cw, ch, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+                var textRects = new List<RectangleF>(6);
                 using (var bg = Graphics.FromImage(bmp))
                 {
                     KitInk.Smooth(bg);
-                    bg.Clear(KitInk.Window);
-                    DrawCardBody(bg, c, new RectangleF(1f, 1f, c.Rect.Width, c.Rect.Height), 0f, false, s);
+                    bg.Clear(Color.Transparent);
+                    DrawCardBody(bg, c, new RectangleF(pad, pad, c.Rect.Width, c.Rect.Height), 0f, false, s, 0f, textRects);
                 }
+                KitInk.FixOpaqueAlpha(bmp, textRects);
                 c.RestCache = bmp;
                 c.CacheW = cw;
                 c.CacheH = ch;
@@ -765,9 +787,11 @@ namespace Deskmate
                 EnsureThemeCacheValid();
                 KitInk.Smooth(g);
                 var clip = e.ClipRectangle;
-                g.FillRectangle(KitInk.BrushOf(KitInk.Window), clip);
                 float s = Ui;
-                SkiaKit.DrawDeskPaperPattern(g, clip, s);
+                if (Ink.Tactile && Ink.PatternOn && !Ink.HighContrast)
+                    SkiaKit.DrawDeskPaperPattern(g, clip, s, 0, -(int)Math.Round(scroll));
+                else
+                    g.FillRectangle(KitInk.BrushOf(KitInk.Window), clip);
                 double now = entranceActive ? KitAnim.Now : 0;
 
                 // Deck headers (clip-culled)
@@ -826,13 +850,14 @@ namespace Deskmate
                 float p = Math.Max(0f, Math.Min(1.15f, c.Press.Value));
                 bool kbFocus = Focused && !KitInk.ByMouse && idx == focusIndex;
 
-                // Blit the resting card without rasterizing its text and artwork every frame (skip cache when dot-grid canvas sits behind corners).
-                if (h <= 0.002f && p <= 0.002f && !kbFocus && !(Ink.Tactile && Ink.PatternOn))
+                // Blit the resting card from cache in both Tactile (transparent corners over dot-grid) and Calm.
+                if (h <= 0.002f && p <= 0.002f && !kbFocus)
                 {
                     var bmp = EnsureRestCache(c, s);
-                    int dx = (int)Math.Round(r.X) - 1;
-                    int dy = (int)Math.Round(r.Y) - 1;
-                    g.DrawImageUnscaled(bmp, dx, dy);
+                    int pad = RestCachePad(s);
+                    int dx = (int)Math.Round(r.X) - pad;
+                    int dy = (int)Math.Round(r.Y) - pad;
+                    SkiaKit.BlitUnscaled(g, bmp, dx, dy);
                     if (entranceEased < 0.995f)
                     {
                         int veilA = (int)Math.Round((1f - entranceEased) * 195f);
@@ -878,44 +903,42 @@ namespace Deskmate
                     + CardNoteHeight(featured, s, Ink.Text((featured ? 11.5f : 11f) * s)) - (featured ? 40f : 36f) * s;
             }
 
-            void DrawCardBody(Graphics g, Card c, RectangleF drawR, float active, bool kbFocus, float s, float press = 0f)
+            void DrawCardBody(Graphics g, Card c, RectangleF drawR, float active, bool kbFocus, float s, float press = 0f, List<RectangleF> textRects = null)
             {
                 float radius = (c.Featured ? 14f : 12f) * s;
                 Color tile = c.TileColor.IsEmpty ? KitInk.Accent : c.TileColor;
                 if (Ink.Tactile && !Ink.HighContrast)
                     drawR = new RectangleF(drawR.X, drawR.Y, Math.Max(10f, drawR.Width - 2f * s), Math.Max(10f, drawR.Height - 2.5f * s));
 
-                // Tactile hard offset desk shadow (collapses smoothly on press); Calm soft lift on hover/focus
-                if (Ink.Tactile && !Ink.HighContrast)
-                {
-                    float pFactor = Math.Max(0f, Math.Min(1f, press));
-                    if (pFactor < 0.96f)
-                    {
-                        var sh = drawR;
-                        sh.Offset((1.6f + 0.4f * active) * s * (1f - pFactor), (2.2f + 0.8f * active) * s * (1f - pFactor));
-                        SkiaKit.DrawSquircleBox(g, sh, radius, KitInk.HardShadow);
-                    }
-                }
-                else if (active > 0.06f)
-                    SkiaKit.DrawLiftShadow(g, drawR, radius, s * (0.6f + 0.6f * active));
-
                 // Card surface with subtle category tint wash on hover/focus (never gaudy neon)
                 float tintAmt = (c.Featured ? (Ink.Tactile ? 0.075f : 0.045f) : (Ink.Tactile ? 0.035f : 0.02f)) + (Ink.Light ? 0.055f : 0.095f) * active;
                 Color cardBg = Ink.Mix(KitInk.Group, tile, Math.Min(0.20f, tintAmt));
-                SkiaKit.DrawSquircleBox(g, drawR, radius, cardBg);
-                // Hero and wide cards carry their category scene along the right edge
-                if ((c.Featured || c.Wide) && !(Ink.TextScale > 1f && c.NoScene))
-                {
-                    if (c.Id == "look") SkiaKit.DrawAppearanceHeroArt(g, drawR, radius, s);
-                    else SettingsArt.DrawScene(g, c.Id, drawR, radius);
-                }
-
-                // Crisp border: plum ink outline in Tactile, hairline normally in Calm
                 Color edgeColor = Ink.Tactile && !Ink.HighContrast
                     ? (active > 0.04f ? Ink.Mix(KitInk.InkEdge, tile, Math.Min(0.65f, 0.45f * active)) : KitInk.InkEdge)
                     : (active > 0.04f ? Ink.Mix(KitInk.Line, tile, Math.Min(1f, 0.75f * active)) : KitInk.Line);
                 float edgeW = (Ink.Tactile ? (1.5f + 0.35f * active) : (1f + 0.65f * active)) * s;
-                SkiaKit.DrawSquircleBox(g, drawR, radius, Color.Empty, edgeColor, edgeW);
+                bool drawScene = (c.Featured || c.Wide) && !(Ink.TextScale > 1f && c.NoScene);
+                bool tactileShadow = Ink.Tactile && !Ink.HighContrast && Math.Max(0f, Math.Min(1f, press)) < 0.96f;
+                float pFactor = Math.Max(0f, Math.Min(1f, press));
+                float offX = (1.6f + 0.4f * active) * s * (1f - pFactor);
+                float offY = (2.2f + 0.8f * active) * s * (1f - pFactor);
+
+                if (!Ink.Tactile && !Ink.HighContrast && active > 0.06f)
+                    SkiaKit.DrawLiftShadow(g, drawR, radius, s * (0.6f + 0.6f * active));
+
+                if (!drawScene)
+                {
+                    // Single Skia pass: shadow + fill + border in one blit
+                    SkiaKit.DrawPlateBox(g, drawR, radius, cardBg, edgeColor, edgeW, shadow: tactileShadow, offX: offX, offY: offY);
+                }
+                else
+                {
+                    // Hero and wide cards clip their scene inside the card fill before drawing the crisp top border
+                    SkiaKit.DrawPlateBox(g, drawR, radius, cardBg, Color.Empty, 0f, shadow: tactileShadow, offX: offX, offY: offY);
+                    if (c.Id == "look") SkiaKit.DrawAppearanceHeroArt(g, drawR, radius, s);
+                    else SettingsArt.DrawScene(g, c.Id, drawR, radius);
+                    SkiaKit.DrawSquircleBox(g, drawR, radius, Color.Empty, edgeColor, edgeW);
+                }
 
                 // Icon tile
                 float pad = (c.Featured ? 14f : 13f) * s;
@@ -957,6 +980,7 @@ namespace Deskmate
                         Color pillBg = Ink.Mix(cardBg, tile, Ink.Light ? 0.13f : 0.22f);
                         SkiaKit.DrawSquircleBox(g, pillR, pillH / 2f, pillBg);
                         KitInk.Draw(g, c.Status, statusFont, KitInk.Text, pillBg, pillR, ContentAlignment.MiddleCenter);
+                        if (textRects != null) textRects.Add(pillR);
                         statusLeft = pillX - 6f * s;
                     }
                 }
@@ -995,6 +1019,7 @@ namespace Deskmate
                     KitInk.Draw(g, c.Title, titleFont, KitInk.Text, cardBg, titleR, ContentAlignment.MiddleLeft);
                     KitInk.Draw(g, c.Subtitle, noteFont, KitInk.Sub, cardBg, noteR, ContentAlignment.MiddleLeft);
                 }
+                if (textRects != null) { textRects.Add(titleR); textRects.Add(noteR); }
 
                 // Keyboard focus ring
                 if (kbFocus)

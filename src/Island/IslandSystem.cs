@@ -265,7 +265,19 @@ namespace Deskmate
             var screenTextItem = new ToolStripMenuItem(Lang.T("Salin teks dari layar"), null, delegate { BeginInvoke(new Action(ReadScreenText)); });
             var exit = new ToolStripMenuItem(Lang.T("Keluar"), null, delegate { Close(); });
             var prefsItem = new ToolStripMenuItem(Lang.T("Pengaturan…"), null, delegate { OpenPrefs(); });
-            menu.Items.AddRange(new ToolStripItem[] { title, new ToolStripSeparator(), updateItem, miniItem, hideItem, taskbarItem, taskbarHideItem, keysItem, trayComboItem, focusItem, workItem, noteItem, suruhItem, rapatItem, mirrorItem, pickerItem, screenTextItem, prompterItem, hookItem, kuliaItem, new ToolStripSeparator(), prefsItem, dataItem, exit });
+            // Small tools live in the Alat tab; the tray keeps them one level down for a hidden island
+            var toolsItem = new ToolStripMenuItem(Lang.T("Alat"));
+            toolsItem.DropDownItems.AddRange(new ToolStripItem[]
+            {
+                new ToolStripMenuItem(Lang.T("Buka di island"), null, delegate { BeginInvoke(new Action(OpenToolsTab)); }),
+                new ToolStripSeparator(),
+                mirrorItem, pickerItem, screenTextItem, prompterItem, noteItem, trayComboItem, rapatItem, suruhItem,
+            });
+            // Combo and Teleprompter carry checks, as they did at the top level
+            var toolsDrop = (ToolStripDropDownMenu)toolsItem.DropDown;
+            toolsDrop.ShowCheckMargin = true;
+            toolsDrop.ShowImageMargin = false;
+            menu.Items.AddRange(new ToolStripItem[] { title, new ToolStripSeparator(), updateItem, miniItem, hideItem, taskbarItem, taskbarHideItem, keysItem, focusItem, workItem, toolsItem, hookItem, kuliaItem, new ToolStripSeparator(), prefsItem, dataItem, exit });
             menu.Opening += delegate
             {
                 // Style submenus after they're rebuilt

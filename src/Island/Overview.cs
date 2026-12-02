@@ -102,17 +102,39 @@ namespace Deskmate
                     }
                     DrawAlbumLayout(PanelW, 340, now, 0);
                     DrawLyricsLayout(PanelW, 340, now, 0);
-                    // Warm every font size used
+                    // Warm every font size used across Island, Start, Dock sheets, and Pet popups
                     const string sample = "abcdefghijklmnopqrstuvwxyz ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789 .,:;·…%+-'\"!?()";
-                    foreach (var px in new[] { 12f, 12.5f, 13f, 13.5f, 14f, 14.5f, 15f, 15.5f, 17f, 18f, 20f, 22f, 26f, 34f }) p.Text(sample, Ink.Display(px), p.T.Text, 0, 20);
-                    foreach (var px in new[] { 10.5f, 11f, 11.5f, 12f, 12.5f, 13f, 13.5f, 14f, 14.5f, 15f }) p.Text(sample, Ink.Semi(px), p.T.Text, 0, 20);
-                    foreach (var px in new[] { 9.5f, 10.5f, 11f, 11.5f, 12f }) p.Text(sample, Ink.Small(px), p.T.Text, 0, 20);
+                    foreach (var px in new[] { 12f, 12.5f, 13f, 13.5f, 14f, 14.5f, 15f, 15.5f, 17f, 18f, 20f, 22f, 26f, 34f, 44f }) p.Text(sample, Ink.Display(px), p.T.Text, 0, 20);
+                    foreach (var px in new[] { 10.5f, 11f, 11.5f, 12f, 12.5f, 13f, 13.5f, 14f, 14.5f, 15f, 15.5f }) p.Text(sample, Ink.Semi(px), p.T.Text, 0, 20);
+                    foreach (var px in new[] { 9.5f, 10.5f, 11f, 11.5f, 12f, 12.5f }) p.Text(sample, Ink.Small(px), p.T.Text, 0, 20);
+                    foreach (var px in new[] { 11f, 11.5f }) p.Text(sample, Ink.SmallSemi(px), p.T.Text, 0, 20);
                     foreach (var px in new[] { 11.5f, 12f, 12.5f, 13f, 13.5f, 14f, 15f }) p.Text(sample, Ink.Text(px), p.T.Text, 0, 20);
-                    foreach (var px in new[] { 11.5f, 12f }) p.Text(sample, Ink.Mono(px), p.T.Text, 0, 20);
+                    foreach (var px in new[] { 10f, 10.5f, 11.5f, 12f }) p.Text(sample, Ink.Mono(px), p.T.Text, 0, 20);
                     char[] glyphs = { Ink.IcoVol0, Ink.IcoVol1, Ink.IcoVol2, Ink.IcoVol3, Ink.IcoMute, Ink.IcoBolt, Ink.IcoWifi, Ink.IcoGlobe, Ink.IcoCam, Ink.IcoMic,
-                                      Ink.IcoTerminal, Ink.IcoCalendar, Ink.IcoRefresh, Ink.IcoLock, Ink.IcoBell, IcoMicOff, '', '', '', '', '' };
+                                      Ink.IcoTerminal, Ink.IcoCalendar, Ink.IcoRefresh, Ink.IcoLock, Ink.IcoBell, IcoMicOff, '\uE73E', '\uE711', '\uE74D', '\uE8D6', '\uE7BE' };
                     foreach (var px in new[] { 10f, 12f, 13f, 14f, 15f, 16f, 20f })
                         foreach (var c in glyphs) p.Icon(c, px, p.T.Text, 20, 20);
+                    // Targeted dock-sheet glyphs at their exact sizes (avoids cross-product overhead)
+                    foreach (var c in new[] { '\uE718', '\uE80A', '\uE81C', '\uE77A', '\uEA18', '\uE8B7', '\uE712' }) p.Icon(c, 11.5f, p.T.Text, 20, 20);
+                    foreach (var c in new[] { '\uE713', '\uE7E8' }) p.Icon(c, 14.5f, p.T.Text, 20, 20);
+                    p.Icon('\uE721', 15f, p.T.Text, 20, 20);
+                    p.Icon('\uE77B', 14f, p.T.Text, 20, 20);
+                    p.Icon('\uE76B', 13f, p.T.Text, 20, 20);
+                    p.Icon('\uE76C', 13f, p.T.Text, 20, 20);
+                    p.Icon(Ink.IcoBluetooth, 16f, p.T.Text, 20, 20);
+                    p.Icon(Ink.IcoQuiet, 16f, p.T.Text, 20, 20);
+                    p.Icon(Ink.IcoSun, 16f, p.T.Text, 20, 20);
+                    // Warm GDI TextRenderer (used by Pet chat, PetActionBar, PetChatBubble, Prefs) and SkiaKit hot shapes
+                    const TextFormatFlags warmWrap = TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPadding;
+                    const TextFormatFlags warmOne = TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.VerticalCenter;
+                    TextRenderer.MeasureText(wg, sample, Ink.Text((int)Math.Round(12.5f * scale)), new Size(220, int.MaxValue), warmWrap);
+                    TextRenderer.DrawText(wg, "A", Ink.Text((int)Math.Round(12.5f * scale)), new Rectangle(0, 0, 60, 24), p.T.Text, warmWrap);
+                    TextRenderer.DrawText(wg, "A", Ink.Semi((int)Math.Round(11.5f * scale)), new Rectangle(0, 0, 60, 24), p.T.Text, warmOne);
+                    TextRenderer.DrawText(wg, "A", Ink.Semi((int)Math.Round(11f * scale)), new Rectangle(0, 0, 60, 24), p.T.Text, warmOne);
+                    TextRenderer.DrawText(wg, "A", Ink.Text((int)Math.Round(11f * scale)), new Rectangle(0, 0, 60, 24), p.T.Text, warmOne);
+                    SkiaKit.DrawSquircleBox(wg, new RectangleF(4, 4, 48, 24), 8f, p.T.Fill, p.T.Line, 1f);
+                    SkiaKit.DrawLinearGradientRect(wg, new RectangleF(4, 4, 48, 24), new PointF(4, 4), new PointF(4, 28), new[] { p.T.Bg, Color.Transparent });
+                    SkiaKit.DrawLine(wg, p.T.Line, 1f, 4, 4, 52, 4);
                 }
                 SliceShadow(30, 1f);
             }

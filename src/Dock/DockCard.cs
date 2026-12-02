@@ -32,7 +32,7 @@ namespace Deskmate
             DateTime lastStep = DateTime.UtcNow;
             readonly DockArrival arrive = new DockArrival();
             string hot, press;
-            bool over, leaving;
+            bool over, leaving, firstAnimFrame;
             static readonly int FrameMsg = Taskbar.RegisterWindowMessage("DeskmateSheetFrame");
             DockPacer pacer;
             bool framesMore;
@@ -231,6 +231,7 @@ namespace Deskmate
                 Show();
                 if (cardBackdrop != null) cardBackdrop.SyncOrder(Handle);
                 arrive.Restart();
+                firstAnimFrame = !Anim.Reduced;
                 if (!Anim.Reduced) StartFrames();
             }
 
@@ -349,6 +350,12 @@ namespace Deskmate
             {
                 var now = DateTime.UtcNow;
                 float dt = (float)Math.Min(0.05, (now - lastStep).TotalSeconds);
+                if (firstAnimFrame)
+                {
+                    firstAnimFrame = false;
+                    arrive.Restart();
+                    dt = Math.Min(dt, 1f / 60f);
+                }
                 lastStep = now;
                 open.Step(dt);
                 thumbCollapse.Step(dt);

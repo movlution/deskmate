@@ -29,6 +29,7 @@ $checks = @(
     @{ Name = "Zoom text stability"; Source = Join-Path $PSScriptRoot "checks\zoom_text_check.cs"; Type = "ZoomTextCheck" },
     @{ Name = "Island hit shape"; Source = Join-Path $PSScriptRoot "checks\island_hit_shape_check.cs"; Type = "IslandHitShapeCheck" },
     @{ Name = "Notch menu & text stability"; Source = Join-Path $PSScriptRoot "checks\notch_menu_text_check.cs"; Type = "NotchMenuTextCheck" },
+    @{ Name = "Tools tab"; Source = Join-Path $PSScriptRoot "checks\tools_tab_check.cs"; Type = "ToolsTabCheck" },
     @{ Name = "Notification banners"; Source = Join-Path $PSScriptRoot "checks\notif_banners_check.cs"; Type = "NotifBannersCheck" },
     @{ Name = "Notification queue"; Source = Join-Path $PSScriptRoot "checks\notif_pending_check.cs"; Type = "NotifPendingCheck" },
     @{ Name = "Dock flush bottom"; Source = Join-Path $PSScriptRoot "checks\dock_flush_check.cs"; Type = "DockFlushCheck" },

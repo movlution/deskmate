@@ -129,6 +129,11 @@ namespace Deskmate
                 int pg;
                 if (int.TryParse(id.Substring(3), out pg) && pg >= 0 && pg < PageNames.Length) return Lang.T(PageNames[pg]);
             }
+            if (id.StartsWith("tool", StringComparison.Ordinal))
+            {
+                string tool = ToolLabel(id);
+                if (tool != null) return tool;
+            }
             switch (id)
             {
                 case "allow": return Lang.T("Izinkan");

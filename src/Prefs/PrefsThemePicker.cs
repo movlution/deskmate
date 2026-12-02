@@ -17,6 +17,8 @@ namespace Deskmate
             readonly float[] lift = new float[2];
             readonly Spring badgePop = new Spring(1, 1, 1, 0.004f);
             readonly KitPulse pulse;
+            readonly Bitmap[] previewCache = new Bitmap[2];
+            int previewKey, previewW, previewH;
 
             static readonly string[] Labels = { "Taktil", "Kalem" };
 
@@ -63,7 +65,43 @@ namespace Deskmate
                 Invalidate();
             }
 
-            protected override void Dispose(bool disposing) { if (disposing) pulse.Dispose(); base.Dispose(disposing); }
+            void ClearPreviewCache()
+            {
+                for (int i = 0; i < previewCache.Length; i++)
+                {
+                    if (previewCache[i] != null) { previewCache[i].Dispose(); previewCache[i] = null; }
+                }
+            }
+
+            Bitmap EnsureStylePreview(int i, RectangleF tile, float s)
+            {
+                int pw = Math.Max(2, (int)Math.Ceiling(tile.Width));
+                int ph = Math.Max(2, (int)Math.Ceiling(tile.Height));
+                int key = unchecked(((Ink.Light ? 1 : 0) * 31 + KitInk.Accent.ToArgb()) * 31 + (int)Math.Round(s * 100f));
+                if (previewCache[i] != null && previewW == pw && previewH == ph && previewKey == key)
+                    return previewCache[i];
+                if (previewW != pw || previewH != ph || previewKey != key)
+                {
+                    ClearPreviewCache();
+                    previewW = pw;
+                    previewH = ph;
+                    previewKey = key;
+                }
+                var bmp = new Bitmap(pw, ph, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+                using (var bg = Graphics.FromImage(bmp))
+                {
+                    bg.Clear(Color.Transparent);
+                    SkiaKit.DrawStylePreview(bg, new RectangleF(0, 0, tile.Width, tile.Height), i == 0 ? VisualStyle.Tactile : VisualStyle.Calm, s);
+                }
+                previewCache[i] = bmp;
+                return bmp;
+            }
+
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing) { ClearPreviewCache(); pulse.Dispose(); }
+                base.Dispose(disposing);
+            }
 
             float LabelH { get { return PrefsWindow.FitLine(15f * Ui, Ink.Semi(11f * Ui), 2 * Ui); } }
             float LabelGap { get { return 4f * Ui; } }
@@ -254,7 +292,8 @@ namespace Deskmate
                         tile.Offset(0, -1.5f * s * lift[i]);
                     }
 
-                    SkiaKit.DrawStylePreview(g, tile, i == 0 ? VisualStyle.Tactile : VisualStyle.Calm, s);
+                    var previewBmp = EnsureStylePreview(i, tile, s);
+                    SkiaKit.BlitUnscaled(g, previewBmp, (int)Math.Round(tile.X), (int)Math.Round(tile.Y));
 
                     if (sel)
                     {
@@ -301,6 +340,8 @@ namespace Deskmate
             readonly float[] lift = new float[3];
             readonly Spring badgePop = new Spring(1, 1, 1, 0.004f);
             readonly KitPulse pulse;
+            readonly Bitmap[] thumbCache = new Bitmap[3];
+            int thumbKey, thumbW, thumbH;
 
             static readonly string[] Labels = { "Sistem", "Terang", "Gelap" };
 
@@ -347,7 +388,19 @@ namespace Deskmate
                 Invalidate();
             }
 
-            protected override void Dispose(bool disposing) { if (disposing) pulse.Dispose(); base.Dispose(disposing); }
+            void ClearThumbCache()
+            {
+                for (int i = 0; i < thumbCache.Length; i++)
+                {
+                    if (thumbCache[i] != null) { thumbCache[i].Dispose(); thumbCache[i] = null; }
+                }
+            }
+
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing) { ClearThumbCache(); pulse.Dispose(); }
+                base.Dispose(disposing);
+            }
 
             // Previews paint the active style's real tones, so the cards always match the windows they choose
             static Tone NightTone { get { return Ink.Tactile ? Tone.TactileDark() : Tone.Dark(); } }
@@ -549,7 +602,29 @@ namespace Deskmate
 
             void DrawThumb(Graphics g, RectangleF tile, int kind, float radius, float s)
             {
-                SkiaKit.DrawThemePreview(g, tile, kind, NightTone, PaperTone, radius, s);
+                int pw = Math.Max(2, (int)Math.Ceiling(tile.Width));
+                int ph = Math.Max(2, (int)Math.Ceiling(tile.Height));
+                int key = unchecked((((Ink.Light ? 1 : 0) | (Ink.Tactile ? 2 : 0) | (Ink.HighContrast ? 4 : 0)) * 31
+                    + KitInk.Accent.ToArgb()) * 31 + (int)Math.Round(s * 100f));
+                if (thumbW != pw || thumbH != ph || thumbKey != key)
+                {
+                    ClearThumbCache();
+                    thumbW = pw;
+                    thumbH = ph;
+                    thumbKey = key;
+                }
+                var bmp = thumbCache[kind];
+                if (bmp == null)
+                {
+                    bmp = new Bitmap(pw, ph, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+                    using (var bg = Graphics.FromImage(bmp))
+                    {
+                        bg.Clear(Color.Transparent);
+                        SkiaKit.DrawThemePreview(bg, new RectangleF(0, 0, tile.Width, tile.Height), kind, NightTone, PaperTone, radius, s);
+                    }
+                    thumbCache[kind] = bmp;
+                }
+                SkiaKit.BlitUnscaled(g, bmp, (int)Math.Round(tile.X), (int)Math.Round(tile.Y));
             }
         }
 
@@ -564,6 +639,8 @@ namespace Deskmate
             int hover = -1, drawnIndex = -1;
             readonly Spring selSpring = new Spring(0, 1, 1, 0.002f);
             readonly KitPulse pulse;
+            readonly Bitmap[] sampleCache = new Bitmap[5];
+            int sampleKey, sampleW, sampleH;
 
             static readonly GlassKind[] Kinds = { GlassKind.Clear, GlassKind.Liquid, GlassKind.Frost, GlassKind.Calm, GlassKind.Solid };
             static readonly string[] Labels = { "Bening", "Liquid", "Frost", "Kalem", "Solid" };
@@ -588,7 +665,19 @@ namespace Deskmate
                 return more;
             }
 
-            protected override void Dispose(bool disposing) { if (disposing) pulse.Dispose(); base.Dispose(disposing); }
+            void ClearSampleCache()
+            {
+                for (int i = 0; i < sampleCache.Length; i++)
+                {
+                    if (sampleCache[i] != null) { sampleCache[i].Dispose(); sampleCache[i] = null; }
+                }
+            }
+
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing) { ClearSampleCache(); pulse.Dispose(); }
+                base.Dispose(disposing);
+            }
 
             float Gap { get { return 5f * Ui; } }
 
@@ -760,7 +849,31 @@ namespace Deskmate
 
             void DrawSample(Graphics g, RectangleF r, GlassKind kind, float s)
             {
-                SkiaKit.DrawMaterialSample(g, r, kind, s);
+                int idx = Array.IndexOf(Kinds, kind);
+                if (idx < 0) { SkiaKit.DrawMaterialSample(g, r, kind, s); return; }
+                int pw = Math.Max(2, (int)Math.Ceiling(r.Width));
+                int ph = Math.Max(2, (int)Math.Ceiling(r.Height));
+                int key = unchecked((((((Ink.Light ? 1 : 0) | (Ink.Tactile ? 2 : 0) | (Ink.HighContrast ? 4 : 0)) * 31
+                    + Ink.Veil.ToArgb()) * 31 + KitInk.InkEdge.ToArgb()) * 31 + KitInk.Faint.ToArgb()) * 31 + (int)Math.Round(s * 100f));
+                if (sampleW != pw || sampleH != ph || sampleKey != key)
+                {
+                    ClearSampleCache();
+                    sampleW = pw;
+                    sampleH = ph;
+                    sampleKey = key;
+                }
+                var bmp = sampleCache[idx];
+                if (bmp == null)
+                {
+                    bmp = new Bitmap(pw, ph, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+                    using (var bg = Graphics.FromImage(bmp))
+                    {
+                        bg.Clear(Color.Transparent);
+                        SkiaKit.DrawMaterialSample(bg, new RectangleF(0, 0, r.Width, r.Height), kind, s);
+                    }
+                    sampleCache[idx] = bmp;
+                }
+                SkiaKit.BlitUnscaled(g, bmp, (int)Math.Round(r.X), (int)Math.Round(r.Y));
             }
 
         }

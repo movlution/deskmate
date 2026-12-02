@@ -31,6 +31,10 @@ namespace Deskmate
             UseVisualStyleBackColor = false;
         }
 
+        // KitButton and all subclasses clear their full client area with KitInk.Under(this) in OnPaint;
+        // skipping PaintTransparentBackground avoids re-painting parent KitRow and KitGroup per button.
+        protected override void OnPaintBackground(PaintEventArgs e) { }
+
         bool StepStateAnim(float dt)
         {
             if (IsDisposed || !Visible || Anim.Reduced)
@@ -336,40 +340,160 @@ namespace Deskmate
     // Soft card of rows with crisp border and hairline separators
     class KitGroup : Panel
     {
+        Bitmap cardCache;
+        int cacheW, cacheH, cacheTheme, cacheRows;
+
         public KitGroup()
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             BackColor = KitInk.Group;
         }
 
-        protected override void OnPaintBackground(PaintEventArgs e)
+        void ClearCache()
         {
-            var g = e.Graphics;
-            KitInk.Smooth(g);
-            g.Clear(Parent != null ? Parent.BackColor : KitInk.Window);
-            var w = FindForm() as KitWindow;
-            float s = w != null ? w.Ui : 1;
-            SkiaKit.DrawDeskPaperPattern(g, e.ClipRectangle, s);
-            float rad = 13f * s;
-            if (Ink.Tactile)
+            if (cardCache != null) { cardCache.Dispose(); cardCache = null; }
+        }
+
+        protected override void OnSizeChanged(EventArgs e)
+        {
+            ClearCache();
+            base.OnSizeChanged(e);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) ClearCache();
+            base.Dispose(disposing);
+        }
+
+        int ComputeThemeKey(float s)
+        {
+            unchecked
             {
-                var plate = new RectangleF(0.75f * s, 0.75f * s, Width - 3f * s, Height - 3.5f * s);
-                SkiaKit.DrawPlateBox(g, plate, rad, KitInk.Group, KitInk.InkEdge, 1.5f * s, shadow: true, offX: 1.5f * s, offY: 2.2f * s);
+                int h = 17;
+                h = h * 31 + KitInk.Group.ToArgb();
+                h = h * 31 + KitInk.Line.ToArgb();
+                h = h * 31 + KitInk.InkEdge.ToArgb();
+                h = h * 31 + KitInk.HardShadow.ToArgb();
+                h = h * 31 + ((Ink.Tactile ? 1 : 0) | (Ink.HighContrast ? 2 : 0) | (Ink.Light ? 4 : 0));
+                h = h * 31 + (int)Math.Round(s * 100f);
+                return h;
+            }
+        }
+
+        int ComputeRowsKey(float s)
+        {
+            unchecked
+            {
+                int h = Controls.Count;
+                for (int i = 1; i < Controls.Count; i++)
+                {
+                    var c = Controls[i];
+                    var row = c as KitRow;
+                    h = h * 31 + c.Top;
+                    h = h * 31 + (row != null ? (int)Math.Round(row.TextX(s) * 4f) : 0);
+                }
+                return h;
+            }
+        }
+
+        Bitmap EnsureCardCache(float s)
+        {
+            int w = Width, h = Height;
+            if (w <= 1 || h <= 1) return null;
+            int tKey = ComputeThemeKey(s);
+            int rKey = ComputeRowsKey(s);
+            if (cardCache != null && cacheW == w && cacheH == h && cacheTheme == tKey && cacheRows == rKey)
+                return cardCache;
+
+            ClearCache();
+            var bmp = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+            using (var bg = Graphics.FromImage(bmp))
+            {
+                KitInk.Smooth(bg);
+                bg.Clear(Color.Transparent);
+                float rad = 13f * s;
+                if (Ink.Tactile)
+                {
+                    var plate = new RectangleF(0.75f * s, 0.75f * s, w - 3f * s, h - 3.5f * s);
+                    SkiaKit.DrawPlateBox(bg, plate, rad, KitInk.Group, KitInk.InkEdge, 1.5f * s, shadow: true, offX: 1.5f * s, offY: 2.2f * s);
+                }
+                else
+                {
+                    var card = new RectangleF(0.5f, 0.5f, w - 1.5f, h - 1.5f);
+                    SkiaKit.DrawSquircleBox(bg, card, rad, KitInk.Group);
+                }
+                var pen = KitInk.PenOf(KitInk.Line, 1f);
+                for (int i = 1; i < Controls.Count; i++)
+                {
+                    int y = Controls[i].Top;
+                    var row = Controls[i] as KitRow;
+                    // Hairline starts where the text starts
+                    float from = row != null ? row.TextX(s) : 16 * s;
+                    bg.DrawLine(pen, from, y, w - 16 * s, y);
+                }
+            }
+            cardCache = bmp;
+            cacheW = w;
+            cacheH = h;
+            cacheTheme = tKey;
+            cacheRows = rKey;
+            return bmp;
+        }
+
+        void PaintPaperUnder(Graphics g, Rectangle clip, float s, int extraX, int extraY)
+        {
+            if (Ink.Tactile && Ink.PatternOn && !Ink.HighContrast)
+            {
+                var sc = Parent as ScrollableControl;
+                int ox = (sc != null ? sc.AutoScrollPosition.X : 0) - Left - extraX;
+                int oy = (sc != null ? sc.AutoScrollPosition.Y : 0) - Top - extraY;
+                SkiaKit.DrawDeskPaperPattern(g, clip, s, ox, oy);
             }
             else
             {
-                var card = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-                SkiaKit.DrawSquircleBox(g, card, rad, KitInk.Group);
+                Color under = Parent != null ? Parent.BackColor : KitInk.Window;
+                g.FillRectangle(KitInk.BrushOf(under), clip);
             }
-            var pen = KitInk.PenOf(KitInk.Line, 1f);
-            for (int i = 1; i < Controls.Count; i++)
+        }
+
+        internal void PaintRowBackground(Graphics g, Rectangle rowBounds, Rectangle rowClip, float s)
+        {
+            if (rowClip.Width <= 0 || rowClip.Height <= 0) return;
+            int srcX = rowBounds.X + rowClip.X;
+            int srcY = rowBounds.Y + rowClip.Y;
+            int margin = (int)Math.Ceiling(16f * s);
+            bool touchesOuter = srcX < margin || srcY < margin || srcX + rowClip.Width > Width - margin || srcY + rowClip.Height > Height - margin;
+            if (touchesOuter)
+                PaintPaperUnder(g, rowClip, s, rowBounds.X, rowBounds.Y);
+            var bmp = EnsureCardCache(s);
+            if (bmp != null)
             {
-                int y = Controls[i].Top;
-                var row = Controls[i] as KitRow;
-                // Hairline starts where the text starts
-                float from = row != null ? row.TextX(s) : 16 * s;
-                g.DrawLine(pen, from, y, Width - 16 * s, y);
+                var src = new Rectangle(srcX, srcY, rowClip.Width, rowClip.Height);
+                var valid = Rectangle.Intersect(src, new Rectangle(0, 0, bmp.Width, bmp.Height));
+                if (valid.Width > 0 && valid.Height > 0)
+                {
+                    var dst = new Rectangle(rowClip.X + (valid.X - srcX), rowClip.Y + (valid.Y - srcY), valid.Width, valid.Height);
+                    SkiaKit.BlitSlice(g, bmp, dst, valid);
+                }
             }
+            else if (!touchesOuter)
+            {
+                g.FillRectangle(KitInk.BrushOf(KitInk.Group), rowClip);
+            }
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            var clip = e.ClipRectangle;
+            if (clip.Width <= 0 || clip.Height <= 0) return;
+            var g = e.Graphics;
+            var w = FindForm() as KitWindow;
+            float s = w != null ? w.Ui : 1f;
+            PaintPaperUnder(g, clip, s, 0, 0);
+            var bmp = EnsureCardCache(s);
+            if (bmp != null)
+                SkiaKit.BlitSlice(g, bmp, clip, clip);
         }
     }
 
@@ -395,6 +519,19 @@ namespace Deskmate
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
             BackColor = Color.Transparent;
+        }
+
+        // Blit directly from parent KitGroup's cached card surface instead of WinForms PaintTransparentBackground.
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            var grp = Parent as KitGroup;
+            if (grp != null)
+            {
+                var w = FindForm() as KitWindow;
+                grp.PaintRowBackground(e.Graphics, Bounds, e.ClipRectangle, w != null ? w.Ui : 1f);
+                return;
+            }
+            base.OnPaintBackground(e);
         }
 
         bool IsClickableSwitch()

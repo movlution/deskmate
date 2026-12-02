@@ -518,7 +518,7 @@ namespace Deskmate
                 case "chat": OpenSuruh(); label = "Obrolan"; break;
                 case "quick_note": OpenNote(); label = "Catatan kilat"; break;
                 default:
-                    int page = Array.IndexOf(PageIds, section == "voice" ? "suara" : section == "reminders" ? "remind" : section == "work" ? "class" : section);
+                    int page = Array.IndexOf(PageIds, section == "voice" ? "suara" : section == "alat" ? "tools" : section == "reminders" ? "remind" : section == "work" ? "class" : section);
                     if (page < 0) return null;
                     if (!expanded && !CanExpand()) return AskOpenBlocked();
                     if (page == PageShelf) SetSegment(PageShelf, 0, true);

@@ -20,8 +20,9 @@ namespace Deskmate
         const int IconCell = 128, IconCols = 7;
         const int SceneW = 400, SceneH = 160, SceneCols = 2;
 
+        static readonly object loadLock = new object();
         static Bitmap icons, scenes;
-        static bool loaded;
+        static volatile bool loaded;
         static readonly Dictionary<long, Bitmap> tileCache = new Dictionary<long, Bitmap>();
         static readonly Dictionary<long, Bitmap> sceneCache = new Dictionary<long, Bitmap>();
 
@@ -31,12 +32,19 @@ namespace Deskmate
             return Array.IndexOf(Ids, id);
         }
 
+        // Thread-safe off-thread warm-up of Settings atlases (called once from SheetWarm).
+        public static void Warm() { Load(); }
+
         static void Load()
         {
             if (loaded) return;
-            loaded = true;
-            icons = LoadAtlas("SettingsIcons.png");
-            scenes = LoadAtlas("SettingsScenes.png");
+            lock (loadLock)
+            {
+                if (loaded) return;
+                icons = LoadAtlas("SettingsIcons.png");
+                scenes = LoadAtlas("SettingsScenes.png");
+                loaded = true;
+            }
         }
 
         static Bitmap LoadAtlas(string name)

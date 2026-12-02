@@ -214,13 +214,17 @@ namespace Deskmate
                 protected override void OnPaint(PaintEventArgs e)
                 {
                     var g = e.Graphics;
-                    g.Clear(KitInk.Window);
+                    var w = FindForm() as KitWindow;
+                    if (Ink.Tactile && Ink.PatternOn && !Ink.HighContrast)
+                        SkiaKit.DrawDeskPaperPattern(g, e.ClipRectangle, w != null ? w.Ui : 1f);
+                    else
+                        g.Clear(KitInk.Window);
                     if (snap == null) return;
                     float dur = Math.Max(0.04f, Anim.Response(0.145f));
                     float t = Ease.Clamp01((float)((KitAnim.Now - startT) / dur));
                     float eased = Ease.OutQuart(t);
                     int dx = (int)Math.Round(slideDir * offsetPx * (1f - eased));
-                    g.DrawImageUnscaled(snap, dx, 0);
+                    SkiaKit.BlitUnscaled(g, snap, dx, 0);
                     int veilA = (int)Math.Round((1f - eased) * 145f);
                     if (veilA > 2)
                         g.FillRectangle(KitInk.BrushOf(Color.FromArgb(veilA, KitInk.Window)), ClientRectangle);
@@ -256,9 +260,24 @@ namespace Deskmate
 
                 protected override void OnPaintBackground(PaintEventArgs e)
                 {
-                    e.Graphics.Clear(KitInk.Window);
+                    var g = e.Graphics;
+                    var clip = e.ClipRectangle;
+                    if (clip.Width <= 0 || clip.Height <= 0) return;
                     var w = FindForm() as KitWindow;
-                    SkiaKit.DrawDeskPaperPattern(e.Graphics, e.ClipRectangle, w != null ? w.Ui : 1f);
+                    if (Ink.Tactile && Ink.PatternOn && !Ink.HighContrast)
+                        SkiaKit.DrawDeskPaperPattern(g, clip, w != null ? w.Ui : 1f, AutoScrollPosition.X, AutoScrollPosition.Y);
+                    else
+                        g.FillRectangle(KitInk.BrushOf(KitInk.Window), clip);
+                }
+
+                void ApplyScrollY(int nextY)
+                {
+                    if (nextY == -AutoScrollPosition.Y) return;
+                    SuspendLayout();
+                    try { AutoScrollPosition = new Point(-AutoScrollPosition.X, nextY); }
+                    finally { ResumeLayout(false); }
+                    var ch = ScrollPositionChanged;
+                    if (ch != null) ch();
                 }
 
                 bool StepScroll(float dt)
@@ -268,21 +287,16 @@ namespace Deskmate
                         programmaticScroll = false;
                         return false;
                     }
-                    currentY += (targetY - currentY) * KitAnim.Decay(dt, 0.056f);
+                    // Snappier inertia decay (tau = 0.042s) matches SettingsHub feel with zero rubbery tail
+                    currentY += (targetY - currentY) * KitAnim.Decay(dt, 0.042f);
                     bool more = true;
-                    if (Math.Abs(targetY - currentY) < 0.45f)
+                    if (Math.Abs(targetY - currentY) < 0.5f)
                     {
                         currentY = targetY;
                         programmaticScroll = false;
                         more = false;
                     }
-                    int nextY = (int)Math.Round(currentY);
-                    if (nextY != -AutoScrollPosition.Y)
-                    {
-                        AutoScrollPosition = new Point(-AutoScrollPosition.X, nextY);
-                        var ch = ScrollPositionChanged;
-                        if (ch != null) ch();
-                    }
+                    ApplyScrollY((int)Math.Round(currentY));
                     return more;
                 }
 
@@ -295,7 +309,7 @@ namespace Deskmate
                     if (Anim.Reduced || !Visible)
                     {
                         StopScroll();
-                        AutoScrollPosition = new Point(-AutoScrollPosition.X, y);
+                        ApplyScrollY(y);
                         return;
                     }
                     programmaticScroll = true;
@@ -305,30 +319,60 @@ namespace Deskmate
                     wheelPulse.Start();
                 }
 
-                protected override void OnMouseWheel(MouseEventArgs e)
+                // Handles mouse wheel and precision touchpad deltas directly from WheelFilter or OnMouseWheel.
+                // Precision touchpads (|delta| < 120) apply 1:1 with zero lag; discrete wheels advance an
+                // immediate first step on the input event and glide smoothly to rest.
+                public bool HandleWheel(int delta)
                 {
+                    if (delta == 0 || !VerticalScroll.Visible) return false;
                     programmaticScroll = false;
                     var u = UserScrolled;
                     if (u != null) u();
-                    if (Anim.Reduced || !VerticalScroll.Visible)
-                    {
-                        base.OnMouseWheel(e);
-                        var ch = ScrollPositionChanged;
-                        if (ch != null) ch();
-                        return;
-                    }
                     int maxY = Math.Max(0, VerticalScroll.Maximum - VerticalScroll.LargeChange + 1);
-                    if (maxY <= 0) { base.OnMouseWheel(e); return; }
+                    if (maxY <= 0) return false;
+
+                    float step = Math.Max(48f, SystemInformation.MouseWheelScrollLines * 28f);
+                    float deltaPx = -(delta / 120f) * step;
+
+                    if (Anim.Reduced || Math.Abs(delta) < 120)
+                    {
+                        wheelPulse.Stop();
+                        currentY = Math.Max(0f, Math.Min(maxY, -AutoScrollPosition.Y + deltaPx));
+                        targetY = currentY;
+                        ApplyScrollY((int)Math.Round(currentY));
+                        return true;
+                    }
+
                     if (!wheelPulse.Running)
                     {
                         currentY = -AutoScrollPosition.Y;
                         targetY = currentY;
                     }
-                    float step = Math.Max(42f, SystemInformation.MouseWheelScrollLines * 24f);
-                    targetY = Math.Max(0f, Math.Min(maxY, targetY - (e.Delta / 120f) * step));
+                    float nextTarget = Math.Max(0f, Math.Min(maxY, targetY + deltaPx));
+                    if (Math.Abs(nextTarget - targetY) < 0.01f && Math.Abs(nextTarget - currentY) < 0.5f) return true;
+                    targetY = nextTarget;
+                    currentY += (targetY - currentY) * 0.28f;
+                    if (Math.Abs(targetY - currentY) < 0.5f)
+                    {
+                        currentY = targetY;
+                        wheelPulse.Stop();
+                        ApplyScrollY((int)Math.Round(currentY));
+                        return true;
+                    }
+                    ApplyScrollY((int)Math.Round(currentY));
                     wheelPulse.Start();
-                    var he = e as HandledMouseEventArgs;
-                    if (he != null) he.Handled = true;
+                    return true;
+                }
+
+                protected override void OnMouseWheel(MouseEventArgs e)
+                {
+                    if (HandleWheel(e.Delta))
+                    {
+                        var he = e as HandledMouseEventArgs;
+                        if (he != null) he.Handled = true;
+                        return;
+                    }
+                    base.OnMouseWheel(e);
                 }
 
                 protected override void OnScroll(ScrollEventArgs se)
@@ -486,18 +530,83 @@ namespace Deskmate
             [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, string l);
             [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] static extern int SetWindowTheme(IntPtr hwnd, string app, string idList);
             [DllImport("user32.dll")] static extern bool RedrawWindow(IntPtr hwnd, IntPtr rect, IntPtr rgn, uint flags);
-            const int WmSetRedraw = 0x000B;
+            [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point pt);
+            [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+            const int WmSetRedraw = 0x000B, WmMouseWheel = 0x020A;
+            const uint GaRoot = 2;
             const uint RdwInvalidate = 0x1, RdwErase = 0x4, RdwAllChildren = 0x80, RdwUpdateNow = 0x100, RdwFrame = 0x400;
+
+            // Routes mouse wheel and touchpad scroll directly to hub or content whenever the cursor is over
+            // Settings, even if focus sits on the search box, a button, or a newly hidden panel.
+            sealed class WheelFilter : IMessageFilter
+            {
+                readonly PrefsWindow owner;
+                public WheelFilter(PrefsWindow owner) { this.owner = owner; }
+
+                public bool PreFilterMessage(ref Message m)
+                {
+                    if (m.Msg != WmMouseWheel) return false;
+                    if (owner.IsDisposed || !owner.Visible || !owner.Enabled || !owner.IsHandleCreated) return false;
+                    int lp = unchecked((int)(long)m.LParam);
+                    var screenPt = new Point((short)(lp & 0xFFFF), (short)((lp >> 16) & 0xFFFF));
+                    IntPtr overHwnd = WindowFromPoint(screenPt);
+                    if (overHwnd == IntPtr.Zero || GetAncestor(overHwnd, GaRoot) != owner.Handle) return false;
+                    Control over = Control.FromHandle(overHwnd);
+                    for (Control cur = over; cur != null && cur != owner; cur = cur.Parent)
+                    {
+                        if (cur is CitySuggest || cur is ListBox) return false;
+                        var tb = cur as TextBoxBase;
+                        if (tb != null && tb.Multiline) return false;
+                    }
+                    int delta = (short)(((long)m.WParam >> 16) & 0xFFFF);
+                    if (delta == 0) return false;
+                    if (owner.inHub && owner.hub.Visible)
+                    {
+                        Point hp = owner.hub.PointToClient(screenPt);
+                        if (!owner.hub.ClientRectangle.Contains(hp)) return false;
+                        owner.hub.HandleWheel(delta, hp);
+                        return true;
+                    }
+                    if (!owner.inHub && owner.content.Visible)
+                    {
+                        Point cp = owner.content.PointToClient(screenPt);
+                        if (!owner.content.ClientRectangle.Contains(cp)) return false;
+                        return owner.content.HandleWheel(delta);
+                    }
+                    return false;
+                }
+            }
+
+            readonly WheelFilter wheelFilter;
+            bool wheelFilterAdded;
+
+            void EnsureWheelFilter(bool on)
+            {
+                if (on)
+                {
+                    if (!wheelFilterAdded && wheelFilter != null)
+                    {
+                        Application.AddMessageFilter(wheelFilter);
+                        wheelFilterAdded = true;
+                    }
+                }
+                else if (wheelFilterAdded)
+                {
+                    Application.RemoveMessageFilter(wheelFilter);
+                    wheelFilterAdded = false;
+                }
+            }
 
             public PrefsWindow(Island island)
             {
                 this.island = island;
                 settings = island.settings;
+                wheelFilter = new WheelFilter(this);
                 Text = Lang.T("Pengaturan Deskmate");
                 StartPosition = FormStartPosition.Manual;
                 Icon = island.tray != null ? island.tray.Icon : null;
                 preview.Tick += delegate { preview.Stop(); island.PreviewLayout(false); };
-                FormClosed += delegate { preview.Stop(); FinishPageEntrance(); content.StopScroll(); settings.FlushSave(); island.PreviewLayout(false); };
+                FormClosed += delegate { EnsureWheelFilter(false); preview.Stop(); FinishPageEntrance(); content.StopScroll(); settings.FlushSave(); island.PreviewLayout(false); };
                 content.UserScrolled += delegate { partJumpActive = false; FinishPageEntrance(); };
                 content.ScrollPositionChanged += delegate { SyncPartNavFromScroll(); };
                 search.BorderStyle = BorderStyle.None;
@@ -668,6 +777,7 @@ namespace Deskmate
             protected override void OnHandleCreated(EventArgs e)
             {
                 base.OnHandleCreated(e);
+                EnsureWheelFilter(true);
                 var area = Screen.FromHandle(Handle).WorkingArea;
                 int chromeW = Width - ClientSize.Width, chromeH = Height - ClientSize.Height;
                 float wantW = 960, wantH = 700;
@@ -680,6 +790,12 @@ namespace Deskmate
                 }
                 finally { initializingHandle = false; }
                 Relayout();
+            }
+
+            protected override void OnHandleDestroyed(EventArgs e)
+            {
+                EnsureWheelFilter(false);
+                base.OnHandleDestroyed(e);
             }
 
             protected override void OnResize(EventArgs e)
@@ -1427,15 +1543,24 @@ namespace Deskmate
                     using (var sg = Graphics.FromImage(snap))
                     {
                         sg.Clear(KitInk.Window);
+                        SkiaKit.DrawDeskPaperPattern(sg, new Rectangle(0, 0, vw, vh), Ui, content.AutoScrollPosition.X, content.AutoScrollPosition.Y - clipTop);
                         foreach (Control c in content.Controls)
                         {
                             if (!c.Visible || c.Width <= 0 || c.Height <= 0) continue;
                             if (c.Bottom <= clipTop || c.Top >= content.ClientSize.Height) continue;
                             if (!c.IsHandleCreated) { var h = c.Handle; }
-                            using (var cb = new Bitmap(c.Width, c.Height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb))
+                            int dstY = c.Top - clipTop;
+                            if (c.Left >= 0 && dstY >= 0 && c.Right <= vw && dstY + c.Height <= vh)
                             {
-                                c.DrawToBitmap(cb, new Rectangle(0, 0, c.Width, c.Height));
-                                sg.DrawImageUnscaled(cb, c.Left, c.Top - clipTop);
+                                c.DrawToBitmap(snap, new Rectangle(c.Left, dstY, c.Width, c.Height));
+                            }
+                            else
+                            {
+                                using (var cb = new Bitmap(c.Width, c.Height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb))
+                                {
+                                    c.DrawToBitmap(cb, new Rectangle(0, 0, c.Width, c.Height));
+                                    sg.DrawImageUnscaled(cb, c.Left, dstY);
+                                }
                             }
                         }
                     }
@@ -1871,12 +1996,21 @@ namespace Deskmate
                     Invalidate();
                 }
 
+                protected override void OnPaintBackground(PaintEventArgs e) { }
+
                 protected override void OnPaint(PaintEventArgs e)
                 {
                     var g = e.Graphics;
                     KitInk.Smooth(g);
                     g.Clear(KitInk.Window);
                     float s = ui;
+                    if (Ink.Tactile && Ink.PatternOn && !Ink.HighContrast)
+                    {
+                        var sc = Parent as ScrollableControl;
+                        int ox = (sc != null ? sc.AutoScrollPosition.X : 0) - Left;
+                        int oy = (sc != null ? sc.AutoScrollPosition.Y : 0) - Top;
+                        SkiaKit.DrawDeskPaperPattern(g, e.ClipRectangle, s, ox, oy);
+                    }
                     if (divider)
                     {
                         SkiaKit.DrawLine(g, Ink.Mix(KitInk.Line, KitInk.Sub, 0.25f), Math.Max(1f, s), 0, 1f * s, Width - 1, 1f * s);
@@ -2053,10 +2187,27 @@ namespace Deskmate
                 new[] { "3 prioritas hari ini", "\uE73A" }, new[] { "Statistik fokus", "\uE916" },
             };
 
+            static Dictionary<string, char> glyphMap;
+            static bool glyphMapEnglish;
+
             static char GlyphFor(string title)
             {
-                foreach (var g in RowGlyphs)
-                    if (Lang.T(g[0]) == title || g[0] == title) return g[1][0];
+                if (string.IsNullOrEmpty(title)) return '\0';
+                if (glyphMap == null || glyphMapEnglish != Lang.English)
+                {
+                    var map = new Dictionary<string, char>(RowGlyphs.Length * 2, StringComparer.Ordinal);
+                    foreach (var g in RowGlyphs)
+                    {
+                        char ch = g[1][0];
+                        if (!map.ContainsKey(g[0])) map[g[0]] = ch;
+                        string tr = Lang.T(g[0]);
+                        if (!map.ContainsKey(tr)) map[tr] = ch;
+                    }
+                    glyphMap = map;
+                    glyphMapEnglish = Lang.English;
+                }
+                char found;
+                if (glyphMap.TryGetValue(title, out found)) return found;
                 if (title.StartsWith("Deskmate")) return KitRow.MarkGlyph;
                 // No meaningful icon: no tile, rather than a generic gear
                 return '\0';

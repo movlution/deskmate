@@ -26,31 +26,40 @@ namespace Deskmate
             }
 
             GlassSheet sheet;
-            // Start is built once per dock and parked between opens
-            StartCard keptStart;
-            bool keptStartHooked;
+            // Dock sheets are built once per dock and parked between opens (canvas freed after 30s idle)
+            readonly Dictionary<string, GlassSheet> keptSheets = new Dictionary<string, GlassSheet>();
+            bool keptSheetsHooked;
 
             internal bool IsClosing { get { return closing; } }
 
-            StartCard KeptStart()
+            GlassSheet KeptSheet(string kind)
             {
-                if (keptStart != null && !keptStart.IsDisposed) return keptStart;
-                keptStart = new StartCard(isle, this);
-                if (!keptStartHooked)
+                GlassSheet s;
+                if (keptSheets.TryGetValue(kind, out s) && s != null && !s.IsDisposed) return s;
+                switch (kind)
                 {
-                    keptStartHooked = true;
-                    // The parked card belongs to this dock and goes with it
-                    FormClosed += delegate { DropKeptStart(); };
-                    Disposed += delegate { DropKeptStart(); };
+                    case "quick": s = new QuickSheet(isle, this); break;
+                    case "cal": s = new CalendarSheet(isle, this); break;
+                    case "weather": s = new WeatherSheet(isle, this); break;
+                    default: s = new StartCard(isle, this); break;
                 }
-                return keptStart;
+                keptSheets[kind] = s;
+                if (!keptSheetsHooked)
+                {
+                    keptSheetsHooked = true;
+                    // Parked sheets belong to this dock and go with it
+                    FormClosed += delegate { DropKeptSheets(); };
+                    Disposed += delegate { DropKeptSheets(); };
+                }
+                return s;
             }
 
-            void DropKeptStart()
+            void DropKeptSheets()
             {
-                var s = keptStart;
-                keptStart = null;
-                if (s != null && !s.IsDisposed) s.Destroy();
+                if (keptSheets.Count == 0) return;
+                var list = new List<GlassSheet>(keptSheets.Values);
+                keptSheets.Clear();
+                foreach (var s in list) if (s != null && !s.IsDisposed) s.Destroy();
             }
 
             // One card; its button toggles it
@@ -83,10 +92,10 @@ namespace Deskmate
             {
                 switch (kind)
                 {
-                    case "quick": return new QuickSheet(isle, this);
-                    case "cal": return new CalendarSheet(isle, this);
-                    case "weather": return new WeatherSheet(isle, this);
-                    default: return KeptStart();
+                    case "quick": return KeptSheet("quick");
+                    case "cal": return KeptSheet("cal");
+                    case "weather": return KeptSheet("weather");
+                    default: return KeptSheet("start");
                 }
             }
 
@@ -142,7 +151,7 @@ namespace Deskmate
                         if (closing) return;
                         if (globalOwner && Replacing && !Dry && S.GetBool("dockbar.winkey", true)) StartKeys();
                         // First Start open waited ~0.9s for the catalog and ~0.9s for icons; warm both in the background
-                        if (globalOwner && !Dry) StartCard.Prewarm(this, isle.settings.Get("start.pins", null), Math.Max(32, (int)Math.Ceiling(40 * scale)));
+                        if (globalOwner && !Dry) StartCard.Prewarm(this, isle.settings.Get("start.pins", null), Math.Max(40, (int)Math.Ceiling(48 * scale)));
                     }));
                 }
                 catch (InvalidOperationException) { keysPosted = false; }

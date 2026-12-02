@@ -11,6 +11,8 @@ namespace Deskmate
         {
             const float Pad = 20, HourH = 78, DayH = 34, Foot = 44;
 
+            protected override bool KeepAlive { get { return true; } }
+
             public WeatherSheet(Island isle, DockWindow dock) : base(isle, dock, "weather", "Deskmate Weather") { W = 340; }
 
             WeatherNow Now

@@ -55,12 +55,15 @@ namespace Deskmate
                 var nameFont = Ink.Semi(Px(11.5f));
                 var msgFont = Ink.Text(Px(13f));
 
-                int nameW = TextRenderer.MeasureText(name, nameFont, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Width;
-                int msgLineW = TextRenderer.MeasureText(body, msgFont, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Width;
-                int contentW = Math.Min(maxW - pad * 2, Math.Max(Px(110), Math.Max(nameW, msgLineW) + Px(4)));
-
-                int nameH = Math.Max(Px(16), TextRenderer.MeasureText(name, nameFont, new Size(contentW, int.MaxValue), TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Height);
-                int msgH = Math.Max(Px(19), TextRenderer.MeasureText(body, msgFont, new Size(contentW, int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height);
+                int nameW, msgLineW, contentW, nameH, msgH;
+                using (var dc = Graphics.FromHwnd(IntPtr.Zero))
+                {
+                    nameW = TextRenderer.MeasureText(dc, name, nameFont, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Width;
+                    msgLineW = TextRenderer.MeasureText(dc, body, msgFont, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Width;
+                    contentW = Math.Min(maxW - pad * 2, Math.Max(Px(110), Math.Max(nameW, msgLineW) + Px(4)));
+                    nameH = Math.Max(Px(16), TextRenderer.MeasureText(dc, name, nameFont, new Size(contentW, int.MaxValue), TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Height);
+                    msgH = Math.Max(Px(19), TextRenderer.MeasureText(dc, body, msgFont, new Size(contentW, int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height);
+                }
 
                 int winW = contentW + pad * 2;
                 bodyH = pad + nameH + Px(3) + msgH + pad;
@@ -106,8 +109,10 @@ namespace Deskmate
                 msgLbl.MouseEnter += enter;
                 msgLbl.MouseLeave += leave;
 
+                SuspendLayout();
                 Controls.Add(nameLbl);
                 Controls.Add(msgLbl);
+                ResumeLayout(false);
 
                 timer.Tick += delegate
                 {

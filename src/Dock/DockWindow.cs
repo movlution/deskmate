@@ -258,6 +258,8 @@ namespace Deskmate
                 // caller: keep that off the first-paint path and let the dock draw first.
                 if (globalOwner && Replacing && !Dry && S.GetBool("dockbar.winkey", true)) PostKeys();
                 else StopKeys();
+                // Always prewarm Start catalog, pins, profile, and icons even when not replacing the Windows taskbar
+                if (globalOwner && !Dry) StartCard.Prewarm(this, isle.settings.Get("start.pins", null), Math.Max(40, (int)Math.Ceiling(48 * scale)));
                 foreach (var a in apps) TuneApp(a);
                 // Hiding turned off while retracted: the edge no longer reveals, so rise now.
                 // Hiding turned on: apply auto or smart hide right away so maximized windows and dock stay in sync.

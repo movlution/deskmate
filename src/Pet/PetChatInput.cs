@@ -66,7 +66,10 @@ namespace Deskmate
             readonly Action<PetPrank> onPrank;
             readonly Func<int> prankWait;
             readonly List<KitButton> prankButtons = new List<KitButton>();
-            readonly ToolTip tips = new ToolTip { InitialDelay = 500, ShowAlways = true };
+            readonly List<KeyValuePair<Control, string>> pendingTips = new List<KeyValuePair<Control, string>>();
+            ToolTip tips;
+            KitPulse fadePulse;
+            double fadeStart;
             readonly Color fore, dim, rim, fieldBg, fieldRim, fieldFocus, warn;
             readonly PetChatLog log;
             readonly bool room;
@@ -117,6 +120,7 @@ namespace Deskmate
                 maxChars = Asking ? 500 : PetPacket.MaxChatChars;
                 winW = Math.Max(Px(260), Math.Min(Px(Asking ? 340 : room ? 340 : 300), availableWidth - Px(16)));
 
+                SuspendLayout();
                 if (room)
                 {
                     log = new PetChatLog(history, this.scale, BackColor, fore, dark);
@@ -132,7 +136,7 @@ namespace Deskmate
                     };
                     closeBtn.Click += delegate { Close(); };
                     Controls.Add(closeBtn);
-                    tips.SetToolTip(closeBtn, Lang.T("Tutup") + " (Esc)");
+                    pendingTips.Add(new KeyValuePair<Control, string>(closeBtn, Lang.T("Tutup") + " (Esc)"));
                 }
 
                 // KitText: Ctrl+Backspace and Ctrl+Delete remove a word, and undo still works
@@ -175,7 +179,7 @@ namespace Deskmate
                 };
                 sendBtn.Click += delegate { Submit(); };
                 Controls.Add(sendBtn);
-                tips.SetToolTip(sendBtn, sendName + " (Enter)");
+                pendingTips.Add(new KeyValuePair<Control, string>(sendBtn, sendName + " (Enter)"));
 
                 if (!Asking)
                 {
@@ -208,7 +212,7 @@ namespace Deskmate
                         };
                         Controls.Add(eb);
                         emoteButtons.Add(eb);
-                        tips.SetToolTip(eb, item.Name);
+                        pendingTips.Add(new KeyValuePair<Control, string>(eb, item.Name));
                     }
                 }
 
@@ -257,9 +261,54 @@ namespace Deskmate
                 }
 
                 Lay(Px(LogTall));
+                ResumeLayout(false);
                 if (log != null) log.Added();
                 ActiveControl = box;
                 Deactivate += delegate { if (!IsDisposed) Close(); };
+            }
+
+            protected override void OnLoad(EventArgs e)
+            {
+                if (!Anim.Reduced) Opacity = 0;
+                base.OnLoad(e);
+            }
+
+            void StopFade()
+            {
+                if (fadePulse != null) { fadePulse.Dispose(); fadePulse = null; }
+            }
+
+            void BindPendingTips()
+            {
+                if (IsDisposed || Disposing || pendingTips.Count == 0) return;
+                if (tips == null) tips = new ToolTip { InitialDelay = 500, ShowAlways = true };
+                foreach (var kv in pendingTips)
+                    if (kv.Key != null && !kv.Key.IsDisposed) tips.SetToolTip(kv.Key, kv.Value);
+                pendingTips.Clear();
+            }
+
+            protected override void OnShown(EventArgs e)
+            {
+                base.OnShown(e);
+                if (Opacity < 1)
+                {
+                    // Paint form + child controls while hidden so the popup arrives cleanly as one unit.
+                    Update();
+                    StopFade();
+                    fadeStart = KitAnim.Now;
+                    fadePulse = new KitPulse(dt =>
+                    {
+                        if (IsDisposed || Disposing || !IsHandleCreated) { StopFade(); return false; }
+                        float dur = Math.Max(0.04f, Anim.Response(0.11f));
+                        float k = Ease.Clamp01((float)((KitAnim.Now - fadeStart) / dur));
+                        Opacity = Ease.OutCubic(k);
+                        if (k >= 1f) { Opacity = 1; StopFade(); return false; }
+                        return true;
+                    });
+                    fadePulse.Start();
+                }
+                if (pendingTips.Count > 0)
+                    BeginInvoke(new Action(BindPendingTips));
             }
 
             // Header, history, composer, emotes, pranks: top to bottom, 12 px inset, sized to fit
@@ -352,8 +401,9 @@ namespace Deskmate
             {
                 if (disposing)
                 {
+                    StopFade();
                     if (prankTimer != null) { prankTimer.Stop(); prankTimer.Dispose(); prankTimer = null; }
-                    tips.Dispose();
+                    if (tips != null) { tips.Dispose(); tips = null; }
                 }
                 base.Dispose(disposing);
             }

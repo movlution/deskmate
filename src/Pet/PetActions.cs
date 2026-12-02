@@ -79,6 +79,8 @@ namespace Deskmate
             readonly Func<Rectangle> petBounds;
             readonly Timer timer = new Timer { Interval = 50 };
             readonly Stopwatch clock = Stopwatch.StartNew();
+            KitPulse risePulse;
+            double riseStart;
             readonly Color tint, fore, faint, hover, press, rim;
             readonly Font labelFont;
             readonly int bodyH;
@@ -115,9 +117,10 @@ namespace Deskmate
                 labelFont = Ink.Semi(Px(11f));
 
                 var widths = new int[actions.Count];
-                for (int i = 0; i < actions.Count; i++)
-                    widths[i] = TextRenderer.MeasureText(actions[i].Label, labelFont, Size.Empty,
-                        TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Width;
+                using (var dc = Graphics.FromHwnd(IntPtr.Zero))
+                    for (int i = 0; i < actions.Count; i++)
+                        widths[i] = TextRenderer.MeasureText(dc, actions[i].Label, labelFont, Size.Empty,
+                            TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Width;
                 Size body;
                 cells = Cells(widths, this.scale, out body);
                 bodyH = body.Height;
@@ -162,31 +165,56 @@ namespace Deskmate
                     Invalidate();
                 }
                 target = r;
-                if (!rising && Bounds != r) Bounds = r;
+                if (!Visible && !Anim.Reduced)
+                    Bounds = new Rectangle(target.X, target.Y + Px(6), target.Width, target.Height);
+                else if (!rising && Bounds != r) Bounds = r;
                 return true;
+            }
+
+            protected override void OnLoad(EventArgs e)
+            {
+                if (!Anim.Reduced) Opacity = 0;
+                base.OnLoad(e);
+            }
+
+            void StopRise()
+            {
+                rising = false;
+                if (risePulse != null) { risePulse.Dispose(); risePulse = null; }
             }
 
             protected override void OnShown(EventArgs e)
             {
                 base.OnShown(e);
-                lastOver = clock.Elapsed.TotalSeconds;
-                // A small rise into place; reduced motion places it at once
-                rising = !Anim.Reduced;
-                if (rising) Bounds = new Rectangle(target.X, target.Y + Px(6), target.Width, target.Height);
-                timer.Interval = rising ? 16 : 50;
+                if (Opacity < 1) Update();
+                clock.Restart();
+                lastOver = 0;
+                // A small vsync rise + fade into place; reduced motion places it at once
+                if (!Anim.Reduced)
+                {
+                    rising = true;
+                    riseStart = KitAnim.Now;
+                    int lift = Px(6);
+                    risePulse = new KitPulse(dt =>
+                    {
+                        if (IsDisposed || Disposing || !IsHandleCreated) { StopRise(); return false; }
+                        double dur = Math.Max(0.04, Anim.Response((float)RiseSeconds));
+                        double u = Math.Min(1.0, (KitAnim.Now - riseStart) / dur);
+                        double ease = 1.0 - (1.0 - u) * (1.0 - u);
+                        Bounds = new Rectangle(target.X, target.Y + (int)Math.Round((1.0 - ease) * lift), target.Width, target.Height);
+                        Opacity = Math.Min(1.0, ease * 1.15);
+                        if (u >= 1.0) { Opacity = 1.0; StopRise(); return false; }
+                        return true;
+                    });
+                    risePulse.Start();
+                }
+                timer.Interval = 50;
                 timer.Start();
             }
 
             void Tick()
             {
                 double now = clock.Elapsed.TotalSeconds;
-                if (rising)
-                {
-                    double u = Math.Min(1, now / RiseSeconds);
-                    double ease = 1 - (1 - u) * (1 - u);
-                    Bounds = new Rectangle(target.X, target.Y + (int)Math.Round((1 - ease) * Px(6)), target.Width, target.Height);
-                    if (u >= 1) { rising = false; timer.Interval = 50; }
-                }
                 if (allowed != null && !allowed()) { Close(); return; }
                 Point at = Cursor.Position;
                 bool over = Bounds.Contains(at) || (petBounds != null && petBounds().Contains(at));
@@ -286,7 +314,11 @@ namespace Deskmate
 
             protected override void Dispose(bool disposing)
             {
-                if (disposing) timer.Dispose();
+                if (disposing)
+                {
+                    StopRise();
+                    timer.Dispose();
+                }
                 base.Dispose(disposing);
             }
         }

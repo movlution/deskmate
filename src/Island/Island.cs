@@ -341,6 +341,7 @@ namespace Deskmate
                 warmTabsTimer.Start();
             };
             warmTimer.Start();
+            if (!DockWindow.Dry) SheetWarm.Start();
             ReadPower();
             SyncIslandReplicas();
             CheckFullscreen();

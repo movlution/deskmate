@@ -462,7 +462,7 @@ namespace Deskmate
 
                 Fn("open_deskmate", "Open any Deskmate page, window, or settings section.", new Dictionary<string, object>
                 {
-                    { "section", P("string", "home, music, agents, tasks, notes, schedule, messages, shelf, clipboard, control, reminders, phone, convert, voice, settings, ai, integrations, prompter, chat, or quick_note") },
+                    { "section", P("string", "home, music, agents, tasks, notes, schedule, messages, shelf, clipboard, control, reminders, phone, convert, voice, tools, settings, ai, integrations, prompter, chat, or quick_note") },
                 }, new[] { "section" }),
 
                 Fn("reply", "Talk to the user: answers, follow-ups, or clarifications.", new Dictionary<string, object>

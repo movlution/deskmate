@@ -25,12 +25,19 @@ namespace Deskmate
             float notifH, EventAreaH;
 
             const float Pad = 20, RowH = 58, Cell = 44, CellH = 38, Foot = 52, MaxRows = 4;
+            static readonly string[] DayNums = {
+                "", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10",
+                "11", "12", "13", "14", "15", "16", "17", "18", "19", "20",
+                "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31"
+            };
+
+            protected override bool KeepAlive { get { return true; } }
 
             public CalendarSheet(Island isle, DockWindow dock) : base(isle, dock, "cal", "Deskmate Calendar")
             {
                 W = 360;
                 isle.ControlActs();
-                refresh.Tick += delegate { Render(); };
+                refresh.Tick += delegate { RequestRender(); };
             }
 
             public bool Pressed(string id) { return Down(id); }
@@ -54,6 +61,14 @@ namespace Deskmate
 
             protected override void Opening(Rectangle mon, int barTop)
             {
+                month = 0;
+                _selectedDay = null;
+                pressedId = null;
+                first = 0;
+                ghosts.Clear();
+                shifts.Clear();
+                cheered = false;
+                cheerT0 = clearBtnT0 = -10;
                 isle.otherUnread = 0;
                 var list = isle.otherNotifs;
                 rows = isle.NotifOn ? (int)Math.Min(MaxRows, Math.Max(1, list.Count)) : 0;
@@ -61,6 +76,19 @@ namespace Deskmate
                 EventAreaH = ((isle.classes != null && isle.classes.Count > 0) || isle.GoogleCalendarConnected) ? 96f : 0f;
                 H = notifH + 76 + 24 + 6 * CellH + 12 + EventAreaH + Foot;
                 refresh.Start();
+            }
+
+            protected override void Parking()
+            {
+                refresh.Stop();
+                month = 0;
+                _selectedDay = null;
+                pressedId = null;
+                first = 0;
+                ghosts.Clear();
+                shifts.Clear();
+                cheered = false;
+                cheerT0 = clearBtnT0 = -10;
             }
 
             protected override void Teardown() { refresh.Stop(); refresh.Dispose(); }
@@ -91,6 +119,27 @@ namespace Deskmate
                     if (match) list.Add(c);
                 }
                 return list;
+            }
+
+            bool DayEventFlags(DateTime day, out bool hasHoliday)
+            {
+                hasHoliday = false;
+                if (isle.classes == null || isle.classes.Count == 0) return false;
+                bool any = false;
+                DateTime d = day.Date;
+                DateTime next = d.AddDays(1);
+                for (int i = 0; i < isle.classes.Count; i++)
+                {
+                    var c = isle.classes[i];
+                    if (c == null) continue;
+                    bool match = c.AllDay
+                        ? (c.Start.Date <= d && c.End.Date > d)
+                        : (c.Start < next && (c.End > c.Start ? c.End > d : c.Start.Date == d));
+                    if (!match) continue;
+                    any = true;
+                    if (c.Source == "holiday" || c.Kind == "libur") { hasHoliday = true; return true; }
+                }
+                return any;
             }
 
             // Clearing motion: rows fly off, the rest close the gap, an all-clear check pops
@@ -428,16 +477,11 @@ namespace Deskmate
                         {
                             g.DrawEllipse(p.P(p.T.Accent, 1.2f), cx - 16, dcy - 16, 32, 32);
                         }
-                        p.TextCenter(day.Day.ToString(CultureInfo.InvariantCulture), isToday ? Ink.Semi(12.5f) : Ink.Small(12.5f),
+                        p.TextCenter(DayNums[day.Day], isToday ? Ink.Semi(12.5f) : Ink.Small(12.5f),
                                      isToday ? p.T.OnAccent : inMonth ? p.T.Text : p.T.Sub, cx, dcy);
-                        var dayEvs = EventsForDay(day);
-                        if (dayEvs.Count > 0)
-                        {
-                            bool hasHoliday = false;
-                            for (int k = 0; k < dayEvs.Count; k++)
-                                if (dayEvs[k].Source == "holiday" || dayEvs[k].Kind == "libur") { hasHoliday = true; break; }
+                        bool hasHoliday;
+                        if (DayEventFlags(day, out hasHoliday))
                             p.Circle(cx, dcy + 11.5f, 1.75f, isToday ? p.T.OnAccent : (hasHoliday ? p.T.Negative : p.T.Accent));
-                        }
                     }
             }
 

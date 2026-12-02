@@ -11,7 +11,7 @@ namespace Deskmate
             // Picture editor
             en.Add("Edit gambar", "Edit picture");
             en.Add("Edit gambar…", "Edit picture…");
-            en.Add("Alat", "Tool");
+            en.Add("Alat", "Tools");
             en.Add("Coret", "Draw");
             en.Add("Potong", "Crop");
             en.Add("Merah", "Red");
@@ -271,6 +271,7 @@ namespace Deskmate
             AddOnce(en, "Tersemat di Loadout", "Pinned to Loadout");
             AddOnce(en, "Aplikasi terpasang", "Installed apps");
             AddOnce(en, "Cari cepat aplikasi, akronim, atau pengaturan…", "Quick search apps, acronyms, or settings…");
+            AddOnce(en, "Cari aplikasi atau pengaturan…", "Search apps or settings…");
             AddOnce(en, "Luncurkan", "Launch");
             AddOnce(en, "Semat", "Pin");
             AddOnce(en, "Lepas pin", "Unpin");

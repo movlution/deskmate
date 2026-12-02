@@ -40,6 +40,7 @@ namespace Deskmate
         {
             sealed class Row
             {
+                public PetChatLine Line;
                 public int Y, H, BodyW, BodyH, TextW;
                 public bool Head;
                 public string Shown;
@@ -50,7 +51,7 @@ namespace Deskmate
             readonly Color fore, name, dim, rule, theirs, mine, accent, onAccent;
             readonly Font nameFont, textFont, smallFont;
             readonly List<Row> rows = new List<Row>();
-            int scrollY, contentH;
+            int scrollY, contentH, laidMaxText = -1;
             bool stick = true, unseen;
             PetChatLine last;
             Rectangle jump;
@@ -109,52 +110,78 @@ namespace Deskmate
                 return prev != null && !prev.Notice && !l.Notice && prev.Mine == l.Mine && prev.Sender == l.Sender && l.At - prev.At < RunGap;
             }
 
-            // Word wrap cannot split a link or a long laugh: cut such runs where they reach the bubble edge
-            string Breakable(string text)
+            // Word wrap cannot split a link or a long laugh: cut such runs where they reach the bubble edge.
+            // Returns both the breakable string and its measured size on the shared DC so callers measure once.
+            string Breakable(IDeviceContext dc, string text, int max, out Size measured)
             {
-                int max = MaxText;
-                if (TextRenderer.MeasureText(text, textFont, new Size(max, int.MaxValue), Wrap).Width <= max) return text;
+                measured = TextRenderer.MeasureText(dc, text, textFont, new Size(max, int.MaxValue), Wrap);
+                if (measured.Width <= max) return text;
                 var sb = new System.Text.StringBuilder(text.Length + 8);
                 foreach (string word in text.Split(' '))
                 {
                     if (sb.Length > 0) sb.Append(' ');
                     string rest = word;
-                    while (rest.Length > 1 && TextRenderer.MeasureText(rest, textFont, Size.Empty, Fit).Width > max)
+                    while (rest.Length > 1 && TextRenderer.MeasureText(dc, rest, textFont, Size.Empty, Fit).Width > max)
                     {
-                        int n = rest.Length - 1;
-                        while (n > 1 && TextRenderer.MeasureText(rest.Substring(0, n), textFont, Size.Empty, Fit).Width > max) n--;
+                        int lo = 1, hi = rest.Length - 1;
+                        while (lo < hi)
+                        {
+                            int mid = (lo + hi + 1) >> 1;
+                            if (TextRenderer.MeasureText(dc, rest.Substring(0, mid), textFont, Size.Empty, Fit).Width <= max) lo = mid;
+                            else hi = mid - 1;
+                        }
+                        int n = lo;
                         if (char.IsHighSurrogate(rest[n - 1]) && n > 1) n--;
                         sb.Append(rest, 0, n).Append('\n');
                         rest = rest.Substring(n);
                     }
                     sb.Append(rest);
                 }
-                return sb.ToString();
+                string broken = sb.ToString();
+                measured = TextRenderer.MeasureText(dc, broken, textFont, new Size(max, int.MaxValue), Wrap);
+                return broken;
             }
 
-            void Relayout()
+            void Relayout(bool incremental = false)
             {
-                rows.Clear();
-                int y = Px(4), max = MaxText;
-                for (int i = 0; i < lines.Count; i++)
+                int max = MaxText;
+                bool canAppend = incremental && laidMaxText == max && rows.Count > 0 && rows.Count <= lines.Count
+                    && ReferenceEquals(rows[0].Line, lines[0])
+                    && ReferenceEquals(rows[rows.Count - 1].Line, lines[rows.Count - 1]);
+                if (canAppend && rows.Count == lines.Count)
                 {
-                    var l = lines[i];
-                    bool joined = Joined(i > 0 ? lines[i - 1] : null, l);
-                    if (i > 0) y += joined ? Px(3) : Px(12);
-                    var r = new Row { Y = y };
-                    if (l.Notice) r.H = smallFont.Height + Px(4);
-                    else
+                    scrollY = stick ? MaxScroll : Math.Min(scrollY, MaxScroll);
+                    return;
+                }
+                int start = canAppend ? rows.Count : 0;
+                int y = start > 0 ? rows[start - 1].Y + rows[start - 1].H : Px(4);
+                if (!canAppend) rows.Clear();
+                laidMaxText = max;
+                if (start < lines.Count)
+                {
+                    using (var dc = IsHandleCreated ? CreateGraphics() : Graphics.FromHwnd(IntPtr.Zero))
                     {
-                        r.Head = !joined;
-                        r.Shown = Breakable(l.Text);
-                        var sz = TextRenderer.MeasureText(r.Shown, textFont, new Size(max, int.MaxValue), Wrap);
-                        r.TextW = sz.Width;
-                        r.BodyW = Math.Min(max, sz.Width) + PadX * 2;
-                        r.BodyH = Math.Max(sz.Height, textFont.Height) + PadY * 2;
-                        r.H = (r.Head ? nameFont.Height + Px(3) : 0) + r.BodyH;
+                        for (int i = start; i < lines.Count; i++)
+                        {
+                            var l = lines[i];
+                            bool joined = Joined(i > 0 ? lines[i - 1] : null, l);
+                            if (i > 0) y += joined ? Px(3) : Px(12);
+                            var r = new Row { Line = l, Y = y };
+                            if (l.Notice) r.H = smallFont.Height + Px(4);
+                            else
+                            {
+                                r.Head = !joined;
+                                Size sz;
+                                r.Shown = Breakable(dc, l.Text, max, out sz);
+                                r.TextW = sz.Width;
+                                r.BodyW = Math.Min(max, sz.Width) + PadX * 2;
+                                r.BodyH = Math.Max(sz.Height, textFont.Height) + PadY * 2;
+                                r.H = (r.Head ? nameFont.Height + Px(3) : 0) + r.BodyH;
+                            }
+                            y += r.H;
+                            rows.Add(r);
+                        }
                     }
-                    y += r.H;
-                    rows.Add(r);
                 }
                 contentH = rows.Count > 0 ? y + Px(4) : 0;
                 scrollY = stick ? MaxScroll : Math.Min(scrollY, MaxScroll);
@@ -172,7 +199,7 @@ namespace Deskmate
                     else if (!stick && last != null) unseen = true;
                 }
                 last = newest;
-                Relayout();
+                Relayout(true);
                 if (stick) unseen = false;
                 Invalidate();
                 AccessibilityNotifyClients(AccessibleEvents.NameChange, -1);
@@ -181,7 +208,12 @@ namespace Deskmate
             protected override void OnSizeChanged(EventArgs e)
             {
                 base.OnSizeChanged(e);
-                Relayout();
+                if (MaxText == laidMaxText && rows.Count == lines.Count)
+                {
+                    scrollY = stick ? MaxScroll : Math.Min(scrollY, MaxScroll);
+                    return;
+                }
+                Relayout(false);
             }
 
             protected override void OnMouseWheel(MouseEventArgs e)
@@ -225,7 +257,7 @@ namespace Deskmate
                         TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
                     return;
                 }
-                if (rows.Count != lines.Count) Relayout();
+                if (rows.Count != lines.Count) Relayout(true);
                 int w = ContentW, view = ClientSize.Height;
                 for (int i = 0; i < lines.Count; i++)
                 {
@@ -236,7 +268,7 @@ namespace Deskmate
                     if (l.Notice)
                     {
                         // Joined / left: a quiet divider across the history
-                        int tw = TextRenderer.MeasureText(l.Text, smallFont, Size.Empty, Fit).Width;
+                        int tw = TextRenderer.MeasureText(g, l.Text, smallFont, Size.Empty, Fit).Width;
                         tw = Math.Min(tw, w - Px(48));
                         int tx = (w - tw) / 2, mid = y + r.H / 2, line = Math.Max(1, Px(1));
                         var rb = KitInk.BrushOf(rule);
@@ -253,13 +285,13 @@ namespace Deskmate
                     {
                         string time = Fmt.Hm(l.At);
                         int hh = nameFont.Height;
-                        int timeW = TextRenderer.MeasureText(time, smallFont, Size.Empty, Fit).Width;
+                        int timeW = TextRenderer.MeasureText(g, time, smallFont, Size.Empty, Fit).Width;
                         if (l.Mine)
                             TextRenderer.DrawText(g, time, smallFont, new Rectangle(w - PadX - timeW, y, timeW, hh), dim, One);
                         else
                         {
                             string who = string.IsNullOrEmpty(l.Sender) ? Lang.T("Teman") : l.Sender;
-                            int nw = Math.Min(TextRenderer.MeasureText(who, nameFont, Size.Empty, Fit).Width, w - PadX - timeW - Px(8));
+                            int nw = Math.Min(TextRenderer.MeasureText(g, who, nameFont, Size.Empty, Fit).Width, w - PadX - timeW - Px(8));
                             TextRenderer.DrawText(g, who, nameFont, new Rectangle(PadX, y, nw, hh), name, One);
                             TextRenderer.DrawText(g, time, smallFont, new Rectangle(PadX + nw + Px(6), y, timeW, hh), dim, One);
                         }
@@ -288,7 +320,7 @@ namespace Deskmate
                 {
                     string label = Lang.T("Pesan baru");
                     var icon = Ink.Icons(Px(9f));
-                    int tw = TextRenderer.MeasureText(label, nameFont, Size.Empty, Fit).Width;
+                    int tw = TextRenderer.MeasureText(g, label, nameFont, Size.Empty, Fit).Width;
                     int iw = Px(12), ph = Px(24), pw = Px(12) + tw + Px(4) + iw + Px(10);
                     jump = new Rectangle((w - pw) / 2, view - ph - Px(8), pw, ph);
                     SkiaKit.DrawSquircleBox(g, jump, ph * 0.35f, accent);

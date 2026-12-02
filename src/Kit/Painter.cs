@@ -88,6 +88,11 @@ namespace Deskmate
             SkiaKit.DrawSquircleBox(G, r, radius, Color.Empty, Ink.A(c, Alpha), width);
         }
 
+        public void FillStrokeRound(RectangleF r, float radius, Color fill, Color stroke, float width)
+        {
+            SkiaKit.DrawSquircleBox(G, r, radius, Ink.A(fill, Alpha), Ink.A(stroke, Alpha), width);
+        }
+
         public void StrokeRoundLinear(RectangleF r, float radius, PointF p0, PointF p1, Color[] colors, float[] positions, float width)
         {
             using (var gp = Ink.Round(r, radius))

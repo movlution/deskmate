@@ -156,6 +156,8 @@ namespace Deskmate
         {
             base.OnShown(e);
             if (Opacity >= 1) return;
+            // Paint the first frame (including cached card surfaces) while invisible so the reveal starts on time.
+            Update();
             StopFade();
             fadeStart = KitAnim.Now;
             fadePulse = new KitPulse(dt =>

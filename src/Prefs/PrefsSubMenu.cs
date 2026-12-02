@@ -40,7 +40,115 @@ namespace Deskmate
                 public Color Tile;
                 public bool ShowPaletteDots;
 
+                Bitmap cardCache;
+                int cacheW, cacheH, cacheTheme;
+                string cacheId, cacheTitle, cacheNote, cacheStatus;
+                char cacheGlyph;
+                Color cacheTile;
+                bool cacheDots;
+
                 public PageHeader() { TabStop = false; }
+
+                void ClearCache()
+                {
+                    if (cardCache != null) { cardCache.Dispose(); cardCache = null; }
+                }
+
+                protected override void OnSizeChanged(EventArgs e)
+                {
+                    ClearCache();
+                    base.OnSizeChanged(e);
+                }
+
+                protected override void Dispose(bool disposing)
+                {
+                    if (disposing) ClearCache();
+                    base.Dispose(disposing);
+                }
+
+                static int ComputeThemeKey(float s)
+                {
+                    unchecked
+                    {
+                        int h = 17;
+                        h = h * 31 + KitInk.Group.ToArgb();
+                        h = h * 31 + KitInk.Text.ToArgb();
+                        h = h * 31 + KitInk.Sub.ToArgb();
+                        h = h * 31 + KitInk.Line.ToArgb();
+                        h = h * 31 + KitInk.Window.ToArgb();
+                        h = h * 31 + KitInk.Accent.ToArgb();
+                        h = h * 31 + KitInk.InkEdge.ToArgb();
+                        h = h * 31 + KitInk.HardShadow.ToArgb();
+                        h = h * 31 + ((Ink.Tactile ? 1 : 0) | (Ink.HighContrast ? 2 : 0) | (Ink.Light ? 4 : 0));
+                        h = h * 31 + (int)Math.Round(s * 100f);
+                        h = h * 31 + (int)Math.Round(Ink.TextScale * 100f);
+                        return h;
+                    }
+                }
+
+                Bitmap EnsureCardCache(float s)
+                {
+                    int w = Width, h = Height;
+                    if (w <= 1 || h <= 1) return null;
+                    int tKey = ComputeThemeKey(s);
+                    if (cardCache != null && cacheW == w && cacheH == h && cacheTheme == tKey &&
+                        cacheId == Id && cacheTitle == Title && cacheNote == Note && cacheStatus == Status &&
+                        cacheGlyph == Glyph && cacheTile == Tile && cacheDots == ShowPaletteDots)
+                        return cardCache;
+
+                    ClearCache();
+                    var bmp = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+                    var textRects = new System.Collections.Generic.List<RectangleF>(4);
+                    using (var bg = Graphics.FromImage(bmp))
+                    {
+                        KitInk.Smooth(bg);
+                        bg.Clear(Color.Transparent);
+                        Color tile = Tile.IsEmpty ? KitInk.Accent : Tile;
+                        float radius = 14f * s;
+                        if (Ink.Tactile && !Ink.HighContrast)
+                        {
+                            var plate = new RectangleF(0.75f * s, 0.75f * s, w - 3f * s, h - 3.5f * s);
+                            Color cardTint = Ink.Mix(KitInk.Group, tile, Ink.Light ? 0.08f : 0.14f);
+                            SkiaKit.DrawPlateBox(bg, plate, radius, cardTint, Color.Empty, 0f, shadow: true, offX: 1.5f * s, offY: 2.2f * s);
+                            RectangleF title, note, pill;
+                            float dots;
+                            if (TextLayout(s, w, out title, out note, out pill, out dots))
+                            {
+                                if (Id == "look") SkiaKit.DrawAppearanceHeroArt(bg, plate, radius, s);
+                                else SettingsArt.DrawScene(bg, Id, plate, radius);
+                            }
+                            SkiaKit.DrawSquircleBox(bg, plate, radius, Color.Empty, KitInk.InkEdge, 1.5f * s);
+                            DrawHeroContents(bg, s, tile, title, note, pill, dots, textRects);
+                        }
+                        else
+                        {
+                            var card = new RectangleF(0.5f, 0.5f, w - 1.5f, h - 1.5f);
+                            // Plain Group surface: the scene art and tile carry the category, no wash, border, or bar
+                            SkiaKit.DrawSquircleBox(bg, card, radius, KitInk.Group);
+                            RectangleF title2, note2, pill2;
+                            float dots2;
+                            if (TextLayout(s, w, out title2, out note2, out pill2, out dots2))
+                            {
+                                if (Id == "look") SkiaKit.DrawAppearanceHeroArt(bg, card, radius, s);
+                                else SettingsArt.DrawScene(bg, Id, card, radius);
+                            }
+                            DrawHeroContents(bg, s, tile, title2, note2, pill2, dots2, textRects);
+                        }
+                    }
+                    KitInk.FixOpaqueAlpha(bmp, textRects);
+                    cardCache = bmp;
+                    cacheW = w;
+                    cacheH = h;
+                    cacheTheme = tKey;
+                    cacheId = Id;
+                    cacheTitle = Title;
+                    cacheNote = Note;
+                    cacheStatus = Status;
+                    cacheGlyph = Glyph;
+                    cacheTile = Tile;
+                    cacheDots = ShowPaletteDots;
+                    return bmp;
+                }
 
                 static float TitleHeight(float s) { return FitLine(25 * s, Ink.Semi(17.5f * s), 2 * s); }
                 static float NoteHeight(float s) { return FitLine(20 * s, Ink.Text(12f * s), 2 * s); }
@@ -98,46 +206,26 @@ namespace Deskmate
                 protected override void OnPaint(PaintEventArgs e)
                 {
                     var g = e.Graphics;
-                    KitInk.Smooth(g);
-                    g.Clear(KitInk.Under(this));
+                    var clip = e.ClipRectangle;
+                    if (clip.Width <= 0 || clip.Height <= 0) return;
                     float s = Ui;
-                    Color tile = Tile.IsEmpty ? KitInk.Accent : Tile;
-                    float radius = 14f * s;
-
-                    if (Ink.Tactile && !Ink.HighContrast)
+                    if (Ink.Tactile && Ink.PatternOn && !Ink.HighContrast)
                     {
-                        SkiaKit.DrawDeskPaperPattern(g, e.ClipRectangle, s);
-                        var plate = new RectangleF(0.75f * s, 0.75f * s, Width - 3f * s, Height - 3.5f * s);
-                        var sh = plate; sh.Offset(1.5f * s, 2.2f * s);
-                        SkiaKit.DrawSquircleBox(g, sh, radius, KitInk.HardShadow);
-                        Color cardTint = Ink.Mix(KitInk.Group, tile, Ink.Light ? 0.08f : 0.14f);
-                        SkiaKit.DrawSquircleBox(g, plate, radius, cardTint);
-                        RectangleF title, note, pill;
-                        float dots;
-                        if (TextLayout(s, Width, out title, out note, out pill, out dots))
-                        {
-                            if (Id == "look") SkiaKit.DrawAppearanceHeroArt(g, plate, radius, s);
-                            else SettingsArt.DrawScene(g, Id, plate, radius);
-                        }
-                        SkiaKit.DrawSquircleBox(g, plate, radius, Color.Empty, KitInk.InkEdge, 1.5f * s);
-                        DrawHeroContents(g, s, tile, title, note, pill, dots);
-                        return;
+                        var sc = Parent as ScrollableControl;
+                        int ox = (sc != null ? sc.AutoScrollPosition.X : 0) - Left;
+                        int oy = (sc != null ? sc.AutoScrollPosition.Y : 0) - Top;
+                        SkiaKit.DrawDeskPaperPattern(g, clip, s, ox, oy);
                     }
-
-                    var card = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-                    // Plain Group surface: the scene art and tile carry the category, no wash, border, or bar
-                    SkiaKit.DrawSquircleBox(g, card, radius, KitInk.Group);
-                    RectangleF title2, note2, pill2;
-                    float dots2;
-                    if (TextLayout(s, Width, out title2, out note2, out pill2, out dots2))
+                    else
                     {
-                        if (Id == "look") SkiaKit.DrawAppearanceHeroArt(g, card, radius, s);
-                        else SettingsArt.DrawScene(g, Id, card, radius);
+                        g.FillRectangle(KitInk.BrushOf(KitInk.Under(this)), clip);
                     }
-                    DrawHeroContents(g, s, tile, title2, note2, pill2, dots2);
+                    var bmp = EnsureCardCache(s);
+                    if (bmp != null)
+                        SkiaKit.BlitSlice(g, bmp, clip, clip);
                 }
 
-                void DrawHeroContents(Graphics g, float s, Color tile, RectangleF title, RectangleF note, RectangleF pill, float dots)
+                void DrawHeroContents(Graphics g, float s, Color tile, RectangleF title, RectangleF note, RectangleF pill, float dots, System.Collections.Generic.List<RectangleF> textRects)
                 {
 
                     // Elevated category icon tile
@@ -165,6 +253,7 @@ namespace Deskmate
                         Color pillEdge = Ink.Tactile && !Ink.HighContrast ? KitInk.InkEdge : Ink.Mix(KitInk.Line, tile, 0.35f);
                         SkiaKit.DrawSquircleBox(g, pill, pill.Height / 2f, pillBg, pillEdge, (Ink.Tactile && !Ink.HighContrast ? 1.15f : 1f) * s);
                         KitInk.Draw(g, Status, sf, KitInk.Text, pill, ContentAlignment.MiddleCenter);
+                        if (textRects != null) textRects.Add(RectangleF.Inflate(pill, -2f, -2f));
                     }
                     if (dots > 0)
                     {
@@ -188,6 +277,7 @@ namespace Deskmate
                         KitInk.Draw(g, Title, tf, KitInk.Text, title, ContentAlignment.MiddleLeft);
                         KitInk.Draw(g, Note, nf, KitInk.Sub, note, ContentAlignment.MiddleLeft);
                     }
+                    if (textRects != null) { textRects.Add(title); textRects.Add(note); }
                 }
             }
 
@@ -227,18 +317,31 @@ namespace Deskmate
                     Invalidate();
                 }
 
+                protected override void OnPaintBackground(PaintEventArgs e) { }
+
                 protected override void OnPaint(PaintEventArgs e)
                 {
                     var g = e.Graphics;
+                    var clip = e.ClipRectangle;
+                    if (clip.Width <= 0 || clip.Height <= 0) return;
                     KitInk.Smooth(g);
-                    g.Clear(KitInk.Window);
                     float s = ui;
-                    SkiaKit.DrawDeskPaperPattern(g, e.ClipRectangle, s);
+                    if (Ink.Tactile && Ink.PatternOn && !Ink.HighContrast)
+                    {
+                        var sc = Parent as ScrollableControl;
+                        int ox = (sc != null ? sc.AutoScrollPosition.X : 0) - Left;
+                        int oy = (sc != null ? sc.AutoScrollPosition.Y : 0) - Top;
+                        SkiaKit.DrawDeskPaperPattern(g, clip, s, ox, oy);
+                    }
+                    else
+                    {
+                        g.FillRectangle(KitInk.BrushOf(KitInk.Window), clip);
+                    }
 
                     // Subtle trailing hairline rule after the text
                     float ruleX = titleLabel.Right + 10f * s;
                     float ruleY = Height / 2f;
-                    if (ruleX < Width - 20f * s)
+                    if (ruleX < Width - 20f * s && clip.Right >= ruleX)
                     {
                         Color ruleColor = Ink.Tactile ? Ink.Mix(KitInk.Window, KitInk.InkEdge, 0.25f) : Ink.Mix(KitInk.Window, KitInk.Line, 0.85f);
                         SkiaKit.DrawLine(g, ruleColor, 1f * s, ruleX, ruleY, Width - 4f * s, ruleY);
@@ -788,11 +891,20 @@ namespace Deskmate
                     Reflow();
                 }
 
+                protected override void OnPaintBackground(PaintEventArgs e) { }
+
                 protected override void OnPaint(PaintEventArgs e)
                 {
                     var g = e.Graphics;
                     KitInk.Smooth(g);
                     g.Clear(KitInk.Window);
+                    if (Ink.Tactile && Ink.PatternOn && !Ink.HighContrast)
+                    {
+                        var sc = Parent as ScrollableControl;
+                        int ox = (sc != null ? sc.AutoScrollPosition.X : 0) - Left;
+                        int oy = (sc != null ? sc.AutoScrollPosition.Y : 0) - Top;
+                        SkiaKit.DrawDeskPaperPattern(g, e.ClipRectangle, ui, ox, oy);
+                    }
                     float s = ui;
                     var card = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
                     SkiaKit.DrawSquircleBox(g, card, 13f * s, KitInk.Group, KitInk.Line, 1f * s);

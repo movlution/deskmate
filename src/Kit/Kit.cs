@@ -211,6 +211,36 @@ namespace Deskmate
             if (back.IsEmpty) TextRenderer.DrawText(g, s, f, box, c, flags);
             else TextRenderer.DrawText(g, s, f, box, c, back, flags);
         }
+
+        // TextRenderer (GDI DrawText) zeroes the alpha byte of pixels it writes onto a 32bppPArgb bitmap.
+        // Restoring alpha=255 strictly inside opaque interior text boxes keeps ClearType crisp while
+        // preserving premultiplied transparent rounded corners and shadows around cached cards.
+        internal static unsafe void FixOpaqueAlpha(Bitmap bmp, List<RectangleF> rects)
+        {
+            if (bmp == null || rects == null || rects.Count == 0) return;
+            int bw = bmp.Width, bh = bmp.Height;
+            var data = bmp.LockBits(new Rectangle(0, 0, bw, bh), System.Drawing.Imaging.ImageLockMode.ReadWrite, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+            try
+            {
+                byte* basePtr = (byte*)data.Scan0;
+                int stride = data.Stride;
+                for (int i = 0; i < rects.Count; i++)
+                {
+                    var rf = rects[i];
+                    int x0 = Math.Max(0, (int)Math.Floor(rf.X) - 1);
+                    int y0 = Math.Max(0, (int)Math.Floor(rf.Y) - 1);
+                    int x1 = Math.Min(bw, (int)Math.Ceiling(rf.Right) + 1);
+                    int y1 = Math.Min(bh, (int)Math.Ceiling(rf.Bottom) + 1);
+                    for (int y = y0; y < y1; y++)
+                    {
+                        byte* p = basePtr + y * stride + x0 * 4;
+                        for (int x = x0; x < x1; x++, p += 4)
+                            p[3] = 255;
+                    }
+                }
+            }
+            finally { bmp.UnlockBits(data); }
+        }
     }
 
     // Base: own HWND, focusable, window DPI
@@ -264,6 +294,10 @@ namespace Deskmate
             TabStop = true;
             BackColor = Color.Transparent;
         }
+
+        // Every KitControl paints its own full surface in OnPaint; skipping base OnPaintBackground
+        // eliminates WinForms' recursive PaintTransparentBackground parent-repaint cascade.
+        protected override void OnPaintBackground(PaintEventArgs e) { }
 
         public float Ui { get { var w = FindForm() as KitWindow; return w != null ? w.Ui : 1f; } }
         protected bool Hovered;
@@ -603,6 +637,10 @@ namespace Deskmate
                 }
             };
         }
+
+        // OnPaint unconditionally clears the control with KitInk.Under(this); skipping
+        // PaintTransparentBackground avoids re-painting parent KitRow and KitGroup per switch.
+        protected override void OnPaintBackground(PaintEventArgs e) { }
 
         protected override void OnCreateControl()
         {

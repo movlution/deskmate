@@ -21,7 +21,7 @@ namespace Deskmate
                 if (qs == null)
                 {
                     if (sheet != null) SheetDone(sheet);
-                    qs = new QuickSheet(isle, this);
+                    qs = (QuickSheet)MakeSheet("quick");
                     sheet = qs;
                     sheet.OpenAt(HitScreenRect(SheetAnchor("quick")), Full ? Rectangle.Empty : ToScreen(centerPill), mon, BarTopShownScreen(), scale);
                 }
@@ -48,10 +48,12 @@ namespace Deskmate
 
             // Bluetooth list, inside the same card
             bool btView, btScanning, btBusy;
-            readonly BtScanner btScanner = new BtScanner();
+            BtScanner btScanner;
             List<BtDevice> btDevices = new List<BtDevice>();
             string btStatusCode = "", btStatus;
             int firstBt;
+
+            protected override bool KeepAlive { get { return true; } }
 
             const float Pad = 20, Foot = 56, RowH = 50, ListTop = 56;
             const float TileTop = 20, TilePitch = 82, TileDiameter = 48;
@@ -64,7 +66,13 @@ namespace Deskmate
                 W = 360;
                 isle.ControlActs();
                 // Radios change on other threads
-                refresh.Tick += delegate { Render(); };
+                refresh.Tick += delegate { RequestRender(); };
+            }
+
+            BtScanner EnsureBtScanner()
+            {
+                if (btScanner != null) return btScanner;
+                btScanner = new BtScanner();
                 btScanner.Updated += delegate (List<BtDevice> list, bool scan, string code)
                 {
                     Post(delegate
@@ -72,15 +80,25 @@ namespace Deskmate
                         btDevices = SortBt(list);
                         btScanning = scan;
                         btStatusCode = code ?? "";
-                        Render();
+                        RequestRender();
                     });
                 };
+                return btScanner;
             }
 
             bool HasBright { get { return isle.brightLevel >= 0; } }
 
             protected override void Opening(Rectangle mon, int barTop)
             {
+                wifiView = false;
+                btView = false;
+                asking = null;
+                password = "";
+                status = null;
+                btStatus = null;
+                tileScroll = 0;
+                first = 0;
+                firstBt = 0;
                 H = GridBottom + 48 + 40 + (HasBright ? 56 : 0) + Foot + 12;
                 float availableHeight = (barTop - mon.Top) / scale - 40;
                 if (availableHeight < H && barTop > mon.Top)
@@ -89,12 +107,31 @@ namespace Deskmate
                 refresh.Start();
             }
 
+            protected override void Parking()
+            {
+                refresh.Stop();
+                wifiView = false;
+                btView = false;
+                asking = null;
+                password = "";
+                status = null;
+                btStatus = null;
+                tileScroll = 0;
+                first = 0;
+                firstBt = 0;
+                if (btScanner != null) try { btScanner.StopScan(); } catch (Exception) { }
+            }
+
             protected override void Teardown()
             {
                 refresh.Stop();
                 refresh.Dispose();
-                try { btScanner.StopScan(); } catch (Exception) { }
-                try { btScanner.Dispose(); } catch (Exception) { }
+                if (btScanner != null)
+                {
+                    try { btScanner.StopScan(); } catch (Exception) { }
+                    try { btScanner.Dispose(); } catch (Exception) { }
+                    btScanner = null;
+                }
             }
 
             protected override void Backdrop(RectangleF r) { Shelf(r, Foot); }
@@ -378,7 +415,7 @@ namespace Deskmate
             public void OpenWifi()
             {
                 btView = false;
-                btScanner.StopScan();
+                if (btScanner != null) btScanner.StopScan();
                 btStatus = null;
                 wifiView = true;
                 asking = null;
@@ -396,7 +433,7 @@ namespace Deskmate
                 btView = true;
                 btStatus = null;
                 firstBt = 0;
-                btScanner.StartScan(true);
+                EnsureBtScanner().StartScan(true);
                 Render();
             }
 
@@ -542,7 +579,7 @@ namespace Deskmate
                             btStatus = err == null ? Lang.T("Terhubung") : (err.Length > 0 ? Lang.T("Gagal menghubungkan") + " (" + err + ")" : Lang.T("Gagal menghubungkan"));
                         else
                             btStatus = err == null ? null : Lang.F("Gagal: {0}", err);
-                        if (btView) btScanner.StartScan(true);
+                        if (btView) EnsureBtScanner().StartScan(true);
                         Render();
                     });
                 }) { IsBackground = true, Name = "bt " + kind };
@@ -753,8 +790,8 @@ namespace Deskmate
                 }
                 switch (id)
                 {
-                    case "btBack": btView = false; btScanner.StopScan(); btStatus = null; break;
-                    case "btRescan": btStatus = null; btScanner.StartScan(true); break;
+                    case "btBack": btView = false; if (btScanner != null) btScanner.StopScan(); btStatus = null; break;
+                    case "btRescan": btStatus = null; EnsureBtScanner().StartScan(true); break;
                     case "btPowerOn":
                         isle.radios.SetPower(false, true);
                         btStatus = null;
@@ -763,7 +800,7 @@ namespace Deskmate
                             if (!IsDisposed && btView)
                             {
                                 isle.radios.Refresh();
-                                btScanner.StartScan(true);
+                                EnsureBtScanner().StartScan(true);
                             }
                         });
                         break;
@@ -792,7 +829,7 @@ namespace Deskmate
                     }
                     else if (key == Keys.Escape) { wifiView = false; Render(); return true; }
                 }
-                if (btView && key == Keys.Escape) { btView = false; btScanner.StopScan(); btStatus = null; Render(); return true; }
+                if (btView && key == Keys.Escape) { btView = false; if (btScanner != null) btScanner.StopScan(); btStatus = null; Render(); return true; }
                 if (!wifiView && !btView && (key == Keys.PageUp || key == Keys.PageDown))
                 {
                     ScrollTiles(tileScroll + (key == Keys.PageUp ? -ViewHeight : ViewHeight));
