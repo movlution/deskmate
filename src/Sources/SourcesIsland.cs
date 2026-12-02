@@ -236,6 +236,7 @@ namespace Deskmate
 
         void MergeSyncedTodos(List<TodoItem> synced, Dictionary<string, DateTime> origUpdated)
         {
+            EnsureTodos();
             if (todos == null) todos = new List<TodoItem>();
             var live = new Dictionary<string, TodoItem>();
             foreach (var l in todos) live[l.Id] = l;

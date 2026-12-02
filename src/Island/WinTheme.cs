@@ -66,7 +66,6 @@ namespace Deskmate
             Ink.SetAccent(settings.Get("accent", ""));
             Ink.Apply(ThemeLight());
             WallApply();
-            ResetFrost();
             RefreshDocks();
             KitWindow.BroadcastThemeChange();
             Kick();

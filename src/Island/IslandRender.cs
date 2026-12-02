@@ -50,8 +50,8 @@ namespace Deskmate
             inRender = true;
 
             g.ResetTransform();
-            // Bicubic scaling of every icon costs frames while the shell springs; full quality returns once settled
-            g.InterpolationMode = sw.Settled && sh.Settled ? InterpolationMode.HighQualityBicubic : InterpolationMode.Bilinear;
+            // Bicubic scaling of every icon costs frames while the shell morphs width; full quality holds once width settles in Panel
+            g.InterpolationMode = (sw.Settled && sh.Settled) || (current == View.Panel && sw.Settled) ? InterpolationMode.HighQualityBicubic : InterpolationMode.Bilinear;
             if (snapWanted) TakeSnapshot();
             snapPxW = pxW;
             g.SetClip(new Rectangle(0, 0, pxW, pxH));
@@ -156,8 +156,6 @@ namespace Deskmate
             frameRect = new Rectangle(dst.X, dst.Y, pxW, pxH);
             SyncPointerThrough();
             SyncIslandBackdrop(frameLeft, frameTop, pxW, pxH, R, gpuBridge);
-            lastPresentTick = Environment.TickCount;
-            presented.Set();
             Prof.Add("present", t0);
             dumpAt = new Rectangle(dst.X, dst.Y, pxW, pxH);
             lastShellPx = Rectangle.Round(new RectangleF(shell.X * scale, shell.Y * scale, shell.Width * scale, shell.Height * scale));
@@ -383,9 +381,8 @@ namespace Deskmate
                     using (var sp = new Painter { G = sg }) ShadowLayers(sp, new RectangleF(M, M, (float)Math.Round(r.Width), (float)Math.Round(r.Height)), R, strength);
                     // Punch the shell back out: the baked rings would otherwise sit under the translucent glass
                     sg.CompositingMode = CompositingMode.SourceCopy;
-                    using (var brush = new SolidBrush(Color.Transparent))
                     using (var hole = Ink.Round(new RectangleF(M, M, (float)Math.Round(r.Width), (float)Math.Round(r.Height)), R))
-                        sg.FillPath(brush, hole);
+                        sg.FillPath(Brushes.Transparent, hole);
                     sg.CompositingMode = CompositingMode.SourceOver;
                 }
                 wholeKey = key;
@@ -539,12 +536,13 @@ namespace Deskmate
             float t = (float)(now - switchedUtc).TotalSeconds;
             if (tone == Ink.Base || (GlassOn && tone != null && tone.Bg == Ink.Base.Bg)) DrawSnapshot(now);
             float inA = PanelTransition ? (Anim.Reduced ? 1 : Ease.OutCubic(t / 0.22f)) : Ease.OutCubic((t - 0.05f) / 0.22f);
-            if (current == View.Panel && !Anim.Reduced)
+            bool anchorLayout = canvas != null && sw.Target > 0 && sh.Target > 0;
+            if (!Anim.Reduced && sw.Target > 0 && (current == View.Panel || (!UprightNow(current) && current != View.Mini && anchorLayout)))
             {
                 // Reveal a full-width layout through the shell as it grows.
                 float widthRatio = shell.Width / sw.Target;
                 inA = Math.Min(inA, Ease.OutCubic((widthRatio - 0.72f) / 0.24f));
-                registerHits = registerHits && shell.Width >= sw.Target - 2;
+                if (current == View.Panel) registerHits = registerHits && shell.Width >= sw.Target - 2;
             }
             float grow = PanelTransition || Anim.Reduced || Kin(previous, current) ? 0 : 1 - Springs.Progress(t - 0.05f, 0.34f, 0.86f);
             DrawViewAt(current, inA, 1 + 0.04f * grow, registerHits && inA > 0.8f && grow < 0.15f, now);
@@ -559,21 +557,51 @@ namespace Deskmate
             if (alpha <= 0.01f) return;
             var st = g.Save();
             float w = shell.Width, h = shell.Height;
-            float x;
+            float x, y;
             if (v == View.Panel)
             {
                 // Anchor to the final width on screen, not the centre of the growing shell.
                 // Keep the actual shell Y: side placements can rise to clear the monitor bottom.
                 w = sw.Target;
                 int width = FrameWidth(w / 2, FrameExtra);
-                float dx = CanvasLeft(width, w) - frameLeft + width / 2 - w * scale / 2;
+                float dx = (float)Math.Round(CanvasLeft(width, w) - frameLeft + width / 2f - w * scale / 2f);
+                float dy = (float)Math.Round(shell.Y * scale);
                 x = dx / scale;
-                g.TranslateTransform(dx, shell.Y * scale, MatrixOrder.Append);
+                y = dy / scale;
+                g.TranslateTransform(dx, dy, MatrixOrder.Append);
+            }
+            else if (!UprightNow(v) && v != View.Mini && canvas != null && sw.Target > 0 && sh.Target > 0)
+            {
+                // Anchor compact pills and toasts to their resting size and integer device origin
+                // so text neither re-truncates while growing/pressing nor shifts/re-hints on swells.
+                SizeF rest = ViewSize(v);
+                w = rest.Width;
+                h = rest.Height;
+                int width = FrameWidth(w / 2, FrameExtra);
+                float dx = (float)Math.Round(CanvasLeft(width, w) - frameLeft + width / 2f - w * scale / 2f);
+                float dy = (float)Math.Round(shell.Y * scale);
+                x = dx / scale;
+                y = dy / scale;
+                g.TranslateTransform(dx, dy, MatrixOrder.Append);
+            }
+            else if (UprightNow(v) && canvas != null)
+            {
+                SizeF rest = ViewSize(v);
+                w = rest.Width;
+                h = rest.Height;
+                float dx = (float)Math.Round((shell.X + (shell.Width - w) / 2f) * scale);
+                float dy = (float)Math.Round((shell.Y + (shell.Height - h) / 2f) * scale);
+                x = dx / scale;
+                y = dy / scale;
+                g.TranslateTransform(dx, dy, MatrixOrder.Append);
             }
             else
             {
-                x = shell.X;
-                g.TranslateTransform(x, shell.Y);
+                float dx = (float)Math.Round(shell.X * scale);
+                float dy = (float)Math.Round(shell.Y * scale);
+                x = dx / scale;
+                y = dy / scale;
+                g.TranslateTransform(dx, dy, MatrixOrder.Append);
             }
             // Settles from 1.04 about the centre: drawn at rest size, then the pixels scale,
             // so grid-fitted text never re-hints mid-settle
@@ -596,7 +624,7 @@ namespace Deskmate
             else if (zoomLayer != null) { zoomLayer.Dispose(); zoomLayer = null; }
             p.Alpha = alpha;
             originX = x;
-            originY = shell.Y;
+            originY = y;
             hitsOn = registerHits;
             try { DrawView(v, w, h, now); if (toast != null && v == toast.View && v == current) DrawToastLife(w, h, now); }
             finally

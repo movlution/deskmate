@@ -588,6 +588,16 @@ namespace Deskmate
             if (IsWindow(h) && !IsIconic(h) && !PostMessage(h, WmSysCommand, new IntPtr(ScMinimize), IntPtr.Zero))
                 Minimize(h);
         }
+        // Queued behind a restore or minimize the app has not finished yet, so the order holds
+        // even while IsIconic still reports the old state
+        public static void QueueMinimize(IntPtr h)
+        {
+            if (IsWindow(h) && !PostMessage(h, 0x0112, new IntPtr(0xF020), IntPtr.Zero)) Minimize(h);
+        }
+        public static void QueueRestore(IntPtr h)
+        {
+            if (IsWindow(h) && !PostMessage(h, 0x0112, new IntPtr(0xF120), IntPtr.Zero)) FocusDockApp(h);
+        }
         public static void Restore(IntPtr h) { if (!ShowWindowAsync(h, 9)) { SwitchToThisWindow(h, true); return; } Activate(h); }
         public static void Maximize(IntPtr h) { ShowWindowAsync(h, 3); Activate(h); }
 

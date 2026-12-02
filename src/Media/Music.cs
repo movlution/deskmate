@@ -204,26 +204,23 @@ namespace Deskmate
                 Color tone = p.T.Bg, wash = Ink.ToneOf(src);
                 System.Threading.ThreadPool.QueueUserWorkItem(delegate
                 {
-                    Bitmap baked = null, forFrost = null;
+                    Bitmap baked = null;
                     try
                     {
                         baked = BakeBackdrop(copy, pw, ph, tone, wash);
-                        // The frost thread gets its own pixels
-                        forFrost = DeepCopy(baked);
                     }
                     catch (Exception ex) { Log.Write("backdrop: " + ex.Message); }
                     finally { copy.Dispose(); }
                     Post(() =>
                     {
                         backdropBaking = false;
-                        if (baked == null) { if (forFrost != null) forFrost.Dispose(); return; }
+                        if (baked == null) return;
                         // Dropped: forget the request, or reopening the panel on this cover would never bake again
-                        if (current != View.Panel || !ReferenceEquals(mediaInfo.Cover, src)) { backdropWant = null; baked.Dispose(); if (forFrost != null) forFrost.Dispose(); return; }
+                        if (current != View.Panel || !ReferenceEquals(mediaInfo.Cover, src)) { backdropWant = null; baked.Dispose(); return; }
                         if (blurCache != null) blurCache.Dispose();
                         blurCache = baked;
                         blurSource = src;
                         blurKey = key;
-                        PublishBackdrop(forFrost);
                         Kick();
                     });
                 });
@@ -247,27 +244,6 @@ namespace Deskmate
             backdropWant = null;
             backdropVis = backdropTarget = 0f;
             backdropVisUtc = DateTime.MinValue;
-            PublishBackdrop(null);
-        }
-
-        // Deep pixel copy, nothing shared
-        static Bitmap DeepCopy(Bitmap src)
-        {
-            var copy = new Bitmap(src.Width, src.Height, PixelFormat.Format32bppPArgb);
-            var r = new Rectangle(0, 0, src.Width, src.Height);
-            var a = src.LockBits(r, ImageLockMode.ReadOnly, PixelFormat.Format32bppPArgb);
-            var b = copy.LockBits(r, ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
-            try
-            {
-                var row = new byte[a.Stride];
-                for (int y = 0; y < r.Height; y++)
-                {
-                    System.Runtime.InteropServices.Marshal.Copy(new IntPtr(a.Scan0.ToInt64() + (long)y * a.Stride), row, 0, a.Stride);
-                    System.Runtime.InteropServices.Marshal.Copy(row, 0, new IntPtr(b.Scan0.ToInt64() + (long)y * b.Stride), Math.Min(a.Stride, b.Stride));
-                }
-            }
-            finally { src.UnlockBits(a); copy.UnlockBits(b); }
-            return copy;
         }
 
         void DrawMusicPage(float w, float h, DateTime now)
@@ -280,21 +256,23 @@ namespace Deskmate
             bool album = AlbumMode();
             if (!albumKnown) { albumKnown = true; albumShown = album; }
             if (album != albumShown) { albumShown = album; musicModeUtc = now; }
-            float k = Ease.OutCubic((float)((now - musicModeUtc).TotalSeconds / 0.42));
+            float k = Anim.Reduced ? 1 : Ease.OutCubic((float)((now - musicModeUtc).TotalSeconds / 0.42));
             float alpha = p.Alpha;
             if (k < 1)
             {
                 p.Alpha = alpha * (1 - Ease.Clamp01(k * 1.8f));
                 bool hold = hitsOn;
                 hitsOn = false;
-                if (album) DrawLyricsLayout(w, h, now, -k * 8);
-                else DrawAlbumLayout(w, h, now, -k * 8);
+                float outDy = SnapPx(-k * 8);
+                if (album) DrawLyricsLayout(w, h, now, outDy);
+                else DrawAlbumLayout(w, h, now, outDy);
                 hitsOn = hold;
             }
             p.Alpha = alpha * Ease.Clamp01(k * 1.2f);
             if (k < 0.8f) hitsOn = false;
-            if (album) DrawAlbumLayout(w, h, now, (1 - k) * 10);
-            else DrawLyricsLayout(w, h, now, (1 - k) * 10);
+            float inDy = SnapPx((1 - k) * 10);
+            if (album) DrawAlbumLayout(w, h, now, inDy);
+            else DrawLyricsLayout(w, h, now, inDy);
             p.Alpha = alpha;
             double pp = Prof.T();
             DrawProgressRow(w, h, now);

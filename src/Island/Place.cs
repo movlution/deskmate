@@ -116,8 +116,6 @@ namespace Deskmate
                 placeGlide.Snap(before - MidX(sw.Value));
                 placeGlide.Target = 0;
             }
-            NudgeFrost();
-            ResetFrost();
             ApplyReserve();
             Kick();
         }
@@ -127,40 +125,8 @@ namespace Deskmate
         void StepPlace(float dt)
         {
             sideGap.Target = SideGapTarget;
-            bool moving = PlaceMoving();
             placeGlide.Step(dt);
             sideGap.Step(dt);
-            // Glass follows the glide
-            if (moving && GlassOn) NeedFrost(sh.Target);
-        }
-
-        // Capture box over the shell now and at its target
-        FrostJob AnchoredFrost(float targetH, float wide, float bubbleW, out int w, out int h)
-        {
-            var mon = monitorPx;
-            float lo = float.MaxValue, hi = float.MinValue;
-            Span(sw.Value, ref lo, ref hi);
-            Span(sw.Target, ref lo, ref hi);
-            if (wide > 0) Span(wide, ref lo, ref hi);
-            lo -= bubbleW * scale;
-            if (PlaceNow == PlaceTopLeft) hi += Math.Max(0, bubbleW - LeftBubbleInset) * scale;
-            int left = Math.Max(mon.Left, (int)Math.Floor(lo - FrostPad * scale));
-            int right = Math.Min(mon.Right, (int)Math.Ceiling(hi + FrostPad * scale));
-            float hNow = Math.Max(sh.Value, BubbleR * 2), hWant = Math.Max(targetH, BubbleR * 2);
-            int t0 = TopY(hNow), t1 = TopY(hWant);
-            int top = Math.Max(mon.Top, Math.Min(t0, t1));
-            int bottom = Math.Max(t0 + (int)Math.Ceiling((ShellTop + hNow + FrostPad) * scale), t1 + (int)Math.Ceiling((ShellTop + hWant + FrostPad) * scale));
-            bottom = Math.Min(mon.Bottom, bottom);
-            w = Math.Max(64, right - left);
-            h = Math.Max(40, bottom - top);
-            return new FrostJob { W = w, H = h, Left = left, Top = top };
-        }
-
-        void Span(float shellW, ref float lo, ref float hi)
-        {
-            float mid = MidX(shellW), half = shellW * scale / 2;
-            lo = Math.Min(lo, mid - half);
-            hi = Math.Max(hi, mid + half);
         }
 
         // Canvas past the monitor stays empty: no shadow on the next screen

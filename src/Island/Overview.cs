@@ -282,7 +282,7 @@ namespace Deskmate
             homeClip = new RectangleF(0, PanelTop - 2, w, h - PanelTop - 4);
             var st = g.Save();
             g.IntersectClip(homeClip);
-            float off = top - homeScroll.Value;
+            float off = top - SnapPx(homeScroll.Value);
             for (int i = 0; i < homeSlots.Count; i++)
             {
                 var r = homeSlots[i].Value;

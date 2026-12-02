@@ -41,7 +41,7 @@ namespace Deskmate
             var curNet = net.Current;
             for (int i = 0; i < ctlWifiNets.Count; i++)
             {
-                float ry = clipArea.Y + i * CtlSubRowPitch - controlScroll.Value;
+                float ry = clipArea.Y + i * CtlSubRowPitch - SnapPx(controlScroll.Value);
                 if (ry + CtlSubRowH < clipArea.Top || ry > clipArea.Bottom) continue;
                 var n = ctlWifiNets[i];
                 var row = new RectangleF(listArea.X + 6, ry, listArea.Width - 12, CtlSubRowH);
@@ -67,9 +67,9 @@ namespace Deskmate
 
                 bool showAct = n.Connected || rowHot;
                 string actLabel = n.Connected ? Lang.T("Putuskan") : Lang.T("Sambungkan");
-                float pillW = showAct ? Math.Max(82, p.Measure(actLabel, Ink.SmallSemi(11.5f)) + 20) : 0;
+                float pillW = Math.Max(82, p.Measure(actLabel, Ink.SmallSemi(11.5f)) + 20);
                 float textX = row.X + 42;
-                float textW = Math.Max(60, (showAct ? row.Right - pillW - 16 : row.Right - 12) - textX);
+                float textW = Math.Max(60, row.Right - pillW - 16 - textX);
                 p.Text(n.Ssid, Ink.Semi(13f), p.T.Text, textX, cy - 8, textW, StringAlignment.Near);
                 p.Text(sub, Ink.Small(11f), n.Connected ? p.T.Accent : p.T.Sub, textX, cy + 9, textW, StringAlignment.Near);
 
@@ -118,7 +118,7 @@ namespace Deskmate
             g.IntersectClip(clipArea);
             for (int i = 0; i < ctlBtDevices.Count; i++)
             {
-                float ry = clipArea.Y + i * CtlSubRowPitch - controlScroll.Value;
+                float ry = clipArea.Y + i * CtlSubRowPitch - SnapPx(controlScroll.Value);
                 if (ry + CtlSubRowH < clipArea.Top || ry > clipArea.Bottom) continue;
                 var d = ctlBtDevices[i];
                 var row = new RectangleF(listArea.X + 6, ry, listArea.Width - 12, CtlSubRowH);

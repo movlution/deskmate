@@ -36,9 +36,10 @@ namespace Deskmate
         string[] micApps = new string[0], camApps = new string[0];
 
         List<NotifItem> notifs = new List<NotifItem>();
+        List<NotifItem> otherNotifs = new List<NotifItem>();
         readonly HashSet<uint> seenNotifs = new HashSet<uint>();
         bool notifPrimed;
-        int unread, notifBurst;
+        int unread, otherUnread, notifBurst;
         UserNotificationListenerAccessStatus notifAccess = UserNotificationListenerAccessStatus.Allowed;
 
         AgentHub hub;

@@ -187,7 +187,6 @@ namespace Deskmate
             RemindSoundTick();
             ThemeTick(nowUtc);
             MemoryWatch();
-            DropSpareGlass();
             ProfTick();
             MiniClock();
             // Permission cards carry a live countdown

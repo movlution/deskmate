@@ -138,7 +138,6 @@ namespace Deskmate
             mouse = new PointF(-100, -100);
             placeGlide.Snap(0);
             UpdateMonitor();
-            ResetFrost();
             CheckFullscreen();
             if (!fullscreen)
             {

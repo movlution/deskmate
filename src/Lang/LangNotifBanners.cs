@@ -9,6 +9,8 @@ namespace Deskmate
         {
             AddOnce(en, "Semua", "All");
             AddOnce(en, "Banner dan bunyi Windows mati, Deskmate yang menampilkan", "Windows banners and sounds are off, and Deskmate shows them");
+            AddOnce(en, "Banner dan bunyi Windows mati; pesan di notch, notifikasi lain di Dock", "Windows banners and sounds are off; messages show in the notch, other notifications go to the Dock");
+            AddOnce(en, "Pesan di notch, notifikasi lain di Dock", "Messages in the notch, other notifications in the Dock");
             AddOnce(en, "Matikan banner dan bunyi Windows untuk semua aplikasi? Notifikasi sistem Windows, seperti keamanan, pembaruan, dan alarm, tetap lewat Windows. Kamu bisa mengembalikannya kapan saja.", "Turn off Windows banners and sounds for every app? Windows system notifications, such as security, updates, and alarms, still go through Windows. You can restore them any time.");
             AddOnce(en, "Matikan", "Turn off");
             AddOnce(en, "Batal", "Cancel");

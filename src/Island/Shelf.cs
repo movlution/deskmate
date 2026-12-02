@@ -277,7 +277,7 @@ namespace Deskmate
             for (int i = 0; i < shelf.Count + lead; i++)
             {
                 float dy, a = RowIn(i / cols, now, out dy);
-                var cell = new RectangleF(x0 + (i % cols) * ShelfCellW, area.Y + (i / cols) * ShelfCellH - shelfScroll.Value + dy, ShelfCellW, ShelfCellH);
+                var cell = new RectangleF(x0 + (i % cols) * ShelfCellW, area.Y + (i / cols) * ShelfCellH + SnapPx(dy - shelfScroll.Value), ShelfCellW, ShelfCellH);
                 if (cell.Bottom < area.Top || cell.Y > area.Bottom) continue;
                 float keep = p.Alpha;
                 p.Alpha = keep * a;

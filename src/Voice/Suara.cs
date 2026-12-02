@@ -162,12 +162,12 @@ namespace Deskmate
             var area = new RectangleF(10, top + 22, w - 20, VoiceListView(h));
             var st = g.Save();
             g.IntersectClip(area);
-            float y = area.Y - voiceScroll.Value;
+            float y = area.Y - SnapPx(voiceScroll.Value);
             for (int i = 0; i < items.Count; i++)
             {
                 var e = items[i];
                 float rowH = VoiceRowHeight(e, w);
-                float rowY = y + CollapseAt("voice", i);
+                float rowY = y + SnapPx(CollapseAt("voice", i));
                 y += rowH;
                 if (rowY + rowH < area.Top || rowY > area.Bottom) continue;
                 DrawVoiceRow(e, i, new RectangleF(area.X + 4, rowY + 2, area.Width - 8, rowH - 4), area);
@@ -184,19 +184,20 @@ namespace Deskmate
             p.Icon(VoiceGlyph(e.Kind), 14f, e.Kind == "nanti" ? p.T.Text : p.T.Sub, row.X + 20, rcy);
             float tx = row.X + 42, right = row.Right - 14;
             var del0 = new RectangleF(row.Right - 36, rcy - 14, 28, 28);
+            float detailRight = del0.X - 6;
             // Hover trades the time for a delete button
             if (hover && !open)
             {
                 p.Circle(del0.X + 14, del0.Y + 14, 12, Hover(del) ? p.T.FillHover : p.T.Fill);
                 p.Cross(del0.X + 14, del0.Y + 14, 10, p.T.Sub);
-                right = del0.X - 6;
+                right = detailRight;
             }
             else if (!open) p.TextRight(Fmt.Ago(e.Utc), Ink.Small(11f), p.T.Faint, right, rcy - 8);
-            float titleRight = hover || open ? right : right - 64;
+            float titleRight = open ? right : row.Right - 78;
             // Open: the full text replaces the one-line detail
             string title = open && e.Kind == "dikte" ? VoiceDetail(e) : e.Text;
             p.Text(title, Ink.Semi(12.5f), p.T.Text, tx, rcy - 8, titleRight - tx, StringAlignment.Near);
-            if (!open) p.Text(VoiceDetail(e), Ink.Small(11f), e.Kind == "suruh" ? p.T.Sub : p.T.Faint, tx, rcy + 9, right - tx, StringAlignment.Near);
+            if (!open) p.Text(VoiceDetail(e), Ink.Small(11f), e.Kind == "suruh" ? p.T.Sub : p.T.Faint, tx, rcy + 9, detailRight - tx, StringAlignment.Near);
             var pick = e;
             bool whole = row.Top >= area.Top && row.Bottom <= area.Bottom;
             if (open)

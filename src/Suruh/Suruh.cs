@@ -242,6 +242,37 @@ namespace Deskmate
         }
 
         // Whitelisted actions only: no arbitrary shell or raw filesystem paths
+        // Deletes, cancels, clears, and every system or settings change need a yes in the island first.
+        // The reply can be shaped by third-party text (notifications, invitations, clipboard), so the model's word is not enough.
+        bool NeedsConfirm(string name, Dictionary<string, object> args)
+        {
+            switch (name)
+            {
+                case "manage_system":
+                case "manage_settings":
+                    return true;
+                case "manage_task":
+                case "manage_note":
+                case "manage_calendar":
+                case "manage_reminder":
+                case "manage_shelf_clipboard":
+                    string act = Arg(args, "action").Trim().ToLowerInvariant();
+                    return act == "delete" || act == "remove" || act == "cancel" || act == "clear";
+                default:
+                    return false;
+            }
+        }
+
+        bool ConfirmAssistantAction(string name, Dictionary<string, object> args)
+        {
+            string act = Arg(args, "action").Trim();
+            string target = Arg(args, "title");
+            if (target.Length == 0) target = Arg(args, "text");
+            string detail = act + (target.Length > 0 ? " " + Fmt.OneLine(target, 80) : "");
+            string message = Lang.F("Asisten ingin menjalankan {0} ({1}). Lanjutkan?", name, detail.Trim());
+            return (bool)Invoke(new Func<bool>(() => KitAsk.Confirm(this, message, Lang.T("Jalankan"), Lang.T("Batal"), Lang.T("Konfirmasi tindakan asisten"))));
+        }
+
         ChatAct DoTool(string name, Dictionary<string, object> args)
         {
             Func<string, string> s = k => Arg(args, k);
@@ -510,7 +541,9 @@ namespace Deskmate
                     ChatAct act = null;
                     try
                     {
-                        if (IsWorkerTool(actCall.Key, actCall.Value))
+                        if (NeedsConfirm(actCall.Key, actCall.Value) && !ConfirmAssistantAction(actCall.Key, actCall.Value))
+                            act = ActFail(Lang.T("Dibatalkan, tidak ada yang diubah"));
+                        else if (IsWorkerTool(actCall.Key, actCall.Value))
                             act = DoWorkerTool(actCall.Key, actCall.Value);
                         else
                             act = (ChatAct)Invoke(new Func<ChatAct>(() => DoTool(actCall.Key, actCall.Value)));

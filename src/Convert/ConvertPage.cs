@@ -221,7 +221,7 @@ namespace Deskmate
             var area = new RectangleF(10, top + 22, w - 20, ConvListView(h));
             var st = g.Save();
             g.IntersectClip(area);
-            float y = area.Y - convScroll.Value;
+            float y = area.Y - SnapPx(convScroll.Value);
             for (int i = 0; i < convHistory.Count; i++, y += ConvRowH)
             {
                 if (y + ConvRowH < area.Top || y > area.Bottom) continue;
@@ -235,7 +235,7 @@ namespace Deskmate
                 if (hover) p.FillRound(row, Ink.RadiusControl, Pressed(id) ? p.T.FillPressed : p.T.FillHover);
                 float rcy = row.Y + row.Height / 2;
                 DrawShelfThumb(d.Item, new RectangleF(row.X + 10, rcy - 17, 34, 34), 9);
-                float tx = row.X + 56, tr = row.Right - (showX ? 44 : 14);
+                float tx = row.X + 56, tr = row.Right - 44;
                 p.Text(d.Item.Name, Ink.Semi(12.5f), p.T.Text, tx, rcy - 8, tr - tx, StringAlignment.Near);
                 p.Text(d.From + " → " + d.To + " · " + Fmt.Ago(d.Utc), Ink.Small(11f), p.T.Faint, tx, rcy + 9, tr - tx, StringAlignment.Near);
                 var pick = d;

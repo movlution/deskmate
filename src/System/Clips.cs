@@ -326,7 +326,7 @@ namespace Deskmate
             g.IntersectClip(area);
             float cableY = area.Y + 8;
             p.DrawLine(Ink.A(p.T.Text, 0.36f), 1.4f, area.Left, cableY, area.Right, cableY);
-            float x = area.X + 4 - Math.Min(clipScroll.Value, max);
+            float x = area.X + 4 - SnapPx(Math.Min(clipScroll.Value, max));
             clipLift.Target = 0;
             for (int i = 0; i < list.Count; i++, x += ClipPitch)
             {
@@ -339,7 +339,7 @@ namespace Deskmate
                     if (liftedClip != item.Id) { liftedClip = item.Id; clipLift.Snap(0); }
                     clipLift.Target = 1;
                 }
-                float lift = !Anim.Reduced && liftedClip == item.Id ? 3.5f * Ease.Clamp01(clipLift.Value) : 0;
+                float lift = !Anim.Reduced && liftedClip == item.Id ? SnapPx(3.5f * Ease.Clamp01(clipLift.Value)) : 0;
                 var card = new RectangleF(x, cableY + 10 - lift, ClipCardW, ClipCardH);
                 DrawClipCard(item, card, cableY, id, del, edit, hot, focused);
 

@@ -79,7 +79,6 @@ namespace Deskmate
             settings.Save();
             Ink.SetStyle(p);
             WallMaterial();
-            ResetFrost();
             RefreshDocks();
             KitWindow.BroadcastThemeChange();
             Kick();
@@ -115,7 +114,6 @@ namespace Deskmate
                 }
             }
             WallApply();
-            ResetFrost();
             RefreshDocks();
             KitWindow.BroadcastThemeChange();
             Kick();
@@ -139,8 +137,7 @@ namespace Deskmate
         {
             settings.Set(key, on);
             settings.Save();
-            if (key == "dock") ResetFrost();
-            else if (key == "notif") notifWatcher.Enabled = NotifOn;
+            if (key == "notif") notifWatcher.Enabled = NotifOn;
             else if (key == "lyrics.online") { lyrics = null; SyncLyrics(); }
             else if (key == "shots") ApplyClips();
             else if (key == "clipboard")
@@ -164,7 +161,7 @@ namespace Deskmate
         {
             settings.Set(key, value);
             settings.Save();
-            if (key == "material") { ApplyGlass(); ResetFrost(); RefreshDocks(); WallMaterial(); }
+            if (key == "material") { ApplyGlass(); RefreshDocks(); WallMaterial(); }
             else if (key == "motion.reduce" || key == "motion.feel" || key == "motion.juice") Anim.Read(settings);
             else if (key == "share.mode") ApplyShare();
             Kick();
@@ -188,7 +185,6 @@ namespace Deskmate
             settings.Set(key, value);
             if (deferSave) settings.SaveDeferred(); else settings.Save();
             LoadLayout();
-            ResetFrost();
             Kick();
         }
 
@@ -211,7 +207,6 @@ namespace Deskmate
             settings.Set(key, v);
             if (deferSave) settings.SaveDeferred(); else settings.Save();
             LoadPlace();
-            if (GlassOn) NeedFrost(sh.Target);
             Kick();
         }
 

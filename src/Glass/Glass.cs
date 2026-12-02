@@ -8,109 +8,11 @@ using System.Threading;
 
 namespace Deskmate
 {
-    // Frost work order; immutable once published
-    sealed class FrostJob
-    {
-        public int W, H, Left, Top;
-        public Color Bg;
-        public bool Light;
-        public GlassKind Kind;
-        // Older tests and captures used two independent material flags.
-        public bool Liquid
-        {
-            get { return Kind == GlassKind.Liquid; }
-            set { if (value) Kind = GlassKind.Liquid; else if (Kind == GlassKind.Liquid) Kind = GlassKind.Frost; }
-        }
-        public bool Clear
-        {
-            get { return Kind == GlassKind.Clear; }
-            set { if (value) Kind = GlassKind.Clear; else if (Kind == GlassKind.Clear) Kind = GlassKind.Frost; }
-        }
-        // Panel plate: capture rect, tint, sheen
-        public bool Panel;
-        public Rectangle Bake;
-        public float Extra;
-        public int Sheen, BackdropGen;
-        // Cover plate only on the music tab
-        public bool Cover;
-
-        public bool SameCapture(FrostJob o) { return o != null && W == o.W && H == o.H && Left == o.Left && Top == o.Top; }
-
-        // This capture spans o's area
-        public bool Covers(FrostJob o) { return Top == o.Top && Left <= o.Left && Left + W >= o.Left + o.W && H >= o.H; }
-
-        public bool SameLook(FrostJob o) { return SameBase(o) && Cover == o.Cover && BackdropGen == o.BackdropGen; }
-
-        // Same glass apart from the music wash
-        public bool SameBase(FrostJob o)
-        {
-            return o != null && Bg == o.Bg && Light == o.Light && Kind == o.Kind && Panel == o.Panel && Bake == o.Bake && Extra == o.Extra && Sheen == o.Sheen;
-        }
-    }
-
-    // Baked glass, one owner thread
-    sealed class Plate : IDisposable
-    {
-        public FrostJob Job;
-        public Bitmap Base, Plain, Cover;
-
-        public void Dispose()
-        {
-            Drop(ref Base);
-            Drop(ref Plain);
-            Drop(ref Cover);
-        }
-
-        public static void Drop(ref Bitmap b) { if (b != null) b.Dispose(); b = null; }
-
-        public static void Ensure(ref Bitmap b, int w, int h)
-        {
-            if (b != null && b.Width == w && b.Height == h) return;
-            Drop(ref b);
-            b = new Bitmap(w, h, PixelFormat.Format32bppPArgb);
-        }
-    }
-
-    // Backdrop copy handed to the frost thread
-    sealed class BackdropItem { public Bitmap Image; public int Gen; }
-
-    // Frosted glass from the screen behind
+    // GPU-first glass and lightweight solid/translucent fallback for the island
     partial class Island
     {
-        const int FrostDiv = 5;
-        const float BaseTint = 0.42f, FrostPad = 8;
-        // Static backdrop: captures slow to this
-        const int FrostRestMs = 3000;
-        volatile bool frostDirty, inMotion, dormant, frostCopy;
-        // Window moved behind: look again soon
-        int frostHint;
-        DateTime plateUtc;
-        volatile int lastPresentTick;
-        readonly AutoResetEvent presented = new AutoResetEvent(false), frostWake = new AutoResetEvent(false);
-        Thread frostThread;
-        volatile bool frostRun;
-        // Latest request, read by the frost thread
-        FrostJob frostJob;
-        // UI-owned glass; previous returns for reuse
-        Plate plate, plateSpare;
-        BackdropItem backdropSlot;
-        int backdropGen;
+        volatile bool inMotion, dormant;
         bool excluded, backdropInSurface;
-
-        // Theme changed: rebake the tint
-        void ResetFrost()
-        {
-            frostDirty = true;
-            frostWake.Set();
-        }
-
-        // Something moved behind the island: look now
-        void NudgeFrost()
-        {
-            if (frostThread == null) return;
-            Interlocked.Exchange(ref frostHint, 1);
-            frostWake.Set();
-        }
 
         // clear, liquid, frost, calm, or solid; glass=0 means solid
         string MaterialName
@@ -125,13 +27,12 @@ namespace Deskmate
 
         GlassKind Kind { get { return ShowInCapture ? GlassKind.Solid : GlassRecipe.FromName(MaterialName, true); } }
 
-        // Capturable island can't read the screen (legacy software frost only)
         bool GlassOn { get { return Kind != GlassKind.Solid; } }
         bool LiquidOn { get { return GlassOn && Kind == GlassKind.Liquid; } }
         bool ClearOn { get { return GlassOn && Kind == GlassKind.Clear; } }
         bool FrostOn { get { return GlassOn && Kind == GlassKind.Frost; } }
         bool CalmOn { get { return GlassOn && Kind == GlassKind.Calm; } }
-        bool GpuGlassOn { get { return GlassOn && CompGlass.Available && !WallGlassOn; } }
+        bool GpuGlassOn { get { return GlassOn && CompGlass.Available; } }
 
         // Island centre; shift is percent of free half-width
         volatile int shiftPct;
@@ -153,504 +54,26 @@ namespace Deskmate
 
         void ApplyGlass()
         {
-            bool on = GlassOn, gpu = on && CompGlass.Available && !WallGlassOn, needFrost = on && !gpu;
-            // Wallpaper-backed frost reads nothing live, so it can stay capturable
-            bool hide = (needFrost && !WallGlassOn) || PrompterOn || Sharing;
-            // Live software frost stays out of captures; wallpaper frost and GPU HostBackdrop read no live screen
+            bool gpu = GpuGlassOn;
+            bool hide = PrompterOn || Sharing;
             if (hide != excluded)
             {
                 if (Native.SetWindowDisplayAffinity(Handle, hide ? Native.WDA_EXCLUDEFROMCAPTURE : 0)) excluded = hide;
                 else Log.Write("display affinity failed: " + Marshal.GetLastWin32Error());
             }
             if (!gpu && islandBackdrop != null) islandBackdrop.HideBackdrop();
-            if (needFrost && frostThread == null)
-            {
-                frostRun = true;
-                frostThread = new Thread(Prof.Wrap(FrostLoop)) { IsBackground = true, Name = "frost", Priority = ThreadPriority.BelowNormal };
-                frostThread.Start();
-            }
-            else if (!needFrost && frostThread != null)
-            {
-                frostRun = false;
-                frostWake.Set();
-                frostThread = null;
-                if (plate != null) { plate.Dispose(); plate = null; }
-                var spare = Interlocked.Exchange(ref plateSpare, null);
-                if (spare != null) spare.Dispose();
-            }
             Kick();
         }
 
         DateTime prefetchUntilUtc;
 
-        // Hover: grab panel-sized frost before the panel opens, not mid-animation
+        // Hover: warm tab data and grow canvas before the panel opens
         void PrefetchFrost()
         {
             WarmTabs();
             if (!GlassOn) return;
             prefetchUntilUtc = DateTime.UtcNow.AddSeconds(2);
             if (GrowCanvas()) Kick();
-            NeedFrost(PanelHeight());
-        }
-
-        // Cover the shell's target; plates at rest
-        void NeedFrost(float targetH)
-        {
-            if (!GlassOn || GpuGlassOn) return;
-            bool panel = current == View.Panel || DateTime.UtcNow < prefetchUntilUtc;
-            // Panel surface is baked at full height, so frost must reach it
-            if (panel) targetH = Math.Max(targetH, MaxH + 30);
-            float wide = DateTime.UtcNow < prefetchUntilUtc ? PanelW : 0;
-            float bubbleW = bubble.Target > 0 || bubble.Value > 0.01f ? BubbleGap + BubbleR * 2 : 0;
-            FrostJob job;
-            int w, h;
-            if (PlaceNow == PlaceTop && placeGlide.Settled)
-            {
-                float half = Math.Max(Math.Max(sw.Value, sw.Target), wide) / 2 + bubbleW;
-                // Glass covers the shell, not its shadow
-                w = Math.Max(64, Math.Min(canvasW, 2 * (int)Math.Ceiling((Math.Min(half, canvasHalf) + FrostPad) * scale))) & ~1;
-                h = Math.Max(40, Math.Min(TallPx(), (int)Math.Ceiling((Gap + Math.Max(Math.Max(targetH, sh.Value), BubbleR * 2) + FrostPad) * scale)));
-                job = new FrostJob { W = w, H = h, Left = WindowLeft(w), Top = monitorPx.Top };
-            }
-            else job = AnchoredFrost(targetH, wide, bubbleW, out w, out h);
-            job.Kind = Kind;
-            job.Bg = GlassRecipe.TintBase(Kind, Ink.Veil, Ink.Light);
-            job.Light = Ink.Light;
-            job.BackdropGen = backdropGen;
-            if (panel)
-            {
-                int bw = (int)Math.Ceiling(PanelW * scale), bh = Math.Min(h, (int)Math.Ceiling((MaxH + 30) * scale));
-                job.Panel = true;
-                // Panel spot inside the capture
-                int bx = PlaceNow == PlaceTop && placeGlide.Settled ? w / 2 - bw / 2 : (int)Math.Round(MidX(PanelW) - PanelW * scale / 2) - job.Left;
-                int by = (int)Math.Round(ShellTop * scale) + TopY(sh.Target) - job.Top;
-                job.Bake = new Rectangle(bx, by, bw, bh);
-                // Clear panels get a reading floor over the thin base veil.
-                // Calm's pass already lays an even veil; panels only need a whisper more.
-                job.Extra = ClearOn ? GlassRecipe.PanelScrim(GlassKind.Clear, Ink.Light, false) : CalmOn ? 0.06f : PanelExtra;
-                job.Sheen = (int)Math.Ceiling((PanelTop - 8) * scale);
-                job.Cover = current == View.Panel && page == PageMusic;
-                // Frost freed its copy: send another
-                if (job.Cover && !frostCopy && blurCache != null && Volatile.Read(ref backdropSlot) == null) { PublishBackdrop(DeepCopy(blurCache)); return; }
-            }
-            var last = Volatile.Read(ref frostJob);
-            Volatile.Write(ref frostJob, job);
-            // Wake only when glass no longer fits
-            var pl = plate;
-            bool outgrown = pl == null || !pl.Job.Covers(job);
-            if (outgrown || !job.SameLook(last)) frostWake.Set();
-        }
-
-        // Backdrop copy for frost thread; null clears
-        void PublishBackdrop(Bitmap copy)
-        {
-            backdropGen++;
-            var old = Interlocked.Exchange(ref backdropSlot, new BackdropItem { Image = copy, Gen = backdropGen });
-            if (old != null && old.Image != null) old.Image.Dispose();
-            if (GlassOn && !GpuGlassOn) NeedFrost(sh.Target);
-        }
-
-        // Readback and bakes: own thread, adaptive rate
-        void FrostLoop()
-        {
-            Bitmap tiny = null, backdrop = null;
-            byte[] sig = null, next = null;
-            FrostJob last = null;
-            int wait = 250, runs = 0, still = 0, caps = 0;
-            double capMs = 0, bakeMs = 0;
-            long cpuMark = Native.ThreadCpu(), capCpu = 0;
-            var watch = System.Diagnostics.Stopwatch.StartNew();
-            double lastPanelMs = -10000;
-            while (frostRun)
-            {
-                frostWake.WaitOne(wait);
-                long cpuNow = Native.ThreadCpu();
-                Interlocked.Add(ref frostCpu, cpuNow - cpuMark);
-                cpuMark = cpuNow;
-                var job = Volatile.Read(ref frostJob);
-                if (!frostRun || job == null) continue;
-                // Unseen: hidden, locked or screen off
-                if (!windowShown || dormant) { wait = 2000; continue; }
-                if (Interlocked.Exchange(ref frostHint, 0) != 0) still = 0;
-                bool outgrown = last == null || !last.Covers(job);
-                // Mid-motion: the music wash waits too
-                // Shrinking off the panel: old plate still fits
-                if (inMotion && !outgrown && (job.SameBase(last) || !job.Panel)) { wait = 150; continue; }
-                if (frostDirty) { frostDirty = false; sig = null; }
-                bool sameJob = job.SameCapture(last) && job.SameLook(last);
-                // Panel plates: at most ~2.5 per second
-                double since = watch.Elapsed.TotalMilliseconds - lastPanelMs;
-                if (sameJob && job.Panel && sig != null && since < 400) { wait = Math.Max(20, (int)(400 - since)); continue; }
-                // Capture right after a present
-                if (Environment.TickCount - lastPresentTick < 120) presented.WaitOne(60);
-                double t0 = watch.Elapsed.TotalMilliseconds;
-                try
-                {
-                    var item = Interlocked.Exchange(ref backdropSlot, null);
-                    if (item != null)
-                    {
-                        if (backdrop != null) backdrop.Dispose();
-                        backdrop = item.Image;
-                    }
-                    // No music wash: free the copy
-                    if (!job.Cover && backdrop != null) { backdrop.Dispose(); backdrop = null; }
-                    frostCopy = backdrop != null;
-                    int w = job.W, h = job.H;
-                    int tw = Math.Max(4, w / FrostDiv), th = Math.Max(4, h / FrostDiv);
-                    if (tiny == null || tiny.Width != tw || tiny.Height != th)
-                    {
-                        if (tiny != null) tiny.Dispose();
-                        tiny = new Bitmap(tw, th, PixelFormat.Format32bppRgb);
-                    }
-                    long c0 = Native.ThreadCpu();
-                    using (var tg = Graphics.FromImage(tiny))
-                    {
-                        if (!WallBackdrop.Draw(tg, new Rectangle(job.Left, job.Top, w, h), new Size(tw, th)))
-                        {
-                            IntPtr hdc = tg.GetHdc(), screen = Native.GetDC(IntPtr.Zero);
-                            Native.SetStretchBltMode(hdc, 4);
-                            Native.SetBrushOrgEx(hdc, 0, 0, IntPtr.Zero);
-                            Native.StretchBlt(hdc, 0, 0, tw, th, screen, job.Left, job.Top, w, h, 0x00CC0020);
-                            Native.ReleaseDC(IntPtr.Zero, screen);
-                            tg.ReleaseHdc(hdc);
-                        }
-                    }
-                    var data = tiny.LockBits(new Rectangle(0, 0, tw, th), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
-                    int len = data.Stride * th;
-                    // Two buffers swap; no garbage per capture
-                    if (next == null || next.Length != len) next = new byte[len];
-                    Marshal.Copy(data.Scan0, next, 0, len);
-                    tiny.UnlockBits(data);
-                    capCpu += Native.ThreadCpu() - c0;
-                    caps++;
-                    double t1 = watch.Elapsed.TotalMilliseconds;
-                    capMs += t1 - t0;
-                    // Unchanged backdrop: keep glass, look less often
-                    if (sameJob && sig != null && Similar(next, sig))
-                    {
-                        still++;
-                        wait = Math.Min(FrostRestMs, 250 << Math.Min(4, still));
-                        continue;
-                    }
-                    still = 0;
-                    wait = 250;
-                    var swap = sig;
-                    sig = next;
-                    next = swap != null && swap.Length == len ? swap : null;
-                    if (job.Kind == GlassKind.Liquid) LiquidPass(tiny, sig, job.Bg, job.Light);
-                    else if (job.Kind == GlassKind.Clear) ClearPass(tiny, sig, job.Bg, GlassRecipe.ClearVeil(job.Panel, job.Light));
-                    else if (job.Kind == GlassKind.Calm) CalmPass(tiny, sig, job.Bg);
-                    var pl = Interlocked.Exchange(ref plateSpare, null) ?? new Plate();
-                    pl.Job = job;
-                    Plate.Ensure(ref pl.Base, w, h);
-                    Color frostColor = Color.Empty;
-                    // Liquid, Clear and Calm tint per pixel already
-                    if (job.Kind == GlassKind.Frost)
-                    {
-                        float frostTint = ComputeFrostTint(sig, len, job.Bg, job.Light) + GlassRecipe.FrostExtra;
-                        if (frostTint > 0.92f) frostTint = 0.92f;
-                        frostColor = Ink.A(job.Bg, frostTint);
-                    }
-                    SkiaKit.ComposeFrostBitmap(tiny, pl.Base, FrostDiv / 2f, frostColor, true);
-                    // A small window onto the desktop, only for wallpaper-tinted glass
-                    WallBackdrop.Fade(pl.Base, GlassRecipe.WallOpacity(job.Kind, job.Panel, false));
-                    if (job.Panel)
-                    {
-                        lastPanelMs = t0;
-                        Plate.Ensure(ref pl.Plain, job.Bake.Width, job.Bake.Height);
-                        BakePlate(pl.Plain, pl.Base, job, null);
-                        if (backdrop != null && job.Cover)
-                        {
-                            Plate.Ensure(ref pl.Cover, job.Bake.Width, job.Bake.Height);
-                            BakePlate(pl.Cover, pl.Base, job, backdrop);
-                        }
-                        else Plate.Drop(ref pl.Cover);
-                    }
-                    else { Plate.Drop(ref pl.Plain); Plate.Drop(ref pl.Cover); }
-                    bakeMs += watch.Elapsed.TotalMilliseconds - t1;
-                    last = job;
-                    var done = pl;
-                    Post(() => AcceptPlate(done));
-                }
-                catch (Exception ex) { Log.Write("frost: " + ex.Message); }
-                finally
-                {
-                    if (fpsLog && ++runs % 20 == 0)
-                    {
-                        Log.Write("frost capture " + (capMs / Math.Max(1, caps)).ToString("0.00") + "ms cpu " + (capCpu / 1e4 / Math.Max(1, caps)).ToString("0.00") + "ms bake " +
-                                  (bakeMs / 20).ToString("0.00") + "ms wait " + wait + " caps " + caps);
-                        capMs = bakeMs = 0;
-                        capCpu = 0;
-                        caps = 0;
-                    }
-                }
-            }
-            if (tiny != null) tiny.Dispose();
-            if (backdrop != null) backdrop.Dispose();
-        }
-
-        // Panel tint over base; matches live path
-        static readonly float PanelExtra = 1 - (1 - 0.55f) / (1 - BaseTint);
-
-        static readonly float[] Linear = BuildLinear();
-
-        static float[] BuildLinear()
-        {
-            var t = new float[256];
-            for (int i = 0; i < 256; i++)
-            {
-                double c = i / 255.0;
-                t[i] = (float)(c <= 0.04045 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4));
-            }
-            return t;
-        }
-
-        static float Luma(Color c) { return 0.2126f * Linear[c.R] + 0.7152f * Linear[c.G] + 0.0722f * Linear[c.B]; }
-
-        static readonly byte[] SrgbLut = BuildSrgbLut();
-
-        static byte[] BuildSrgbLut()
-        {
-            var t = new byte[4096];
-            for (int i = 0; i < 4096; i++)
-            {
-                double x = i / 4095.0;
-                double s = x <= 0.0031308 ? x * 12.92 : 1.055 * Math.Pow(x, 1.0 / 2.4) - 0.055;
-                t[i] = (byte)Math.Max(0, Math.Min(255, (int)Math.Round(s * 255.0)));
-            }
-            return t;
-        }
-
-        public static byte ToSrgb(float lin)
-        {
-            if (lin <= 0f) return 0;
-            if (lin >= 1f) return 255;
-            return SrgbLut[(int)(lin * 4095f)];
-        }
-
-        static float ComputeFrostTint(byte[] sig, int len, Color bg, bool light)
-        {
-            if (sig == null || len < 4) return BaseTint;
-            float sumLum = 0f;
-            int count = 0;
-            float peakLum = light ? 1f : 0f;
-            int maxIndex = Math.Min(len, sig.Length) - 4;
-            int pxCount = maxIndex / 4 + 1;
-            int stridePx = pxCount > 512 ? ((pxCount / 512) | 1) : 1;
-            int step = stridePx * 4;
-            for (int i = 0; i <= maxIndex; i += step)
-            {
-                float l = 0.2126f * Linear[sig[i + 2]] + 0.7152f * Linear[sig[i + 1]] + 0.0722f * Linear[sig[i]];
-                sumLum += l;
-                count++;
-                if (light) { if (l < peakLum) peakLum = l; }
-                else { if (l > peakLum) peakLum = l; }
-            }
-            float avgLum = count > 0 ? sumLum / count : (light ? 1f : 0f);
-            float sampleLum = avgLum * 0.4f + peakLum * 0.6f;
-
-            if (!light)
-            {
-                if (sampleLum <= 0.09f) return BaseTint;
-                float req = BaseTint + (0.67f - BaseTint) * ((sampleLum - 0.09f) / (1.0f - 0.09f));
-                return Math.Max(BaseTint, Math.Min(0.67f, req));
-            }
-            else
-            {
-                if (sampleLum >= 0.62f) return BaseTint;
-                float req = BaseTint + (0.84f - BaseTint) * ((0.62f - sampleLum) / 0.62f);
-                return Math.Max(BaseTint, Math.Min(0.84f, req));
-            }
-        }
-
-        // Liquid: vivid edges, tint where text needs
-        static void LiquidPass(Bitmap tiny, byte[] raw, Color bg, bool light)
-        {
-            int w = tiny.Width, h = tiny.Height;
-            float lt = Luma(bg);
-            // Tint colour decides the ink
-            light = lt > 0.2f;
-            // Contrast: light text L<=0.09, dark L>=0.62. Keep a small headroom so
-            // the sRGB round-trip cannot land a hair below the documented floor.
-            float limit = light ? 0.63f : 0.09f, aMin = light ? 0.3f : 0.26f, aMax = 0.9f;
-            // Copy; raw capture stays the signature
-            var src = (byte[])raw.Clone();
-            int stride = w * 4;
-            // Two box passes; edges keep the first
-            BoxBlur(src, stride, w, h, 2);
-            var soft = (byte[])src.Clone();
-            BoxBlur(src, stride, w, h, 2);
-            // Vignette: 1 at centre, 0 at edges
-            float cx = (w - 1) / 2f, cy = h * 0.4f, rx = Math.Max(1, w * 0.46f), ry = Math.Max(1, h * 0.55f);
-            float linBgB = Linear[bg.B], linBgG = Linear[bg.G], linBgR = Linear[bg.R];
-            var data = tiny.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);
-            try
-            {
-                var outPx = new byte[data.Stride * h];
-                for (int y = 0; y < h; y++)
-                    for (int x = 0; x < w; x++)
-                    {
-                        int i = y * data.Stride + x * 4;
-                        float dx = (x - cx) / rx, dy = (y - cy) / ry;
-                        float v = 1 - Smooth(0.3f, 1.05f, (float)Math.Sqrt(dx * dx + dy * dy));
-                        float b = soft[i] + (src[i] - soft[i]) * v, gr = soft[i + 1] + (src[i + 1] - soft[i + 1]) * v, r = soft[i + 2] + (src[i + 2] - soft[i + 2]) * v;
-                        float grey = 0.2126f * r + 0.7152f * gr + 0.0722f * b, sat = 1.25f + 0.35f * (1 - v);
-                        r = Sat(grey, r, sat); gr = Sat(grey, gr, sat); b = Sat(grey, b, sat);
-                        int ir = (int)Math.Max(0, Math.Min(255, r));
-                        int igr = (int)Math.Max(0, Math.Min(255, gr));
-                        int ib = (int)Math.Max(0, Math.Min(255, b));
-                        float linR = Linear[ir], linG = Linear[igr], linB = Linear[ib];
-                        float lum = 0.2126f * linR + 0.7152f * linG + 0.0722f * linB;
-                        float a = light ? (lum < limit ? (limit - lum) / Math.Max(0.001f, lt - lum) : 0)
-                                        : (lum > limit ? (lum - limit) / Math.Max(0.001f, lum - lt) : 0);
-                        // Contrast guard; floor deepens toward centre
-                        float floor = aMin - 0.06f + 0.14f * v;
-                        a = a < floor ? floor : a > aMax ? aMax : a;
-                        outPx[i] = ToSrgb(linB + (linBgB - linB) * a);
-                        outPx[i + 1] = ToSrgb(linG + (linBgG - linG) * a);
-                        outPx[i + 2] = ToSrgb(linR + (linBgR - linR) * a);
-                        outPx[i + 3] = 255;
-                    }
-                Marshal.Copy(outPx, 0, data.Scan0, outPx.Length);
-            }
-            finally { tiny.UnlockBits(data); }
-        }
-
-        // Calm: same pixel math as the dock, so island and dock read as one pane
-        static void CalmPass(Bitmap tiny, byte[] raw, Color bg)
-        {
-            int w = tiny.Width, h = tiny.Height, stride = w * 4;
-            var outPx = new byte[raw.Length];
-            DockFrost.CalmVeil(raw, stride, w, h, bg, true, outPx);
-            var data = tiny.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);
-            try { Marshal.Copy(outPx, 0, data.Scan0, Math.Min(outPx.Length, data.Stride * h)); }
-            finally { tiny.UnlockBits(data); }
-        }
-
-        // Clear: blur the capture, keep its chroma, and lay only a thin veil over it.
-        static void ClearPass(Bitmap tiny, byte[] raw, Color bg, float veil)
-        {
-            int w = tiny.Width, h = tiny.Height, stride = w * 4;
-            var src = (byte[])raw.Clone();
-            BoxBlur(src, stride, w, h, 2);
-            BoxBlur(src, stride, w, h, 2);
-            float linBgB = Linear[bg.B], linBgG = Linear[bg.G], linBgR = Linear[bg.R];
-            var data = tiny.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);
-            try
-            {
-                var outPx = new byte[data.Stride * h];
-                for (int y = 0; y < h; y++)
-                    for (int x = 0; x < w; x++)
-                    {
-                        int i = y * data.Stride + x * 4, j = y * stride + x * 4;
-                        float b = src[j], gr = src[j + 1], r = src[j + 2];
-                        float grey = 0.2126f * r + 0.7152f * gr + 0.0722f * b;
-                        r = Sat(grey, r, 1.22f); gr = Sat(grey, gr, 1.22f); b = Sat(grey, b, 1.22f);
-                        int ir = (int)Math.Max(0, Math.Min(255, r));
-                        int igr = (int)Math.Max(0, Math.Min(255, gr));
-                        int ib = (int)Math.Max(0, Math.Min(255, b));
-                        float linR = Linear[ir], linG = Linear[igr], linB = Linear[ib];
-                        outPx[i] = ToSrgb(linB + (linBgB - linB) * veil);
-                        outPx[i + 1] = ToSrgb(linG + (linBgG - linG) * veil);
-                        outPx[i + 2] = ToSrgb(linR + (linBgR - linR) * veil);
-                        outPx[i + 3] = 255;
-                    }
-                Marshal.Copy(outPx, 0, data.Scan0, outPx.Length);
-            }
-            finally { tiny.UnlockBits(data); }
-        }
-
-        static float Smooth(float a, float b, float x)
-        {
-            float t = (x - a) / (b - a);
-            t = t < 0 ? 0 : t > 1 ? 1 : t;
-            return t * t * (3 - 2 * t);
-        }
-
-        // Running-sum box blur, rows then columns
-        static void BoxBlur(byte[] px, int stride, int w, int h, int r)
-        {
-            var tmp = new byte[px.Length];
-            int span = 2 * r + 1;
-            for (int y = 0; y < h; y++)
-                for (int c = 0; c < 3; c++)
-                {
-                    int row = y * stride + c, sum = 0;
-                    for (int k = -r; k <= r; k++) sum += px[row + Math.Max(0, Math.Min(w - 1, k)) * 4];
-                    for (int x = 0; x < w; x++)
-                    {
-                        tmp[row + x * 4] = (byte)(sum / span);
-                        sum += px[row + Math.Min(w - 1, x + r + 1) * 4] - px[row + Math.Max(0, x - r) * 4];
-                    }
-                }
-            for (int x = 0; x < w; x++)
-                for (int c = 0; c < 3; c++)
-                {
-                    int col = x * 4 + c, sum = 0;
-                    for (int k = -r; k <= r; k++) sum += tmp[Math.Max(0, Math.Min(h - 1, k)) * stride + col];
-                    for (int y = 0; y < h; y++)
-                    {
-                        px[y * stride + col] = (byte)(sum / span);
-                        sum += tmp[Math.Min(h - 1, y + r + 1) * stride + col] - tmp[Math.Max(0, y - r) * stride + col];
-                    }
-                }
-        }
-
-        // Vibrancy: push channels away from grey
-        static float Sat(float grey, float c, float amount)
-        {
-            float v = grey + (c - grey) * amount;
-            return v < 0 ? 0 : v > 255 ? 255 : v;
-        }
-
-        // Frost thread: panel surface, cover optional
-        static void BakePlate(Bitmap dst, Bitmap baseFrost, FrostJob job, Bitmap backdrop)
-        {
-            Color innerLightTop = Color.FromArgb(GlassRecipe.InnerLight(job.Kind, job.Light), 255, 255, 255);
-            SkiaKit.BakeGlassPlate(dst, baseFrost, job.Bake, Ink.A(job.Bg, job.Extra), innerLightTop, job.Sheen, backdrop);
-        }
-
-        // UI thread: swap in newest glass
-        void AcceptPlate(Plate incoming)
-        {
-            if (!frostRun) { incoming.Dispose(); return; }
-            var old = plate;
-            plate = incoming;
-            plateUtc = DateTime.UtcNow;
-            if (old != null)
-            {
-                // Panel closed: free its big plate
-                if ((long)old.Job.W * old.Job.H > 2L * incoming.Job.W * incoming.Job.H || (old.Plain != null && incoming.Plain == null)) old.Dispose();
-                else
-                {
-                    var prev = Interlocked.Exchange(ref plateSpare, old);
-                    if (prev != null) prev.Dispose();
-                }
-            }
-            Kick();
-        }
-
-        // Spare plate helps only while glass changes
-        void DropSpareGlass()
-        {
-            if ((DateTime.UtcNow - plateUtc).TotalSeconds < 5) return;
-            var spare = Interlocked.Exchange(ref plateSpare, null);
-            if (spare != null) spare.Dispose();
-        }
-
-        // Caret blinks and clock digits keep glass
-        static bool Similar(byte[] a, byte[] b)
-        {
-            if (a.Length != b.Length) return false;
-            long sum = 0;
-            for (int i = 0; i < a.Length; i++)
-            {
-                int d = a[i] - b[i];
-                if (d < 0) d = -d;
-                if (d > 64) return false;
-                sum += d;
-            }
-            return sum <= a.Length;
         }
 
         // Glass or solid; rim on every material
@@ -692,28 +115,11 @@ namespace Deskmate
                 RimOutside(path, bounds, light, false, joined);
                 return;
             }
-            var pl = plate;
-            // Frost offset from this frame's canvas
-            int fx = pl != null ? pl.Job.Left - frameLeft : 0, fy = pl != null ? pl.Job.Top - frameTop : 0;
-            bool covered = pl != null && fx <= Math.Floor(bounds.X * scale) && fx + pl.Job.W >= Math.Ceiling(bounds.Right * scale) &&
-                           fy <= Math.Floor(bounds.Y * scale) && fy + pl.Job.H >= Math.Ceiling(bounds.Bottom * scale);
-            // Frost has base tint; add the rest
-            float extra = baseTone ? (ClearOn ? (current == View.Panel ? GlassRecipe.PanelScrim(GlassKind.Clear, Ink.Light, false) : 0f) : CalmOn ? (current == View.Panel ? 0.06f : 0f) : 1 - (1 - tint) / (1 - BaseTint)) : tint;
-            if (covered && baseTone && current == View.Panel && SurfaceSteady() && PlateFits(pl, fx, fy, bounds, extra)) DrawPlate(pl, fx, fy);
-            else
-            {
-                // Translucent base outside the frost
-                var veil = baseTone ? Ink.Veil : tone.Bg;
-                float uncovered = Kind == GlassKind.Clear ? 0.10f : Kind == GlassKind.Frost ? 0.70f : Kind == GlassKind.Calm ? 0.50f : 0.58f;
-                if (!covered) g.FillPath(p.B(Ink.A(veil, uncovered)), path);
-                if (pl != null)
-                {
-                    BlitPart(pl.Base, fx, fy, bounds);
-                    if (extra > 0.01f) g.FillPath(p.B(Ink.A(veil, extra)), path);
-                }
-                InnerLight(bounds, light);
-            }
-            // Thickness: darker line inside the rim
+            // Lightweight fallback when GPU composition is unavailable: tinted fill without CPU blur/readback
+            var fbVeil = baseTone ? GlassRecipe.TintBase(Kind, Ink.Veil, Ink.Light) : tone.Bg;
+            float fbAlpha = !baseTone ? 0.92f : Math.Max(0.84f, GlassRecipe.TintAlpha(Kind, Ink.Light, current == View.Panel, false) / 255f);
+            g.FillPath(p.B(Ink.A(fbVeil, fbAlpha)), path);
+            InnerLight(bounds, light);
             if (joined) g.SetClip(bridge, CombineMode.Exclude);
             int softLineA = GlassRecipe.InnerLine(Kind, light);
             g.DrawPath(p.P(Color.FromArgb(softLineA, 0, 0, 0), 3f), path);
@@ -768,49 +174,6 @@ namespace Deskmate
 
         Color Rim(int alpha) { return Color.FromArgb(Math.Max(0, Math.Min(255, (int)(alpha * p.Alpha))), 255, 255, 255); }
 
-        // Plate matches this panel, tone, backdrop
-        bool PlateFits(Plate pl, int fx, int fy, RectangleF bounds, float extra)
-        {
-            if (pl.Plain == null || !pl.Job.Panel || pl.Job.Bg != GlassRecipe.TintBase(Kind, Ink.Veil, Ink.Light) || pl.Job.Light != Ink.Light || pl.Job.Kind != Kind || Math.Abs(pl.Job.Extra - extra) > 0.005f) return false;
-            int bx = fx + pl.Job.Bake.X, by = fy + pl.Job.Bake.Y;
-            return Math.Abs(bx - bounds.X * scale) <= 1.01f && Math.Abs(pl.Job.Bake.Width - bounds.Width * scale) <= 1.01f &&
-                   Math.Abs(by - bounds.Y * scale) <= 1.01f;
-        }
-
-        void DrawPlate(Plate pl, int fx, int fy)
-        {
-            bool cover = mediaInfo.Present && BackdropShown(DateTime.UtcNow) && pl.Cover != null && pl.Job.BackdropGen == backdropGen;
-            Blit(cover ? pl.Cover : pl.Plain, fx + pl.Job.Bake.X, fy + pl.Job.Bake.Y, true);
-            backdropInSurface = cover;
-        }
-
-        // Only the island's box of the frost; the rest is clipped anyway
-        void BlitPart(Bitmap img, int x, int y, RectangleF bounds)
-        {
-            int x0 = Math.Max(x, (int)Math.Floor(bounds.X * scale) - 2), y0 = Math.Max(y, (int)Math.Floor(bounds.Y * scale) - 2);
-            int x1 = Math.Min(x + img.Width, (int)Math.Ceiling(bounds.Right * scale) + 2), y1 = Math.Min(y + img.Height, (int)Math.Ceiling(bounds.Bottom * scale) + 2);
-            if (x1 <= x0 || y1 <= y0) return;
-            var inner = g.Save();
-            g.ResetTransform();
-            g.InterpolationMode = InterpolationMode.NearestNeighbor;
-            g.PixelOffsetMode = PixelOffsetMode.Half;
-            g.CompositingMode = CompositingMode.SourceCopy;
-            g.DrawImage(img, new Rectangle(x0, y0, x1 - x0, y1 - y0), x0 - x, y0 - y, x1 - x0, y1 - y0, GraphicsUnit.Pixel);
-            g.Restore(inner);
-        }
-
-        // Opaque 1:1 device-pixel copy
-        void Blit(Bitmap img, int x, int y, bool copy)
-        {
-            var inner = g.Save();
-            g.ResetTransform();
-            g.InterpolationMode = InterpolationMode.NearestNeighbor;
-            g.PixelOffsetMode = PixelOffsetMode.Half;
-            if (copy) g.CompositingMode = CompositingMode.SourceCopy;
-            g.DrawImage(img, new Rectangle(x, y, img.Width, img.Height), 0, 0, img.Width, img.Height, GraphicsUnit.Pixel);
-            g.Restore(inner);
-        }
-
         // Cached surface is valid; the panel may still be changing height
         bool SurfaceSteady()
         {
@@ -839,8 +202,6 @@ namespace Deskmate
             bool panel = current == View.Panel;
             var spec = CompGlass.Spec(Kind, panel, scale, Ease.Clamp01(opacity.Value));
             var bounds = new Rectangle(frameX, frameY, pxW, pxH);
-            // Pills clip with plain circular corners; the shell uses continuous (squircle) corners, so at rest
-            // the sliver between the two shows unblurred wallpaper and each corner reads as a different colour.
             // Mask with the real shell path once the shape settles; keep cheap pills while it morphs.
             if (Docked || hasBridge || SurfaceSteady())
             {

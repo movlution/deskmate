@@ -152,7 +152,7 @@ namespace Deskmate
             ControlActs();
             float x0 = Ink.ModuleInset, full = w - 2 * x0, y = PanelTop + 4, keep = p.Alpha, dy;
             p.Alpha = keep * RowIn(0, now, out dy);
-            DrawTimerModule(new RectangleF(x0, y + dy, full, CtlTimerH), now, true);
+            DrawTimerModule(new RectangleF(x0, y + dy, full, CtlTimerH), now, !drawingOutgoing);
             p.Alpha = keep * RowIn(1, now, out dy);
             DrawPomodoroStats(new RectangleF(x0, y + CtlTimerH + Ink.ModuleGap + dy, full, PomodoroStatsH));
             p.Alpha = keep;

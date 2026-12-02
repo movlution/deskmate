@@ -64,8 +64,10 @@ namespace Deskmate
         static void Prime()
         {
             F("notifs").SetValue(isle, new List<NotifItem>());
+            F("otherNotifs").SetValue(isle, new List<NotifItem>());
             F("notifPrimed").SetValue(isle, false);
             F("unread").SetValue(isle, 0);
+            F("otherUnread").SetValue(isle, 0);
             Call("ClearPending");
             Call("OnNotifs", Windows.UI.Notifications.Management.UserNotificationListenerAccessStatus.Allowed, new List<NotifItem>());
         }
@@ -144,7 +146,7 @@ namespace Deskmate
                 Call("PendingTick");
                 Require(Toast() == null && Int("pendingCount") == 0, "a message read meanwhile needs no summary");
 
-                // 4. Semua notifikasi lists every app Deskmate owns, switches off the one that just posted, and leaves system sources alone
+                // 4. Non-chat notifications stay out of the notch (no toast, no notch unread/pending) and go to the Dock list; system sources stay with Windows
                 var reg = new FakeRegistry();
                 reg.Apps["App.Z"] = new Dictionary<string, NotifValue> { { "ShowBanner", NotifValue.Dword(1) } };
                 reg.Apps["Windows.SystemToast.SecurityAndMaintenance"] = new Dictionary<string, NotifValue>();
@@ -153,12 +155,16 @@ namespace Deskmate
                 F("bannerSyncUtc").SetValue(isle, DateTime.MinValue);
                 Prime();
                 Arrive(Item("App.Z", "Pembaruan selesai", "Berkas siap", false), Item("Windows.SystemToast.SecurityAndMaintenance", "Keamanan", "Periksa", false));
-                var listed = (List<NotifItem>)F("notifs").GetValue(isle);
-                Require(listed.Exists(n => n.AppId == "App.Z"), "a non-chat app is listed in Semua");
-                Require(!listed.Exists(n => n.AppId.StartsWith("Windows.")), "a system source stays with Windows");
+                var listedChat = (List<NotifItem>)F("notifs").GetValue(isle);
+                var listedOther = (List<NotifItem>)F("otherNotifs").GetValue(isle);
+                Require(!listedChat.Exists(n => n.AppId == "App.Z"), "a non-chat app stays out of notch messages");
+                Require(listedOther.Exists(n => n.AppId == "App.Z"), "a non-chat app is routed to the Dock notification list");
+                Require(Toast() == null && Int("unread") == 0 && Int("pendingCount") == 0, "a non-chat app does not pop in the notch or count as notch unread");
+                Require(Int("otherUnread") == 1, "a non-chat app increments the Dock notification badge");
+                Require(!listedChat.Exists(n => n.AppId.StartsWith("Windows.")) && !listedOther.Exists(n => n.AppId.StartsWith("Windows.")), "a system source stays with Windows");
                 Require(reg.Apps["App.Z"]["ShowBanner"].Same(NotifValue.Dword(0)), "the app that just posted is switched off for next time");
                 Require(reg.Apps["Windows.SystemToast.SecurityAndMaintenance"].Count == 0, "the system source was not written");
-                return "notification queue passed: held in Mini, count rolls, one summary, never replayed, read meanwhile, Semua lists owned apps";
+                return "notification queue passed: held in Mini, count rolls, one summary, never replayed, read meanwhile, non-chat separated to Dock";
             }
         }
     }

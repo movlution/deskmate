@@ -32,8 +32,6 @@ namespace Deskmate
             IntPtr memDC, dib, oldBmp;
             Bitmap canvas;
             int cw, ch, baseX, baseY;
-            DockFrost frost;
-            DockPlate plate;
             bool allowClose, leaving;
             readonly Stopwatch clock = Stopwatch.StartNew();
             double lastT;
@@ -98,7 +96,6 @@ namespace Deskmate
             {
                 base.OnHandleCreated(e);
                 pacer = new DockPacer(Handle, FrameMsg);
-                if (dock.Glass && !CompGlass.Available && !(isle != null && isle.WallGlassOn)) Native.SetWindowDisplayAffinity(Handle, Native.WDA_EXCLUDEFROMCAPTURE);
             }
 
             protected override void WndProc(ref Message m)
@@ -139,12 +136,10 @@ namespace Deskmate
             {
                 pacerActive = false;
                 if (pacer != null) pacer.Stop();
-                if (frost != null) frost.Stop();
                 if (sheetBackdrop != null) { sheetBackdrop.Dispose(); sheetBackdrop = null; }
                 arrive.Dispose();
                 Teardown();
                 Free();
-                if (plate != null) plate.Dispose();
                 base.OnFormClosed(e);
             }
 
@@ -240,12 +235,6 @@ namespace Deskmate
                 BeginArrival(pw, ph, mon);
                 MakeCanvas(pw, ph, stagePad);
                 Bounds = new Rectangle(baseX - stagePad, baseY + Rise() - stagePad, pw + stagePad * 2, ph + stagePad * 2);
-                if (dock.Glass && (!CompGlass.Available || (isle != null && isle.WallGlassOn)))
-                {
-                    frost = new DockFrost(pl => { try { BeginInvoke(new Action(() => TakePlate(pl))); } catch (Exception) { pl.Dispose(); } });
-                    frost.Start();
-                    frost.Request(new Rectangle(baseX, baseY, pw, ph), Ink.Veil, Ink.Light, isle != null ? isle.Kind : GlassKind.Frost, false);
-                }
                 if (Anim.Reduced) open.Snap(1);
                 else { open.Snap(0.12f); open.Target = 1; }
                 lastStep = DateTime.UtcNow;
@@ -271,37 +260,10 @@ namespace Deskmate
                     Log.Write("sheet open " + Kind + " opening=" + tOpening.ToString("0.0") + " setup=" + (tSetup - tOpening).ToString("0.0") + " render=" + (tRender - tSetup).ToString("0.0") +
                               " show=" + (tShow - tRender).ToString("0.0") + " activate=" + (tw.Elapsed.TotalMilliseconds - tShow).ToString("0.0") + " " + cw + "x" + ch);
             }
-            public void NudgeFrost() { if (frost != null) frost.Nudge(); }
-
-            // wall.sync or the GPU path changed while the sheet was open
+            // GPU glass settings changed while the sheet was open
             public void GlassChanged()
             {
                 if (IsDisposed || !Visible || cw <= 0 || ch <= 0) return;
-                bool software = dock.Glass && (!CompGlass.Available || (isle != null && isle.WallGlassOn));
-                if (software && canvasPad > 0)
-                {
-                    EndArrival();
-                    stagePad = 0;
-                    MakeCanvas(cw, ch);
-                }
-                bool live = software && !(isle != null && isle.WallGlassOn);
-                if (Handle != IntPtr.Zero)
-                    Native.SetWindowDisplayAffinity(Handle, live ? Native.WDA_EXCLUDEFROMCAPTURE : 0);
-                if (software)
-                {
-                    if (frost == null)
-                    {
-                        frost = new DockFrost(pl => { try { BeginInvoke(new Action(() => TakePlate(pl))); } catch (Exception) { pl.Dispose(); } });
-                        frost.Start();
-                    }
-                    frost.Request(new Rectangle(baseX, baseY, cw, ch), Ink.Veil, Ink.Light, isle != null ? isle.Kind : GlassKind.Frost, false);
-                }
-                else if (frost != null)
-                {
-                    frost.Stop();
-                    frost = null;
-                    if (plate != null) { plate.Dispose(); plate = null; }
-                }
                 if (sheetBackdrop != null) sheetBackdrop.HideBackdrop();
                 Render();
             }
@@ -315,8 +277,6 @@ namespace Deskmate
                 if (!arrive.Begin(W, H, TintSource())) return;
                 // Same damping as the Bouncy preset, with today's arrival time
                 Springs.Tune(open, 0.34f, Springs.BouncyDamping);
-                // Software glass paints its backdrop in device pixels, so it arrives without the scale
-                if (dock.Glass && (!CompGlass.Available || (isle != null && isle.WallGlassOn))) return;
                 stagePad = (int)Math.Ceiling(Math.Max(pw, ph) * 0.03f * arrive.Juice) + 2;
                 // The window keeps the monitor margin the card keeps, so a sheet at the edge pops with less room
                 int room = Math.Min(baseX - (mon.Left + (int)(8 * scale)), mon.Right - (int)(8 * scale) - (baseX + pw));
@@ -546,16 +506,6 @@ namespace Deskmate
                 if (!alive) ClearSheetFlyers();
             }
 
-            void TakePlate(DockPlate pl)
-            {
-                if (IsDisposed) { pl.Dispose(); return; }
-                var old = plate;
-                plate = pl;
-                if (old != null) old.Dispose();
-                if (pacer != null && IsHandleCreated && !DockWindow.Dry) Animate();
-                else RequestRender();
-            }
-
             void MakeCanvas(int w, int hh) { MakeCanvas(w, hh, 0); }
 
             void MakeCanvas(int w, int hh, int pad)
@@ -634,8 +584,7 @@ namespace Deskmate
                 if (canvasPad > 0) g.TranslateTransform(popped ? canvasPad : stageDx, popped ? canvasPad : stageDy);
                 g.ScaleTransform(scale * (popped ? 1f : pop), scale * (popped ? 1f : pop));
                 var r = new RectangleF(0.5f, 0.5f, cw / scale - 1, ch / scale - 1);
-                bool gpu = dock.Glass && CompGlass.Available && !(isle != null && isle.WallGlassOn);
-                bool glass = !gpu && plate != null && dock.Glass;
+                bool gpu = dock.Glass && CompGlass.Available;
                 GlassKind kind = isle != null ? isle.Kind : GlassKind.Frost;
                 if (cardPath == null || cardPathW != cw || cardPathH != ch || Math.Abs(cardPathScale - scale) > 0.0005f)
                 {
@@ -645,52 +594,18 @@ namespace Deskmate
                 }
                 var path = cardPath;
                 {
+                    g.Clear(Color.Transparent);
                     if (gpu)
                     {
-                        g.Clear(Color.Transparent);
                         float veil = Math.Max(GlassRecipe.Overlay(kind, true, false), GlassRecipe.PanelScrim(kind, Ink.Light, true));
                         g.FillPath(p.B(Ink.A(Ink.Veil, Math.Max(0.02f, veil * fade))), path);
                     }
-                    else if (glass)
-                    {
-                        var inner = g.Save();
-                        g.ResetTransform();
-                        bool oneToOne = plate.Text.Width == cw && plate.Text.Height == ch;
-                        g.InterpolationMode = oneToOne ? InterpolationMode.NearestNeighbor : InterpolationMode.Bilinear;
-                        g.PixelOffsetMode = PixelOffsetMode.Half;
-                        var dstRect = new Rectangle(plate.Rect.X - baseX, plate.Rect.Y - baseY, plate.Rect.Width, plate.Rect.Height);
-                        if (fade >= 0.995f)
-                        {
-                            if (!oneToOne) g.Clear(Color.Transparent);
-                            g.CompositingMode = CompositingMode.SourceCopy;
-                            if (oneToOne)
-                                g.DrawImage(plate.Text, dstRect, 0, 0, plate.Text.Width, plate.Text.Height, GraphicsUnit.Pixel);
-                            else
-                                g.DrawImage(plate.Text, (RectangleF)dstRect, new RectangleF(0.5f, 0.5f, Math.Max(1, plate.Text.Width - 1), Math.Max(1, plate.Text.Height - 1)), GraphicsUnit.Pixel);
-                            g.CompositingMode = CompositingMode.SourceOver;
-                        }
-                        else
-                        {
-                            g.Clear(Color.Transparent);
-                            using (var ia = new ImageAttributes())
-                            {
-                                ia.SetColorMatrix(new ColorMatrix { Matrix33 = fade });
-                                if (oneToOne)
-                                    g.DrawImage(plate.Text, dstRect, 0, 0, plate.Text.Width, plate.Text.Height, GraphicsUnit.Pixel, ia);
-                                else
-                                    g.DrawImage(plate.Text, dstRect, 0.5f, 0.5f, Math.Max(1, plate.Text.Width - 1), Math.Max(1, plate.Text.Height - 1), GraphicsUnit.Pixel, ia);
-                            }
-                        }
-                        g.Restore(inner);
-                        g.FillRectangle(p.B(Ink.A(Ink.Veil, GlassRecipe.PlateVeil(kind))), 0, 0, cw / scale, ch / scale);
-                    }
                     else
                     {
-                        g.Clear(Color.Transparent);
                         g.FillPath(p.B(Ink.A(Ink.Veil, 0.95f)), path);
                     }
                     var st = g.Save();
-                    if (!glass) g.SetClip(path, CombineMode.Intersect);
+                    g.SetClip(path, CombineMode.Intersect);
                     // Solid paper sheets stay one flat tone; only the night keeps a faint top light
                     int topWash = dock.Glass ? GlassRecipe.TopWash(kind, Ink.Light) : (Ink.Light ? 0 : 22);
                     if (topWash > 0)
@@ -700,19 +615,6 @@ namespace Deskmate
                     Backdrop(r);
                     arrive.Sheen(g, path, cw / scale, ch / scale);
                     g.Restore(st);
-                    if (glass)
-                    {
-                        var cs = g.Save();
-                        g.SetClip(path, CombineMode.Exclude);
-                        g.CompositingMode = CompositingMode.SourceCopy;
-                        float lw = cw / scale, lh = ch / scale, c = 34f;
-                        var tr = Brushes.Transparent;
-                        g.FillRectangle(tr, 0, 0, c, c);
-                        g.FillRectangle(tr, lw - c, 0, c, c);
-                        g.FillRectangle(tr, 0, lh - c, c, c);
-                        g.FillRectangle(tr, lw - c, lh - c, c, c);
-                        g.Restore(cs);
-                    }
                     int borderA = dock.Glass ? GlassRecipe.Border(kind, Ink.Light) : (Ink.Light ? 70 : 40);
                     if (Ink.Tactile && !dock.Glass && !Ink.HighContrast)
                     {
@@ -772,7 +674,7 @@ namespace Deskmate
             void SyncSheetBackdrop(int x, int y, bool forceVisible = false)
             {
                 float fade = Ease.Clamp01(open.Value);
-                if (!dock.Glass || !CompGlass.Available || (isle != null && isle.WallGlassOn) || (!Visible && !forceVisible) || fade <= 0.01f)
+                if (!dock.Glass || !CompGlass.Available || (!Visible && !forceVisible) || fade <= 0.01f)
                 {
                     if (sheetBackdrop != null) sheetBackdrop.HideBackdrop();
                     return;

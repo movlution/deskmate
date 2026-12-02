@@ -210,8 +210,6 @@ namespace Deskmate
             PresentLive();
             if (islandBackdrop != null && GpuGlassOn) islandBackdrop.SyncOrder(Handle);
             if (fpsLog) { liveRestoreMs += p1 - p0; liveDrawMs += p2 - p1; livePresentMs += Prof.T() - p2; }
-            lastPresentTick = Environment.TickCount;
-            presented.Set();
             CountLive(t, (clock.Elapsed.TotalSeconds - t) * 1000, dirty);
         }
 
@@ -405,8 +403,7 @@ namespace Deskmate
         readonly Dictionary<string, int> kickFrom = new Dictionary<string, int>();
         readonly int[] fullWhy = new int[5];
         static readonly string[] WhyNames = { "kick", "move", "record", "whole", "ambient" };
-        static long frostCpu;
-        long profCpu, profUi, profFrost;
+        long profCpu, profUi;
         double profAt;
 
         void CountLive(double t, double ms, Rectangle dirty)
@@ -459,13 +456,13 @@ namespace Deskmate
         {
             if (!fpsLog) return;
             double t = clock.Elapsed.TotalSeconds;
-            long all = Native.ProcessCpu(), ui = Native.ThreadCpu(), frost = System.Threading.Interlocked.Read(ref frostCpu);
+            long all = Native.ProcessCpu(), ui = Native.ThreadCpu();
             if (profAt > 0 && t - profAt >= 9.5)
             {
                 double span = (t - profAt) * 1e5;
                 var sb = new System.Text.StringBuilder("cpu all=");
                 sb.Append(((all - profCpu) / span).ToString("0.00")).Append("% ui=").Append(((ui - profUi) / span).ToString("0.00"));
-                sb.Append("% frost=").Append(((frost - profFrost) / span).ToString("0.00")).Append("% priv=").Append(PrivateMb().ToString("0.0"));
+                sb.Append("% priv=").Append(PrivateMb().ToString("0.0"));
                 sb.Append("MB gc=").Append((GC.GetTotalMemory(false) / 1048576.0).ToString("0.0")).Append("MB full");
                 for (int i = 0; i < fullWhy.Length; i++) { sb.Append(' ').Append(WhyNames[i]).Append('=').Append(fullWhy[i]); fullWhy[i] = 0; }
                 sb.Append(" kicks");
@@ -477,7 +474,6 @@ namespace Deskmate
             profAt = t;
             profCpu = all;
             profUi = ui;
-            profFrost = frost;
         }
     }
 }

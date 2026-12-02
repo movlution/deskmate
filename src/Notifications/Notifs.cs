@@ -174,7 +174,7 @@ namespace Deskmate
         static readonly List<NotifItem> clearing = new List<NotifItem>();
         static bool clearingAll;
 
-        public static void ClearAll()
+        public static void ClearAll(bool? chatOnly = null)
         {
             if (clearingAll) return;
             clearingAll = true;
@@ -183,8 +183,9 @@ namespace Deskmate
                 var all = new List<NotifItem>();
                 try
                 {
-                    // Unfiltered: this must reach past the page limit and the chat filter
+                    // Unfiltered: this must reach past the page limit
                     all = ReadDb();
+                    if (chatOnly.HasValue) all = all.FindAll(n => n.Chat == chatOnly.Value);
                     lock (clearing) { clearing.Clear(); clearing.AddRange(all); }
                     Dismiss(all);
                 }

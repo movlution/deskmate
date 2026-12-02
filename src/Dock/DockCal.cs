@@ -54,8 +54,10 @@ namespace Deskmate
 
             protected override void Opening(Rectangle mon, int barTop)
             {
-                rows = isle.NotifOn ? (int)Math.Min(MaxRows, Math.Max(1, isle.notifs.Count)) : 0;
-                notifH = isle.NotifOn ? 46 + (isle.notifs.Count == 0 ? 44 : rows * RowH) + 8 : 0;
+                isle.otherUnread = 0;
+                var list = isle.otherNotifs;
+                rows = isle.NotifOn ? (int)Math.Min(MaxRows, Math.Max(1, list.Count)) : 0;
+                notifH = isle.NotifOn ? 46 + (list.Count == 0 ? 44 : rows * RowH) + 8 : 0;
                 EventAreaH = ((isle.classes != null && isle.classes.Count > 0) || isle.GoogleCalendarConnected) ? 96f : 0f;
                 H = notifH + 76 + 24 + 6 * CellH + 12 + EventAreaH + Foot;
                 refresh.Start();
@@ -132,7 +134,7 @@ namespace Deskmate
 
             void ClearAllFx()
             {
-                var list = isle.notifs;
+                var list = isle.otherNotifs;
                 double now = Now;
                 cheered = true;
                 shifts.Clear();
@@ -151,7 +153,7 @@ namespace Deskmate
 
             void RemoveOneFx(int x)
             {
-                var list = isle.notifs;
+                var list = isle.otherNotifs;
                 var item = list[x];
                 int oldFirst = first;
                 isle.RemoveNotifs(new List<NotifItem> { item });
@@ -317,7 +319,8 @@ namespace Deskmate
 
             void DrawNotifs()
             {
-                var list = isle.notifs;
+                if (isle.otherUnread > 0) isle.otherUnread = 0;
+                var list = isle.otherNotifs;
                 double now = Now;
                 Caption(Lang.T("Notifikasi"), Pad + 4, 26);
                 if (list.Count > 0) { cheered = false; DrawClearButton(1, true); }
@@ -578,7 +581,7 @@ namespace Deskmate
                     return;
                 }
                 if (button != MouseButtons.Left) return;
-                var list = isle.notifs;
+                var list = isle.otherNotifs;
                 int n = IndexOf(id, 'n'), x = IndexOf(id, 'x');
                 if (n >= 0 && n < list.Count) { var item = list[n]; Done(); isle.OpenNotifApp(item); return; }
                 if (x >= 0 && x < list.Count) { RemoveOneFx(x); return; }
@@ -595,7 +598,7 @@ namespace Deskmate
                 }
                 switch (id)
                 {
-                    case "clear": ClearAllFx(); isle.RemoveNotifs(new List<NotifItem>(list)); break;
+                    case "clear": ClearAllFx(); isle.RemoveNotifs(new List<NotifItem>(list)); NotifSource.ClearAll(false); break;
                     case "prev": month--; break;
                     case "next": month++; break;
                     case "today": month = 0; break;

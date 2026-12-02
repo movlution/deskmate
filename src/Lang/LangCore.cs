@@ -263,6 +263,10 @@ namespace Deskmate
             en.Add("Seret berkas ke island, lalu lepas di Taruh di rak untuk menyimpan, atau di Ubah format untuk mengonversi.", "Drag a file onto the island, then drop it on Put on shelf to keep it, or on Convert to convert it.");
             en.Add("Konfirmasi", "Confirm");
             en.Add("Ya", "Yes");
+            en.Add("Jalankan", "Run");
+            en.Add("Asisten ingin menjalankan {0} ({1}). Lanjutkan?", "The assistant wants to run {0} ({1}). Continue?");
+            en.Add("Konfirmasi tindakan asisten", "Confirm assistant action");
+            en.Add("Dibatalkan, tidak ada yang diubah", "Cancelled, nothing was changed");
         }
     }
 }

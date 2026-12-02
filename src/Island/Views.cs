@@ -499,19 +499,19 @@ namespace Deskmate
             double pos = mediaInfo.Position(now);
             float cap = Math.Min(19, h / 2);
             float t = (float)(now - lyricSwitchUtc).TotalSeconds;
-            float roll = Springs.Progress(t, 0.42f, 0.8f), fade = Ease.OutCubic(t / 0.24f);
+            float roll = Springs.Progress(t, 0.42f, 0.8f), fade = Anim.Reduced ? 1 : Ease.OutCubic(t / 0.24f);
             float left = 2 * cap, avail = w - 2 * cap - 2 * cap - 4;
             var font = Ink.Display(14.5f);
             float alpha = p.Alpha, travel = Anim.Reduced ? 0 : 16;
             if (fade < 1 && lyricPrev >= 0)
             {
                 p.Alpha = alpha * (1 - fade);
-                p.Text(LyricText(lyricPrev), font, p.T.Text, left + avail / 2, cy - roll * travel, avail, StringAlignment.Center);
+                p.Text(LyricText(lyricPrev), font, p.T.Text, left + avail / 2, cy - SnapPx(roll * travel), avail, StringAlignment.Center);
             }
             if (lyricIndex >= 0)
             {
                 p.Alpha = alpha * fade;
-                p.Text(lyrics.Lines[lyricIndex].Text, font, p.T.Text, left + avail / 2, cy + (1 - roll) * travel, avail, StringAlignment.Center);
+                p.Text(lyrics.Lines[lyricIndex].Text, font, p.T.Text, left + avail / 2, cy + SnapPx((1 - roll) * travel), avail, StringAlignment.Center);
             }
             p.Alpha = alpha;
             // Roll at 60, wake next line

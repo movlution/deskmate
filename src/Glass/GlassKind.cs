@@ -8,16 +8,11 @@ namespace Deskmate
     // even rim. No sheen and no accent in the pane; colour lives in indicators.
     enum GlassKind { Clear, Liquid, Frost, Solid, Calm }
 
-    // Every surface takes its tint, blur, chrome, and wallpaper fade from this
-    // recipe. GPU and software paths read the same numbers so a material keeps
-    // its identity when CompGlass is unavailable.
+    // Every surface takes its tint, blur, and chrome from this single GPU-first
+    // recipe. When CompGlass is unavailable, surfaces fall back to a lightweight
+    // tinted fill without CPU screen capture or software blur.
     static class GlassRecipe
     {
-        // Frost carries a little more neutral veil than the adaptive guard's
-        // base tint. The guard still owns contrast; this only makes the surface
-        // read as frosted rather than as a flat sheet of the wallpaper colour.
-        public const float FrostExtra = 0.16f;
-
         public static GlassKind FromName(string name, bool glass)
         {
             if (name == "clear") return GlassKind.Clear;
@@ -103,12 +98,12 @@ namespace Deskmate
         public static float Blur(GlassKind kind, bool panelOrSheet, bool bar, float scale)
         {
             float px;
-            if (kind == GlassKind.Clear) px = bar ? 46f : panelOrSheet ? 38f : 28f;
-            else if (kind == GlassKind.Liquid) px = bar ? 28f : panelOrSheet ? 20f : 14f;
-            else if (kind == GlassKind.Frost) px = bar ? 44f : panelOrSheet ? 34f : 28f;
-            else if (kind == GlassKind.Calm) px = bar ? 40f : panelOrSheet ? 32f : 26f;
+            if (kind == GlassKind.Clear) px = bar ? 28f : panelOrSheet ? 24f : 20f;
+            else if (kind == GlassKind.Liquid) px = bar ? 18f : panelOrSheet ? 14f : 10f;
+            else if (kind == GlassKind.Frost) px = bar ? 26f : panelOrSheet ? 22f : 18f;
+            else if (kind == GlassKind.Calm) px = bar ? 24f : panelOrSheet ? 20f : 16f;
             else px = 0f;
-            return px * scale;
+            return Math.Min(28f, px * scale);
         }
 
         public static float Saturation(GlassKind kind)
@@ -120,19 +115,7 @@ namespace Deskmate
             return 1f;
         }
 
-        // Wallpaper-tinted plates are faded once so the desktop can show through.
-        // Clear is the most transparent; Frost stays nearly opaque. Dock cores
-        // never use this; FadeCore keeps their interior solid.
-        public static float WallOpacity(GlassKind kind, bool panelOrSheet, bool bar)
-        {
-            if (kind == GlassKind.Clear) return panelOrSheet ? 0.68f : bar ? 0.74f : 0.70f;
-            if (kind == GlassKind.Liquid) return panelOrSheet ? 0.84f : 0.84f;
-            if (kind == GlassKind.Frost) return panelOrSheet ? 0.93f : 0.92f;
-            if (kind == GlassKind.Calm) return panelOrSheet ? 0.82f : 0.80f;
-            return 1f;
-        }
-
-        // Light veil painted by the WinForms layer over the GPU or baked glass.
+        // Light veil painted by the WinForms layer over the GPU glass.
         public static float Overlay(GlassKind kind, bool panelOrSheet, bool bar)
         {
             if (kind == GlassKind.Clear) return panelOrSheet ? 0.025f : bar ? 0.020f : 0.012f;
@@ -141,28 +124,10 @@ namespace Deskmate
             return panelOrSheet ? 0.085f : bar ? 0.075f : 0.045f;
         }
 
-        // Extra veil over a baked software plate. Frost needs the most because
-        // its neutral tint is what separates it from Liquid on a tinted desktop.
-        public static float PlateVeil(GlassKind kind)
-        {
-            if (kind == GlassKind.Clear) return 0.10f;
-            if (kind == GlassKind.Liquid) return 0.32f;
-            if (kind == GlassKind.Calm) return 0.30f;
-            return 0.42f;
-        }
-
-        // Clear carries almost no veil of its own; the blurred desktop supplies
-        // the colour and the text shadow supplies legibility.
-        public static float ClearVeil(bool panel, bool light)
-        {
-            return panel ? (light ? 0.06f : 0.08f) : (light ? 0.04f : 0.05f);
-        }
-
         // Reading floor for the open Clear panel. The compact pill stays
         // see-through, but a page of text needs a guaranteed backdrop: sized so
         // body ink keeps roughly 4.5:1 even with a white (dark theme) or black
-        // (light theme) window behind the glass. Live glass already carries the
-        // compositor tint, so it needs less than the baked software plate.
+        // (light theme) window behind the glass.
         public static float PanelScrim(GlassKind kind, bool light, bool gpu)
         {
             if (kind != GlassKind.Clear) return 0f;

@@ -200,23 +200,7 @@ namespace Deskmate
                 if (closing) return;
                 int wantW = Math.Max(64, mon.Width);
                 int wantH = (int)Math.Ceiling((Lift + BarH + Edge) * scale);
-                var at = WindowOrigin();
                 if (wantW != cw || wantH != ch) MakeCanvas(wantW, wantH);
-                at = WindowOrigin();
-                // Glass reads the strip under the bar
-                if (frost != null && Glass)
-                {
-                    int top = area.Bottom - (int)Math.Ceiling((BarH + Edge) * scale);
-                    var bar = Full ? new RectangleF(0, barTop, cw / scale, BarH) : centerPill;
-                    if (bar.Width < 2) bar = new RectangleF(0, barTop, cw / scale, BarH);
-                    var core = new Rectangle(
-                        (int)Math.Round(bar.X * scale),
-                        (int)Math.Round(at.Y + barTop * scale - top),
-                        Math.Max(1, (int)Math.Round(bar.Width * scale)),
-                        Math.Max(1, (int)Math.Round(bar.Height * scale)));
-                    frost.Request(new Rectangle(at.X, top, cw, area.Bottom - top), Ink.Veil, Ink.Light, isle.Kind, true,
-                        !Full, core, Full ? 0f : Radius * scale);
-                }
                 if (tray != null) tray.SetArea(TrayArea());
             }
 

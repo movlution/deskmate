@@ -433,7 +433,7 @@ namespace Deskmate
                         add(bodyRow);
                         string bannerMode = settings.Get("notif.banner", "auto");
                         bool deskmateBanner = bannerMode == "deskmate", allBanners = bannerMode == "semua";
-                        add(Row(Lang.T("Banner pesan"), allBanners ? Lang.T("Banner dan bunyi Windows mati, Deskmate yang menampilkan") : deskmateBanner ? Lang.T("Deskmate selalu muncul; matikan banner Windows supaya tidak dobel") : Lang.T("Deskmate muncul hanya untuk aplikasi yang banner Windows-nya mati"),
+                        add(Row(Lang.T("Banner pesan"), allBanners ? Lang.T("Banner dan bunyi Windows mati; pesan di notch, notifikasi lain di Dock") : deskmateBanner ? Lang.T("Deskmate selalu muncul; matikan banner Windows supaya tidak dobel") : Lang.T("Deskmate muncul hanya untuk aplikasi yang banner Windows-nya mati"),
                             Seg(new[] { Lang.T("Otomatis"), "Deskmate", Lang.T("Semua") }, allBanners ? 2 : deskmateBanner ? 1 : 0, i =>
                             {
                                 string banner = i == 2 ? "semua" : i == 1 ? "deskmate" : "auto";
@@ -443,7 +443,7 @@ namespace Deskmate
                                     return;
                                 }
                                 int n = island.SetBannerMode(banner);
-                                if (banner == "semua") island.ShowInfo('', n > 0 ? Lang.F("Banner Windows dimatikan untuk {0} aplikasi", n) : Lang.T("Banner Windows sudah mati"), Lang.T("Semua notifikasi lewat Deskmate"), true);
+                                if (banner == "semua") island.ShowInfo('', n > 0 ? Lang.F("Banner Windows dimatikan untuk {0} aplikasi", n) : Lang.T("Banner Windows sudah mati"), Lang.T("Pesan di notch, notifikasi lain di Dock"), true);
                                 RefreshContent();
                             })));
                         if (allBanners)

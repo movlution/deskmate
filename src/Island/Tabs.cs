@@ -85,12 +85,13 @@ namespace Deskmate
         }
 
         DateTime panelOpenedUtc, pageSwitchUtc, segSwitchUtc;
-        const float PageTransitionSeconds = 0.23f, SegmentTransitionSeconds = 0.20f, RowTransitionSeconds = 0.16f;
+        const float PageTransitionSeconds = 0.23f, SegmentTransitionSeconds = 0.14f, RowTransitionSeconds = 0.16f;
         const int RowStaggerLimit = 4;
         const float RowStaggerSeconds = 0.014f;
         int prevPage, prevSeg;
+        bool drawingOutgoing;
         readonly Spring agentScroll = new Spring(0, 300, 34, 0.2f), taskScroll = new Spring(0, 300, 34, 0.2f), notifScroll = new Spring(0, 300, 34, 0.2f), controlScroll = new Spring(0, 300, 34, 0.2f);
-        readonly Spring classSegX = new Spring(0, 460, 34, 0.004f), shelfSegX = new Spring(0, 460, 34, 0.004f);
+        readonly Spring classSegX = new Spring(0, 460, 43, 0.004f), shelfSegX = new Spring(0, 460, 43, 0.004f);
 
         // Deep links into segments
         void ShowTasks() { SetSegment(PageClass, 0, true); Show(PageClass); }
@@ -105,6 +106,12 @@ namespace Deskmate
         // Height follows each tab's content
         float PanelHeight() { return PageHeight(page); }
 
+        float SegmentPageHeight(int pg, int seg)
+        {
+            if (pg == PageClass) return Math.Min(MaxH, SegTop + (seg == 0 ? TasksHeight() : seg == 1 ? PomodoroHeight() : ScheduleHeight()));
+            return Math.Min(MaxH, SegTop + (seg == 0 ? ShelfHeight() : ClipGalleryH));
+        }
+
         float PageHeight(int pg)
         {
             switch (pg)
@@ -112,8 +119,8 @@ namespace Deskmate
                 case PageHome: return HomeHeight();
                 case PageMusic: return MusicHeight();
                 case PageAgents: return AgentsHeight();
-                case PageClass: return Math.Min(MaxH, SegTop + (classSeg == 0 ? TasksHeight() : classSeg == 1 ? PomodoroHeight() : ScheduleHeight()));
-                case PageShelf: return Math.Min(MaxH, SegTop + (shelfSeg == 0 ? ShelfHeight() : ClipGalleryH));
+                case PageClass: return SegmentPageHeight(PageClass, classSeg);
+                case PageShelf: return SegmentPageHeight(PageShelf, shelfSeg);
                 case PageControl: return ControlHeight();
                 case PageRemind: return RemindHeight();
                 case PagePhone: return PhoneHeight();
@@ -221,7 +228,7 @@ namespace Deskmate
             bool contentMoving = current == View.Panel && !Anim.Reduced &&
                 ((now - pageSwitchUtc).TotalSeconds < PageTransitionSeconds ||
                  (now - panelOpenedUtc).TotalSeconds < rowEnd ||
-                 (now - segSwitchUtc).TotalSeconds < Math.Max(rowEnd, SegmentTransitionSeconds));
+                 (now - segSwitchUtc).TotalSeconds < SegmentTransitionSeconds);
             return !classSegX.Settled || !shelfSegX.Settled ||
                    !agentScroll.Settled || !taskScroll.Settled || !notifScroll.Settled || !controlScroll.Settled || !plainScroll.Settled || !scheduleScroll.Settled || !clipScroll.Settled || !shelfScroll.Settled || !homeScroll.Settled ||
                    (current == View.Panel && page == PageShelf && shelfSeg == 1 && !clipLift.Settled) ||
@@ -247,8 +254,8 @@ namespace Deskmate
         // Staggered row entry; dy is remaining drop
         float RowIn(int i, DateTime now, out float dy)
         {
+            if (drawingOutgoing) { dy = 0; return 1; }
             var since = pageSwitchUtc > panelOpenedUtc ? pageSwitchUtc : panelOpenedUtc;
-            if (segSwitchUtc > since) since = segSwitchUtc;
             float t = ((float)(now - since).TotalSeconds - Math.Min(i, RowStaggerLimit) * RowStaggerSeconds) / RowTransitionSeconds;
             if (Anim.Reduced || t >= 1) { dy = 0; return 1; }
             float k = Ease.OutCubic(t);
@@ -327,7 +334,7 @@ namespace Deskmate
             Prof.Add("tabs", t0);
             t0 = Prof.T();
             int dir = Math.Sign(Array.IndexOf(tabs, page) - Array.IndexOf(tabs, prevPage));
-            var area = new RectangleF(0, PanelTop - 6, w, h - PanelTop + 6);
+            var area = new RectangleF(0, PanelTop - 6, w, Math.Max(0, h - PanelTop + 6));
             var st = g.Save();
             g.IntersectClip(area);
             float alpha = p.Alpha;
@@ -342,7 +349,9 @@ namespace Deskmate
                 g.TranslateTransform(SnapPx(-dir * k * slide), 0);
                 bool hold = hitsOn;
                 hitsOn = false;
-                DrawPage(prevPage, w, h, now);
+                drawingOutgoing = true;
+                DrawPage(prevPage, w, PageHeight(prevPage), now);
+                drawingOutgoing = false;
                 hitsOn = hold;
                 g.Restore(s1);
             }
@@ -350,7 +359,7 @@ namespace Deskmate
             var s2 = g.Save();
             g.TranslateTransform(SnapPx(dir * (1 - k) * slide), 0);
             if (k < 0.85f) hitsOn = false;
-            DrawPage(page, w, h, now);
+            DrawPage(page, w, PageHeight(page), now);
             g.Restore(s2);
             p.Alpha = alpha;
             g.Restore(st);
@@ -397,26 +406,29 @@ namespace Deskmate
             }
             else DrawSegments(w, pg, Lang.T("Berkas"), Lang.T("Clipboard"));
             float k = Anim.Reduced || pg != page || prevSeg == seg ? 1 : Ease.OutCubic((float)((now - segSwitchUtc).TotalSeconds / SegmentTransitionSeconds));
-            int dir = seg > prevSeg ? 1 : -1;
             var st = g.Save();
-            g.IntersectClip(new RectangleF(0, PanelTop + SegTop - 6, w, h - PanelTop - SegTop + 6));
+            g.IntersectClip(new RectangleF(0, PanelTop + SegTop - 6, w, Math.Max(0, h - PanelTop - SegTop + 6)));
             float alpha = p.Alpha, keepDy = hitDy;
             bool hold = hitsOn;
-            if (k < 1 && prevSeg != seg)
+            float outAlpha = alpha * (1 - Ease.Clamp01(k * 2.2f));
+            if (k < 1 && prevSeg != seg && outAlpha >= 0.04f)
             {
-                p.Alpha = alpha * (1 - Ease.Clamp01(k * 2.2f));
+                p.Alpha = outAlpha;
                 var s1 = g.Save();
-                g.TranslateTransform(SnapPx(-dir * k * 12), SegTop);
+                g.TranslateTransform(0, SegTop);
                 hitsOn = false;
-                DrawSub(pg, prevSeg, w, h - SegTop, now);
+                bool wasOut = drawingOutgoing;
+                drawingOutgoing = true;
+                DrawSub(pg, prevSeg, w, SegmentPageHeight(pg, prevSeg) - SegTop, now);
+                drawingOutgoing = wasOut;
                 g.Restore(s1);
             }
             p.Alpha = alpha * Ease.Clamp01(k * 1.3f);
             var s2 = g.Save();
-            g.TranslateTransform(SnapPx(dir * (1 - k) * 12), SegTop);
+            g.TranslateTransform(0, SegTop);
             hitsOn = hold && k >= 0.85f;
             hitDy = keepDy + SegTop;
-            DrawSub(pg, seg, w, h - SegTop, now);
+            DrawSub(pg, seg, w, SegmentPageHeight(pg, seg) - SegTop, now);
             hitDy = keepDy;
             hitsOn = hold;
             g.Restore(s2);
@@ -449,7 +461,7 @@ namespace Deskmate
             p.FillRound(box, tr, hc ? SystemColors.Window : p.T.Fill);
             if (hc) p.StrokeRound(box, tr, SystemColors.WindowText, 1f);
             float segW = (box.Width - 4) / n;
-            var thumb = new RectangleF(box.X + 2 + segW * (hc ? seg : Math.Max(-0.05f, Math.Min(n - 1 + 0.05f, sx.Value))), box.Y + 2, segW, box.Height - 4);
+            var thumb = new RectangleF(box.X + 2 + segW * (hc ? seg : Math.Max(0f, Math.Min(n - 1, sx.Value))), box.Y + 2, segW, box.Height - 4);
             if (hc)
             {
                 p.FillRound(thumb, Math.Max(2f, tr - 2), p.T.Accent);
@@ -462,7 +474,6 @@ namespace Deskmate
                 string id = "seg" + pg + "_" + i;
                 int to = i;
                 AddHit(r, id, delegate { SetSegment(pg, to, false); });
-                float sq = Squish(id, r, 0.95f);
                 bool dot = pg == PageClass && ((i == 1 && TimerOn) || (i == 2 && ClassNow() != null));
                 Color ink = hc && i == seg ? p.T.OnAccent : i == seg || Hover(id) ? p.T.Text : p.T.Sub;
                 float cy = r.Y + r.Height / 2;
@@ -477,7 +488,6 @@ namespace Deskmate
                 {
                     p.TextCenter(labels[i], Ink.Semi(12f), ink, r.X + r.Width / 2, cy);
                 }
-                Unsquish(r, sq);
             }
         }
 
@@ -905,8 +915,8 @@ namespace Deskmate
                     notifScroll.Snap(0);
                     var shown = new List<NotifItem>(notifs);
                     RemoveNotifs(shown);
-                    // The page only holds the newest rows; clear everything else too
-                    NotifSource.ClearAll();
+                    // The page only holds the newest rows; clear remaining chat notifications too
+                    NotifSource.ClearAll(true);
                 }, true);
             else if (page == PageShelf && shelfSeg == 1 && VisibleClips.Count > 0)
                 TabButton("clearClips", '', delegate { Vanish(RowRects("clip", null), true); clipScroll.Snap(0); ClearClips(VisibleClips); Kick(); }, true);

@@ -502,10 +502,13 @@ namespace Deskmate
                 string s = Ink.Str(now_c);
                 if (old_c != now_c && t < 1f)
                 {
+                    float px = p.HalfPx > 0 ? 2f * p.HalfPx : 1f;
+                    float dyIn = (float)Math.Round((1 - t) * lineH / px) * px;
+                    float dyOut = (float)Math.Round(-t * lineH / px) * px;
                     p.Alpha = alpha * Ease.Clamp01(t * 1.4f);
-                    p.Text(s, f, c, cx, cy + (1 - t) * lineH, cw + 6, StringAlignment.Near);
+                    p.Text(s, f, c, cx, cy + dyIn, cw + 6, StringAlignment.Near);
                     p.Alpha = alpha * Ease.Clamp01(1 - t * 1.6f);
-                    p.Text(Ink.Str(old_c), f, c, cx, cy - t * lineH, cw + 6, StringAlignment.Near);
+                    p.Text(Ink.Str(old_c), f, c, cx, cy + dyOut, cw + 6, StringAlignment.Near);
                     p.Alpha = alpha;
                 }
                 else p.Text(s, f, c, cx, cy, cw + 6, StringAlignment.Near);

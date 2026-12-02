@@ -35,6 +35,7 @@ Indeks panduan dan catatan teknis. Semua dokumen ditulis dalam bahasa Indonesia.
 | [`analisis/03-fungsi.md`](analisis/03-fungsi.md) | Audit cakupan fitur. |
 | [`analisis/04-teknis.md`](analisis/04-teknis.md) | Arsitektur, engineering, dan rilis C#. |
 | [`analisis/05-riset.md`](analisis/05-riset.md) | Riset pembanding dan referensi. |
+| [`analisis/06-analisis-deskmate-2026-12-01.md`](analisis/06-analisis-deskmate-2026-12-01.md) | Analisis menyeluruh Deskmate 2.26.0: arsitektur, uji, performa, keamanan, dan rilis. |
 | [`analisis-uiux-fungsi.md`](analisis-uiux-fungsi.md) | Analisis UI/UX dan fungsi gabungan. |
 | [`uiux-improvements-2026-11-16.md`](uiux-improvements-2026-11-16.md) | Catatan perbaikan UI/UX terbaru. |
 

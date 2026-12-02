@@ -122,12 +122,22 @@ namespace Deskmate
                 settings.Get("panel.open", "hover") != "click" && CanExpand() && OverHoverTarget(CursorInIsland());
         }
 
+        Point lastHoverCursor = new Point(int.MinValue, int.MinValue);
+        int hoverIdleTicks;
+
+        void SetHoverWatchInterval(int ms)
+        {
+            if (hoverWatch.Interval != ms) hoverWatch.Interval = ms;
+        }
+
         void WatchHover()
         {
-            if (HoverIslandReplica()) return;
+            if (dormant) { SetHoverWatchInterval(500); return; }
+            if (HoverIslandReplica()) { SetHoverWatchInterval(50); return; }
             if (compactHoverExitPending && !HoldCompactHoverAtEdge(CursorInIsland())) PointerLeave();
             if (messagesCardClick.HasValue)
             {
+                SetHoverWatchInterval(50);
                 if (!expanded || page != PageMessages)
                     messagesCardClick = null;
                 else
@@ -149,6 +159,7 @@ namespace Deskmate
             }
             if (expanded)
             {
+                SetHoverWatchInterval(50);
                 if (!openedByHover || islandMenu != null || WifiPassOpen() || dragId != null || draggingOut || prompterSizing != 0) return;
                 var pt = CursorInIsland();
                 if (InShape(pt) || OverHoverTarget(pt)) return;
@@ -159,9 +170,31 @@ namespace Deskmate
             if (!CanStartHover())
             {
                 hoverTimer.Stop();
-                if (!OverHoverTarget(CursorInIsland())) openedByHover = false;
+                if (!OverHoverTarget(CursorInIsland()))
+                {
+                    openedByHover = false;
+                    Point cur = Cursor.Position;
+                    if (!pointerInside && !compactHoverExitPending && cur == lastHoverCursor)
+                    {
+                        hoverIdleTicks++;
+                        SetHoverWatchInterval(hoverIdleTicks >= 10 ? 300 : hoverIdleTicks >= 3 ? 150 : 50);
+                    }
+                    else
+                    {
+                        lastHoverCursor = cur;
+                        hoverIdleTicks = 0;
+                        SetHoverWatchInterval(50);
+                    }
+                }
+                else
+                {
+                    hoverIdleTicks = 0;
+                    SetHoverWatchInterval(50);
+                }
                 return;
             }
+            hoverIdleTicks = 0;
+            SetHoverWatchInterval(50);
             if (openedByHover || hoverTimer.Enabled) return;
             hoverTimer.Interval = Math.Max(150, Math.Min(800, settings.GetInt("panel.delay", 330)));
             hoverTimer.Start();

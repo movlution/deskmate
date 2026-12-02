@@ -74,9 +74,10 @@ namespace Deskmate
             float anchor = box.Y + 34;
             float alpha = p.Alpha, lit = Ease.OutCubic((float)(now - lyricSwitchUtc).TotalSeconds / 0.2f);
             int first = Math.Max(0, (int)(lyricScroll.Value / LyricLineH) - 2);
+            float scrollY = SnapPx(lyricScroll.Value);
             for (int i = first; i < lyrics.Lines.Count; i++)
             {
-                float d = i * LyricLineH - lyricScroll.Value;
+                float d = i * LyricLineH - scrollY;
                 float y = anchor + d;
                 if (y > box.Bottom + LyricLineH) break;
                 if (y < box.Top - LyricLineH) continue;
@@ -115,10 +116,10 @@ namespace Deskmate
             var area = new RectangleF(box.X, box.Y + 20, box.Width, box.Height - 20);
             var st = g.Save();
             g.IntersectClip(area);
-            float alpha = p.Alpha;
+            float alpha = p.Alpha, scrollY = SnapPx(plainScroll.Value);
             for (int i = 0; i < lyrics.Lines.Count; i++)
             {
-                float y = area.Y + 12 + i * PlainLineH - plainScroll.Value;
+                float y = area.Y + 12 + i * PlainLineH - scrollY;
                 if (y < area.Top - PlainLineH) continue;
                 if (y > area.Bottom + PlainLineH) break;
                 float edge = Ease.Clamp01((y - area.Top) / 18f) * Ease.Clamp01((area.Bottom - y) / 18f);
@@ -181,7 +182,7 @@ namespace Deskmate
             var st = g.Save();
             g.IntersectClip(area);
             float maxScroll = Math.Max(0, AgentsPageContentH() - (AgentsHeight() - PanelTop - 14));
-            float y = area.Y - Clamp(agentScroll.Value, 0, maxScroll);
+            float y = area.Y - SnapPx(Clamp(agentScroll.Value, 0, maxScroll));
             y += DrawQuotaBlock(w, y);
             if (AgentHookFailed)
             {
@@ -338,12 +339,14 @@ namespace Deskmate
             }
             if (state == DataState.Loading)
             {
-                float cy = PanelTop + (h - PanelTop) / 2 - 6;
+                // Whole-pixel baseline: the panel grows behind this line while the notch opens
+                float cy = SnapPx(PanelTop + (h - PanelTop) / 2 - 6);
                 // Spinner and line centred as one
                 string loading = OnlyKuliaTasks ? Lang.T("Memuat tugas dari Kulia…") : Lang.T("Memuat tugas…");
-                float lx = w / 2 - (p.Measure(loading, Ink.Body) + 24) / 2;
+                // Below ~260 px the centred pair no longer fits, so keep the spinner off the left edge and let the line take what is left
+                float lx = Math.Max(16, w / 2 - (p.Measure(loading, Ink.Body) + 24) / 2);
                 p.Orbit(lx + 7, cy, 7f, orbitPhase, p.T.Sub);
-                p.Text(loading, Ink.Body, p.T.Sub, lx + 24, cy, w - lx - 40, StringAlignment.Near);
+                p.Text(loading, Ink.Body, p.T.Sub, lx + 24, cy, Math.Max(40, w - lx - 32), StringAlignment.Near);
                 return;
             }
             if (state == DataState.Empty)
@@ -403,6 +406,8 @@ namespace Deskmate
             if (foot > 0) p.Text(taskNote, Ink.Caption, p.T.Sub, 26, h - 18, w - 52, StringAlignment.Near);
 
             const float rowH = 54;
+            // One fixed action slot per row: the same width on hover and at rest, so textW never changes
+            const float doneW = 84, focusW = 30, slotGap = 6;
             var area = new RectangleF(10, PanelTop + TaskBarH + 2, w - 20, h - PanelTop - TaskBarH - 12 - foot);
             var st = g.Save();
             g.IntersectClip(area);
@@ -457,9 +462,21 @@ namespace Deskmate
                 float tx = 74, right = row.Right - 12;
                 string when = hasDue ? Relative(t, nowUtc) : "";
                 var wf = Ink.Caption;
-                float ww = when.Length > 0 ? p.Measure(when, wf) + (urgent ? 18 : 0) : 0;
-                var doneBtn = new RectangleF(right - 84, cy - 14, 84, 28);
-                var focusBtn = new RectangleF((t.ReadOnly ? right : doneBtn.X - 6) - 30, cy - 14, 30, 28);
+                // Course above, title below; a task with no course keeps its title centred on the row
+                string course = t.Course + (t.Kind == "ujian" ? Lang.T(" · ujian") : "") + (t.Status == "proses" ? Lang.T(" · dikerjakan") : "");
+                string from = SourceHub.TaskLabel(t.Source);
+                if (from.Length > 0 && from != t.Course) course = course.Length > 0 ? from + " · " + course : from;
+                bool hasCourse = course.Length > 0;
+                // The due pill rides the title line; a padded pill keeps "lewat 2 jam" off its edges
+                float titleCy = hasCourse ? cy + 9 : cy;
+                float metaCy = titleCy;
+                float wText = when.Length > 0 ? p.Measure(when, wf) : 0;
+                float pillW = wText + 20;
+                // Reserved once: the row buttons appearing must not re-truncate the title
+                float actionW = t.ReadOnly ? focusW : doneW + slotGap + focusW;
+                float reserve = Math.Max(actionW, when.Length > 0 ? pillW + 10 : 0);
+                var doneBtn = new RectangleF(right - doneW, cy - 14, doneW, 28);
+                var focusBtn = new RectangleF((t.ReadOnly ? right : doneBtn.X - slotGap) - focusW, cy - 14, focusW, 28);
 
                 if (hover)
                 {
@@ -478,29 +495,25 @@ namespace Deskmate
                         if (!dHot) p.StrokeRound(doneBtn, 9, p.T.Line, 1f);
                         p.TextCenter(Lang.T("Selesai"), Ink.Semi(11.5f), dHot ? p.T.Bg : p.T.Text, doneBtn.X + doneBtn.Width / 2, cy);
                         Unsquish(doneBtn, dsq);
-                        ww = 84 + 6 + 30;
                     }
-                    else ww = 30;
                 }
                 else if (overdue)
                 {
-                    var pill = new RectangleF(right - ww, cy - 11, ww, 22);
+                    var pill = new RectangleF(right - pillW, metaCy - 11, pillW, 22);
                     p.FillRound(pill, 11, Ink.A(p.T.Negative, 0.22f));
-                    p.TextCenter(when, wf, p.T.Negative, pill.X + pill.Width / 2, cy);
+                    p.TextCenter(when, wf, p.T.Negative, pill.X + pill.Width / 2, metaCy);
                 }
                 else if (urgent)
                 {
-                    var pill = new RectangleF(right - ww, cy - 11, ww, 22);
+                    var pill = new RectangleF(right - pillW, metaCy - 11, pillW, 22);
                     p.FillRound(pill, 11, p.T.Accent);
-                    p.TextCenter(when, wf, p.T.OnAccent, pill.X + pill.Width / 2, cy);
+                    p.TextCenter(when, wf, p.T.OnAccent, pill.X + pill.Width / 2, metaCy);
                 }
-                else if (when.Length > 0) p.TextRight(when, wf, p.T.Sub, right, cy);
+                else if (when.Length > 0) p.TextRight(when, wf, p.T.Sub, right, metaCy);
 
-                string course = t.Course + (t.Kind == "ujian" ? Lang.T(" · ujian") : "") + (t.Status == "proses" ? Lang.T(" · dikerjakan") : "");
-                string from = SourceHub.TaskLabel(t.Source);
-                if (from.Length > 0 && from != t.Course) course = course.Length > 0 ? from + " · " + course : from;
-                p.Text(course, Ink.Caption, isFocused ? p.T.Accent : p.T.Sub, tx, cy - 10, right - ww - tx - 12, StringAlignment.Near);
-                p.Text(t.Title, Ink.Headline, p.T.Text, tx, cy + 9, right - ww - tx - 12, StringAlignment.Near);
+                float textW = Math.Max(60, right - reserve - tx);
+                if (hasCourse) p.Text(course, Ink.Caption, isFocused ? p.T.Accent : p.T.Sub, tx, cy - 10, textW, StringAlignment.Near);
+                p.Text(t.Title, Ink.Headline, p.T.Text, tx, titleCy, textW, StringAlignment.Near);
 
                 string url = t.Url;
                 bool isGtasks = t.Source == "gtasks";

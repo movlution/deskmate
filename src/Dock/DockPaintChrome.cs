@@ -164,8 +164,8 @@ namespace Deskmate
                     p.TextCenter(Fmt.Clock(now), Ink.Semi(Tx(12.5f)), p.T.Text, cx, cy - 7 * k);
                     p.TextCenter(now.ToString("d MMM yyyy", Fmt.Id), Ink.Small(Tx(11f)), p.T.Sub, cx, cy + 8 * k);
                 }
-                // Messages waiting: a count, like the app badges
-                if (isle.unread > 0) Badge(r, isle.unread);
+                // Non-message notifications waiting in the Dock panel
+                if (isle.otherUnread > 0) Badge(r, isle.otherUnread);
             }
 
             static void ShowDesktop() { ShellVerb("ToggleDesktop"); }

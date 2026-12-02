@@ -140,7 +140,6 @@ namespace Deskmate
                     var st = g.Save();
                     g.SetClip(path, CombineMode.Intersect);
                     bool gpu = GpuGlass;
-                    bool glass = !gpu && plate != null && Glass;
                     if (gpu)
                     {
                         gpuBarPills[0] = new CompGlass.PillSpec(r.X * scale, r.Y * scale, r.Width * scale, r.Height * scale, radius * scale);
@@ -148,16 +147,8 @@ namespace Deskmate
                         gpuBarText |= text;
                     }
                     GlassKind kind = isle != null ? isle.Kind : GlassKind.Frost;
-                    var img = glass ? (text ? plate.Text : plate.Image) : null;
-                    // Wallpaper tint is a flat colour, not a live scene: magnifying
-                    // it only adds seams near the rim. Keep the tint smooth.
-                    bool tinted = glass && isle != null && isle.WallGlassOn;
-                    if (glass) Backdrop(img, r, 1f);
-                    // Only Liquid bends the backdrop at its rim; Clear stays a flat
-                    // pane and Frost stays matte.
-                    if (glass && !tinted && kind == GlassKind.Liquid && radius > 0) Lens(img, r, radius, kind);
-                    // Solid until glass arrives; over glass only a light veil (alpha >= 10 keeps hit-testing active)
-                    float veilA = (gpu || glass) ? GlassRecipe.Overlay(kind, false, true) : 0.9f;
+                    // Over GPU glass only a light veil (alpha >= 10 keeps hit-testing active); otherwise lightweight tinted fill
+                    float veilA = gpu ? GlassRecipe.Overlay(kind, false, true) : 0.9f;
                     g.FillPath(p.B(Ink.A(Ink.Veil, veilA)), path);
                     Sheen(r, kind);
                     g.Restore(st);
@@ -170,54 +161,9 @@ namespace Deskmate
                         }
                         else p.DrawLine(KitInk.InkEdge, 1.5f, r.X, r.Y + 0.75f, r.Right, r.Y + 0.75f);
                     }
-                    // The tinted dock has a feathered edge; a crisp rim would draw
-                    // a second, harder outline over it.
-                    if (!tinted && !(Ink.Tactile && !Glass)) RimLight(r, path, kind);
+                    if (!(Ink.Tactile && !Glass)) RimLight(r, path, kind);
                     Rim(r, radius);
                 }
-            }
-
-            // The plate under r, scaled about r's centre (1 = plain)
-            void Backdrop(Bitmap img, RectangleF r, float s)
-            {
-                var o = WindowOrigin();
-                var inner = g.Save();
-                g.ResetTransform();
-                g.InterpolationMode = s == 1f ? InterpolationMode.NearestNeighbor : InterpolationMode.Bilinear;
-                g.PixelOffsetMode = PixelOffsetMode.Half;
-                var dst = Rectangle.FromLTRB((int)Math.Floor(r.Left * scale), (int)Math.Floor(r.Top * scale), (int)Math.Ceiling(r.Right * scale), (int)Math.Ceiling(r.Bottom * scale));
-                float cx = (r.X + r.Width / 2) * scale + o.X, cy = (r.Y + r.Height / 2) * scale + o.Y;
-                var src = new RectangleF((dst.X + o.X - cx) / s + cx - plate.Rect.X, (dst.Y + o.Y - cy) / s + cy - plate.Rect.Y, dst.Width / s, dst.Height / s);
-                dst.Offset(-offX, -offY);
-                g.DrawImage(img, dst, src.X, src.Y, src.Width, src.Height, GraphicsUnit.Pixel);
-                g.Restore(inner);
-            }
-
-            // Thick glass bends light at its rim: along the top and bottom edges
-            // the backdrop shows a little magnified, as through a lens
-            void Lens(Bitmap img, RectangleF r, float radius, GlassKind kind)
-            {
-                float rim = Math.Min(7f, r.Height * 0.13f), x0 = r.X + radius * 0.55f, x1 = r.Right - radius * 0.55f;
-                if (x1 - x0 < 4) return;
-                LensStrip(img, r, new RectangleF(x0, r.Y, x1 - x0, rim), kind);
-                LensStrip(img, r, new RectangleF(x0, r.Bottom - rim, x1 - x0, rim), kind);
-            }
-
-            void LensStrip(Bitmap img, RectangleF bar, RectangleF strip, GlassKind kind)
-            {
-                const float s = 1.14f;
-                var o = WindowOrigin();
-                var dst = Rectangle.FromLTRB((int)Math.Floor(strip.Left * scale), (int)Math.Floor(strip.Top * scale), (int)Math.Ceiling(strip.Right * scale), (int)Math.Ceiling(strip.Bottom * scale));
-                float cx = (bar.X + bar.Width / 2) * scale + o.X, cy = (bar.Y + bar.Height / 2) * scale + o.Y;
-                var src = new RectangleF((dst.X + o.X - cx) / s + cx - plate.Rect.X, (dst.Y + o.Y - cy) / s + cy - plate.Rect.Y, dst.Width / s, dst.Height / s);
-                var st = g.Save();
-                g.ResetTransform();
-                g.InterpolationMode = InterpolationMode.Bilinear;
-                g.PixelOffsetMode = PixelOffsetMode.Half;
-                dst.Offset(-offX, -offY);
-                g.DrawImage(img, dst, src.X, src.Y, src.Width, src.Height, GraphicsUnit.Pixel);
-                g.FillRectangle(p.B(Ink.A(Ink.Veil, GlassRecipe.Overlay(kind, false, true))), dst);
-                g.Restore(st);
             }
 
             // One specular line: clear along the top edge, softer along the bottom. Two stops only, because a

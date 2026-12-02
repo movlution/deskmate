@@ -61,7 +61,6 @@ namespace Deskmate
                     placeY = Clamp(moveStart + dy / (float)Math.Max(1, mon.Height), 0, 1);
                     break;
             }
-            if (GlassOn) NeedFrost(sh.Target);
             Kick();
             return true;
         }
@@ -80,7 +79,6 @@ namespace Deskmate
                 default: settings.Set("place.y", (int)Math.Round(placeY * 100)); break;
             }
             settings.Save();
-            ResetFrost();
             ApplyReserve();
             Kick();
             return true;

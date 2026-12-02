@@ -494,7 +494,7 @@ namespace Deskmate
                 if (Math.Abs(op - lastOp) > 0.002f) { root.Opacity = op; lastOp = op; }
                 if (!shown) root.IsVisible = true;
 
-                float blur = Math.Max(2f, Math.Min(48f, spec.Blur));
+                float blur = Math.Max(2f, Math.Min(28f, spec.Blur));
                 float sat = Math.Max(0.5f, Math.Min(2.0f, spec.Saturation));
 
                 if (customPath != null)

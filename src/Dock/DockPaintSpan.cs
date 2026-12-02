@@ -149,7 +149,7 @@ namespace Deskmate
                     sb.Append(OverflowTray().Count > 0).Append(TrayExpanded);
                     sb.Append(isle.net.Current.Sig).Append(Math.Round(isle.vol, 2)).Append(isle.muted);
                     sb.Append(isle.hasBattery).Append(isle.battery).Append(isle.onAc);
-                    sb.Append(Fmt.Clock(now)).Append(now.Day).Append(isle.unread);
+                    sb.Append(Fmt.Clock(now)).Append(now.Day).Append(isle.otherUnread);
                 }
                 return sb.ToString();
             }

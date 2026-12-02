@@ -177,7 +177,7 @@ namespace Deskmate
             sh.Target = size.Height;
             GrowCanvas();
             // Script backdrop is plain: no frost jobs
-            if (GlassOn && current != View.Prompter) NeedFrost(size.Height);
+            if (GlassOn && current != View.Prompter) { }
             if (current != View.Panel) { DropBackdrop(); DropCorner(); }
             sr.Target = ViewRadius(current, size);
             if (Anim.Reduced && PanelTransition) { sw.Snap(sw.Target); sh.Snap(sh.Target); sr.Snap(sr.Target); }
@@ -405,7 +405,6 @@ namespace Deskmate
                 Native.ShowWindow(Handle, Native.SW_SHOWNOACTIVATE);
                 RaiseIsland();
                 windowShown = true;
-                NudgeFrost();
             }
 
             GrowCanvas();

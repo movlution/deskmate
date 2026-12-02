@@ -242,7 +242,7 @@ namespace Deskmate
                 return;
             }
 
-            if (todos == null) todos = TodoFile.Load();
+            EnsureTodos();
             var suggestions = new List<string>();
             if (todos != null)
             {
@@ -273,7 +273,7 @@ namespace Deskmate
         public void PickFocusTaskMenu()
         {
             EnsurePrioritiesLoaded();
-            if (todos == null) todos = TodoFile.Load();
+            EnsureTodos();
 
             var menu = new ContextMenuStrip();
             bool any = false;

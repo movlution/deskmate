@@ -74,7 +74,9 @@ namespace Deskmate
             if (mode == "hidden")
             {
                 notifs.RemoveAll(n => NotifAppHidden(n));
+                otherNotifs.RemoveAll(n => NotifAppHidden(n));
                 unread = Math.Min(unread, notifs.Count);
+                otherUnread = Math.Min(otherUnread, otherNotifs.Count);
             }
             heldToasts.RemoveAll(t => t.View == View.Notif && t.Data is NotifItem && NotifAppSilenced((NotifItem)t.Data));
             var active = toast != null && toast.View == View.Notif ? toast.Data as NotifItem : null;
@@ -94,6 +96,8 @@ namespace Deskmate
             foreach (var pair in NotifAppRules)
                 apps[pair.Key] = string.IsNullOrWhiteSpace(pair.Value.Name) ? pair.Key : pair.Value.Name;
             foreach (var item in notifs)
+                if (HasNotifApp(item.AppId)) apps[item.AppId] = NotifAppName(item);
+            foreach (var item in otherNotifs)
                 if (HasNotifApp(item.AppId)) apps[item.AppId] = NotifAppName(item);
             if (HasNotifApp(selectedId)) apps[selectedId] = selectedName;
             var sorted = new List<KeyValuePair<string, string>>(apps);

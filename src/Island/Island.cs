@@ -241,7 +241,7 @@ namespace Deskmate
                     if (rawKeys && locksSoon != null) { locksSoon.Stop(); locksSoon.Start(); }
                 }
                 if (evt == DockSwitchStart || evt == DockSwitchEnd) UpdateDockSwitch(evt == DockSwitchStart, hwnd);
-                fsTimer.Stop(); fsTimer.Start(); NudgeFrost(); NudgeDock();
+                fsTimer.Stop(); fsTimer.Start(); NudgeDock();
             };
             winHook = Native.SetWinEventHook(3, 3, IntPtr.Zero, winProc, 0, 0, 0);
             switchHook = Native.SetWinEventHook(DockSwitchStart, DockSwitchEnd, IntPtr.Zero, winProc, 0, 0, 0);
@@ -268,8 +268,16 @@ namespace Deskmate
             bool now = locked || screenOff;
             if (now == dormant) return;
             dormant = now;
-            if (now) ResetCombo();
-            else NudgeFrost();
+            if (now)
+            {
+                ResetCombo();
+                hoverWatch.Stop();
+            }
+            else
+            {
+                hoverWatch.Interval = 50;
+                hoverWatch.Start();
+            }
             Kick();
         }
 
@@ -590,7 +598,6 @@ namespace Deskmate
             settings.Save();
             DisposeIslandReplicas();
             UpdateMonitor();
-            ResetFrost();
             if (reservedPx > 0) ApplyReserve();
             ApplyDock();
             CheckFullscreen();
@@ -601,7 +608,6 @@ namespace Deskmate
         {
             UpdateMonitor();
             SyncIslandReplicas();
-            ResetFrost();
             if (reservedPx > 0) { reservedPx = -1; ApplyReserve(); }
             ApplyDock();
             if (prefs != null && !prefs.IsDisposed) prefs.RefreshDisplayPicker();
@@ -635,7 +641,6 @@ namespace Deskmate
             if (canvas != null && Math.Abs(s - scale) <= 0.001f) return false;
             scale = s;
             CreateCanvas();
-            ResetFrost();
             return true;
         }
 

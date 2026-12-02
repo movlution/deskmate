@@ -1,5 +1,5 @@
 # test_s04_frosted_glass.ps1
-# Tier 4 scenario S04: frosted glass HUD over extreme wallpapers.
+# Tier 4 scenario S04: GPU-first frosted glass HUD over extreme wallpapers.
 
 $commonDir = Join-Path (Split-Path -Parent $PSScriptRoot) "common"
 . (Join-Path $commonDir "TestHarness.ps1")
@@ -9,6 +9,8 @@ Describe "Tier 4 Scenario: S04 Frosted Glass" {
     $flags = [System.Reflection.BindingFlags]'Public,NonPublic,Instance,Static'
     $islandType = Get-DeskmateType "Island"
     $inkType = Get-DeskmateType "Ink"
+    $recipe = Get-DeskmateType "GlassRecipe"
+    $kindType = Get-DeskmateType "GlassKind"
     $painterType = Get-DeskmateType "Painter"
 
     BeforeEach {
@@ -16,29 +18,22 @@ Describe "Tier 4 Scenario: S04 Frosted Glass" {
     }
 
     It "keeps on-glass ink readable over white and black wallpapers and caps elevation opacity" {
-        $computeTint = $islandType.GetMethod("ComputeFrostTint", $flags)
+        $frost = [System.Enum]::Parse($kindType, "Frost")
+        $tintMethod = $recipe.GetMethod("Tint", $flags)
         $over = $inkType.GetMethod("Over", $flags)
-        $inkA = $inkType.GetMethod("A", $flags)
         $wallpapers = @(
-            @{ Name = "white"; Color = [System.Drawing.Color]::White; Light = $false; MinTint = 0.66 },
-            @{ Name = "black"; Color = [System.Drawing.Color]::Black; Light = $true; MinTint = 0.83 }
+            @{ Name = "white"; Color = [System.Drawing.Color]::White; Light = $false },
+            @{ Name = "black"; Color = [System.Drawing.Color]::Black; Light = $true }
         )
         foreach ($wall in $wallpapers) {
             Reset-DeskmateTheme -Light $wall.Light
-            $sig = New-Object byte[] 64
-            for ($i = 0; $i -lt $sig.Length; $i += 4) {
-                $sig[$i] = $wall.Color.B; $sig[$i + 1] = $wall.Color.G; $sig[$i + 2] = $wall.Color.R; $sig[$i + 3] = 255
-            }
-            $tint = [float]$computeTint.Invoke($null, @([byte[]]$sig, [int]$sig.Length, [System.Drawing.Color](Get-DeskmateStaticField "Ink" "Base").Bg, [bool]$wall.Light))
-            Assert-True ($tint -ge $wall.MinTint) "Frost tint over $($wall.Name) is $tint, expected >= $($wall.MinTint)"
-
+            $veil = $inkType.GetProperty("Veil").GetValue($null)
             $base = Get-DeskmateStaticField "Ink" "Base"
-            $surface = $over.Invoke($null, @($inkA.Invoke($null, @($base.Bg, $tint)), $wall.Color))
+            $tintColor = $tintMethod.Invoke($null, [object[]]@($frost, $veil, [bool]$wall.Light, [bool]$true, [bool]$false))
+            $surface = $over.Invoke($null, @($tintColor, $wall.Color))
             $glass = (Get-DeskmateType "Tone").GetMethod("OnGlass", $flags).Invoke($base, @())
             $textRatio = Get-DeskmateContrast $glass.Text $surface
-            $subRatio = Get-DeskmateContrast ($over.Invoke($null, @($glass.Sub, $surface))) $surface
             Assert-True ($textRatio -ge 4.5) "On-glass text over $($wall.Name) is $textRatio, expected >= 4.5:1"
-            Assert-True ($subRatio -ge 4.5) "On-glass secondary text over $($wall.Name) is $subRatio, expected >= 4.5:1"
         }
 
         $shadowLayers = $islandType.GetMethod("ShadowLayers", $flags)

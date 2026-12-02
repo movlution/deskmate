@@ -80,8 +80,9 @@ namespace Deskmate
             notifAccess = access;
             if (list == null || !NotifOn) { Kick(); return; }
             var keep = AllNotifs ? NotifKeep() : null;
-            // Chat apps, and in "Semua notifikasi" every app Deskmate now shows for
-            var visible = list.FindAll(n => (n.Chat || (keep != null && !NotifBanners.Critical(n.AppId) && !keep.Contains(n.AppId))) && !NotifAppHidden(n));
+            // Notch only shows messages (chat apps); other app notifications go to the Dock panel without popping in the notch
+            var visible = list.FindAll(n => n.Chat && !NotifAppHidden(n));
+            var visibleOther = list.FindAll(n => !n.Chat && !NotifBanners.Critical(n.AppId) && (keep == null || !keep.Contains(n.AppId)) && !NotifAppHidden(n));
             // Toasts Windows doesn't keep stay here
             var live = new HashSet<uint>();
             foreach (var n in visible) live.Add(n.Id);
@@ -92,17 +93,38 @@ namespace Deskmate
                     visible.Add(n);
                 }
             visible.Sort((a, b) => b.Time.CompareTo(a.Time));
+            var liveOther = new HashSet<uint>();
+            foreach (var n in visibleOther) liveOther.Add(n.Id);
+            foreach (var n in otherNotifs)
+                if (!liveOther.Contains(n.Id) && !NotifAppHidden(n) && (n.Held || !NotifSource.Kept(n.AppId)))
+                {
+                    n.Held = true;
+                    visibleOther.Add(n);
+                }
+            visibleOther.Sort((a, b) => b.Time.CompareTo(a.Time));
             // Apps re-post the same message: keep the newest copy, toast once
             var known = new HashSet<string>();
             foreach (var n in notifs) known.Add(NotifKey(n));
             var keys = new HashSet<string>();
             visible.RemoveAll(n => !keys.Add(NotifKey(n)));
             if (visible.Count > 40) visible.RemoveRange(40, visible.Count - 40);
+
+            var knownOther = new HashSet<string>();
+            foreach (var n in otherNotifs) knownOther.Add(NotifKey(n));
+            var otherKeys = new HashSet<string>();
+            visibleOther.RemoveAll(n => !otherKeys.Add(NotifKey(n)));
+            if (visibleOther.Count > 40) visibleOther.RemoveRange(40, visibleOther.Count - 40);
+
             var fresh = new List<NotifItem>();
+            var freshOther = new List<NotifItem>();
             bool sync = false;
             if (notifPrimed)
+            {
                 foreach (var n in visible)
                     if (!n.Held && !seenNotifs.Contains(n.Id) && !known.Contains(NotifKey(n)) && (DateTime.UtcNow - n.Time).TotalMinutes < 3) fresh.Add(n);
+                foreach (var n in visibleOther)
+                    if (!n.Held && !seenNotifs.Contains(n.Id) && !knownOther.Contains(NotifKey(n)) && (DateTime.UtcNow - n.Time).TotalMinutes < 3) freshOther.Add(n);
+            }
             seenNotifs.Clear();
             foreach (var n in list) seenNotifs.Add(n.Id);
             notifPrimed = true;
@@ -124,6 +146,12 @@ namespace Deskmate
                 // An app Windows still shows a banner for: it gets switched off now, so the next one comes only here
                 if (keep != null && !NotifBanners.Critical(n.AppId) && !keep.Contains(n.AppId) && WindowsBanner(n.AppId)) sync = true;
             }
+            int addedOther = 0;
+            foreach (var n in freshOther)
+            {
+                addedOther++;
+                if (keep != null && !NotifBanners.Critical(n.AppId) && !keep.Contains(n.AppId) && WindowsBanner(n.AppId)) sync = true;
+            }
             notifs = visible;
             unread = Math.Min(unread, visible.Count);
             if (added > 0)
@@ -131,6 +159,9 @@ namespace Deskmate
                 if (expanded && page == PageMessages) unread = 0;
                 else unread += added;
             }
+            otherNotifs = visibleOther;
+            otherUnread = Math.Min(otherUnread, visibleOther.Count);
+            if (addedOther > 0) otherUnread += addedOther;
             if (pops.Count > 0)
             {
                 Toast t = null;
@@ -186,7 +217,9 @@ namespace Deskmate
                 });
             }
             notifs.RemoveAll(n => n.Held && n.AppId == item.AppId);
-            unread = 0;
+            otherNotifs.RemoveAll(n => n.Held && n.AppId == item.AppId);
+            if (item.Chat) unread = 0;
+            else otherUnread = 0;
             expanded = false;
             if (toast != null && toast.View == View.Notif) DismissToast();
             Kick();
@@ -194,8 +227,13 @@ namespace Deskmate
 
         void RemoveNotifs(List<NotifItem> items)
         {
-            foreach (var n in items) notifs.Remove(n);
+            foreach (var n in items)
+            {
+                notifs.Remove(n);
+                otherNotifs.Remove(n);
+            }
             unread = Math.Min(unread, notifs.Count);
+            otherUnread = Math.Min(otherUnread, otherNotifs.Count);
             Kick();
             // Remember them, or the next read puts them straight back
             NotifSource.Dismiss(items);

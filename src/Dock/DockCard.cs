@@ -27,8 +27,6 @@ namespace Deskmate
             int cw, ch;
             Rectangle anchor, mon;
             int barTop, baseY;
-            DockFrost frost;
-            DockPlate plate;
             readonly Timer closeSoon = new Timer { Interval = 320 }, frames = new Timer { Interval = 15 };
             readonly Spring open = new Spring(0, 1, 1, 0.003f);
             DateTime lastStep = DateTime.UtcNow;
@@ -124,7 +122,6 @@ namespace Deskmate
                 int none = unchecked((int)0xFFFFFFFE), square = 1;
                 DwmSetWindowAttribute(Handle, 34, ref none, 4);
                 DwmSetWindowAttribute(Handle, 33, ref square, 4);
-                if (dock.Glass && !CompGlass.Available && !(isle != null && isle.WallGlassOn)) Native.SetWindowDisplayAffinity(Handle, Native.WDA_EXCLUDEFROMCAPTURE);
                 pacer = new DockPacer(Handle, FrameMsg);
             }
 
@@ -141,11 +138,9 @@ namespace Deskmate
                 StopFrames();
                 if (pacer != null) pacer.Stop();
                 arrive.Dispose();
-                if (frost != null) frost.Stop();
                 if (cardBackdrop != null) { cardBackdrop.Dispose(); cardBackdrop = null; }
                 DropThumbs();
                 Free();
-                if (plate != null) plate.Dispose();
                 base.OnFormClosed(e);
             }
 
@@ -310,53 +305,16 @@ namespace Deskmate
                 baseY = top;
                 if (pw2 != cw || ph2 != ch) MakeCanvas(pw2, ph2);
                 Bounds = new Rectangle(left, top + Rise(), pw2, ph2);
-                if (dock.Glass && (!CompGlass.Available || (isle != null && isle.WallGlassOn)))
-                {
-                    if (frost == null)
-                    {
-                        frost = new DockFrost(pl => { try { BeginInvoke(new Action(() => TakePlate(pl))); } catch (Exception) { pl.Dispose(); } });
-                        frost.Start();
-                    }
-                    frost.Request(new Rectangle(left, top, pw2, ph2), Ink.Veil, Ink.Light, isle != null ? isle.Kind : GlassKind.Frost, true);
-                }
                 Render();
             }
 
             int Rise() { return (int)Math.Round((1 - open.Value) * 12 * scale); }
 
-            // wall.sync or the GPU path changed while the card was open
+            // GPU glass settings changed while the card was open
             public void GlassChanged()
             {
                 if (IsDisposed || !Visible || cw <= 0 || ch <= 0) return;
-                bool software = dock.Glass && (!CompGlass.Available || (isle != null && isle.WallGlassOn));
-                bool live = software && !(isle != null && isle.WallGlassOn);
-                if (Handle != IntPtr.Zero)
-                    Native.SetWindowDisplayAffinity(Handle, live ? Native.WDA_EXCLUDEFROMCAPTURE : 0);
-                if (software)
-                {
-                    if (frost == null)
-                    {
-                        frost = new DockFrost(pl => { try { BeginInvoke(new Action(() => TakePlate(pl))); } catch (Exception) { pl.Dispose(); } });
-                        frost.Start();
-                    }
-                    frost.Request(new Rectangle(Location.X, baseY, cw, ch), Ink.Veil, Ink.Light, isle != null ? isle.Kind : GlassKind.Frost, true);
-                }
-                else if (frost != null)
-                {
-                    frost.Stop();
-                    frost = null;
-                    if (plate != null) { plate.Dispose(); plate = null; }
-                }
                 if (cardBackdrop != null) cardBackdrop.HideBackdrop();
-                Render();
-            }
-
-            void TakePlate(DockPlate pl)
-            {
-                if (IsDisposed) { pl.Dispose(); return; }
-                var old = plate;
-                plate = pl;
-                if (old != null) old.Dispose();
                 Render();
             }
 
@@ -446,28 +404,13 @@ namespace Deskmate
                 g.ScaleTransform(scale, scale);
                 var r = new RectangleF(0.5f, 0.5f, cw / scale - 1, ch / scale - 1);
                 float radius = 16;
-                bool gpu = dock.Glass && CompGlass.Available && !(isle != null && isle.WallGlassOn);
+                bool gpu = dock.Glass && CompGlass.Available;
                 GlassKind kind = isle != null ? isle.Kind : GlassKind.Frost;
                 using (var path = Ink.Round(r, radius))
                 {
                     var st = g.Save();
                     g.SetClip(path, CombineMode.Intersect);
-                    if (!gpu && plate != null && dock.Glass)
-                    {
-                        var inner = g.Save();
-                        g.ResetTransform();
-                        using (var ia = new ImageAttributes())
-                        {
-                            ia.SetColorMatrix(new ColorMatrix { Matrix33 = fade });
-                            var o = Location;
-                            g.DrawImage(plate.Text, new Rectangle(plate.Rect.X - o.X, plate.Rect.Y - o.Y + Rise(), plate.Rect.Width, plate.Rect.Height), 0, 0, plate.Text.Width, plate.Text.Height, GraphicsUnit.Pixel, ia);
-                        }
-                        g.Restore(inner);
-                    }
-                    float veil;
-                    if (gpu) veil = GlassRecipe.Overlay(kind, true, false) * fade;
-                    else if (plate != null && dock.Glass) veil = GlassRecipe.PlateVeil(kind);
-                    else veil = 0.94f;
+                    float veil = gpu ? GlassRecipe.Overlay(kind, true, false) * fade : 0.94f;
                     g.FillPath(p.B(Ink.A(Ink.Veil, veil)), path);
                     int topWash = dock.Glass ? GlassRecipe.TopWash(kind, Ink.Light) : (Ink.Light ? 0 : 22);
                     if (topWash > 0)
@@ -504,7 +447,7 @@ namespace Deskmate
 
             void SyncCardBackdrop(float fade)
             {
-                if (!dock.Glass || !CompGlass.Available || (isle != null && isle.WallGlassOn) || !Visible || fade <= 0.01f)
+                if (!dock.Glass || !CompGlass.Available || !Visible || fade <= 0.01f)
                 {
                     if (cardBackdrop != null) cardBackdrop.HideBackdrop();
                     return;

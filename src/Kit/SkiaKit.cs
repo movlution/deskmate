@@ -227,7 +227,16 @@ namespace Deskmate
                     c.Translate(dx, dy);
                     draw(c, bounds.Width, bounds.Height);
                     c.Restore();
-                }, bmp => g.DrawImage(bmp, new Rectangle(ix, iy, pw, ph), 0, 0, pw, ph, GraphicsUnit.Pixel));
+                }, bmp =>
+                {
+                    var prevInterp = g.InterpolationMode;
+                    var prevOffset = g.PixelOffsetMode;
+                    g.InterpolationMode = InterpolationMode.NearestNeighbor;
+                    g.PixelOffsetMode = PixelOffsetMode.Half;
+                    g.DrawImage(bmp, new Rectangle(ix, iy, pw, ph), 0, 0, pw, ph, GraphicsUnit.Pixel);
+                    g.InterpolationMode = prevInterp;
+                    g.PixelOffsetMode = prevOffset;
+                });
                 return;
             }
             int px0 = (int)Math.Floor(bounds.X * sx) - 1;
@@ -271,14 +280,19 @@ namespace Deskmate
                     scratchH = nh;
                 }
                 scratchBusy = true;
+                // Clear and copy a 2px transparent gutter past (w, h) so GDI+ bilinear edge
+                // sampling never bleeds stale pixels from a previous larger scratch render.
+                int clearW = Math.Min(w + 2, scratchW);
+                int clearH = Math.Min(h + 2, scratchH);
                 var canvas = scratchSurface.Canvas;
                 canvas.Save();
-                canvas.ClipRect(new SKRect(0, 0, w, h));
+                canvas.ClipRect(new SKRect(0, 0, clearW, clearH));
                 canvas.Clear(SKColors.Transparent);
+                canvas.ClipRect(new SKRect(0, 0, w, h));
                 try
                 {
                     draw(canvas);
-                    CopySurfaceToBitmap(scratchSurface, scratchBmp, w, h);
+                    CopySurfaceToBitmap(scratchSurface, scratchBmp, clearW, clearH);
                 }
                 finally
                 {
@@ -2343,7 +2357,7 @@ namespace Deskmate
                 c.Clear(SKColors.Transparent);
                 if (skSrc != null)
                 {
-                    float blurRadius = Math.Max(6f, Math.Max(pw, ph) * 0.14f);
+                    float blurRadius = Math.Min(28f, Math.Max(6f, Math.Max(pw, ph) * 0.14f));
                     using (var blur = SKImageFilter.CreateBlur(blurRadius, blurRadius, SKShaderTileMode.Clamp))
                     using (var bp = new SKPaint { IsAntialias = true, Color = new SKColor(255, 255, 255, 140), ImageFilter = blur })
                     {
@@ -2465,31 +2479,6 @@ namespace Deskmate
             });
         }
 
-        public static void ComposeFrostBitmap(Bitmap tiny, Bitmap dst, float pad, Color frostTint, bool highQuality)
-        {
-            if (tiny == null || dst == null) return;
-            int w = dst.Width, h = dst.Height;
-            var info = new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Premul);
-            using (var surface = SKSurface.Create(info))
-            using (var skTiny = ToSKImage(tiny))
-            {
-                var c = surface.Canvas;
-                c.Clear(SKColors.Transparent);
-                if (skTiny != null)
-                {
-                    var sampling = highQuality
-                        ? new SKSamplingOptions(SKCubicResampler.Mitchell)
-                        : new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.None);
-                    using (var ip = new SKPaint { BlendMode = SKBlendMode.Src })
-                        c.DrawImage(skTiny, new SKRect(-pad, -pad, w + pad, h + pad), sampling, ip);
-                }
-                if (frostTint.A > 0)
-                    using (var tp = new SKPaint { Color = ToSK(frostTint), BlendMode = SKBlendMode.SrcOver })
-                        c.DrawRect(0, 0, w, h, tp);
-                CopySurfaceToBitmap(surface, dst, w, h);
-            }
-        }
-
         public static Bitmap CreateFadedBitmap(Bitmap src, float alpha)
         {
             var faded = new Bitmap(src.Width, src.Height, PixelFormat.Format32bppPArgb);
@@ -2508,44 +2497,6 @@ namespace Deskmate
                 CopySurfaceToBitmap(surface, faded, src.Width, src.Height);
             }
             return faded;
-        }
-
-        public static void BakeGlassPlate(Bitmap dst, Bitmap baseFrost, Rectangle bake, Color tintFill, Color innerLightTop, int sheenH, Bitmap backdrop)
-        {
-            if (dst == null || baseFrost == null) return;
-            int bw = dst.Width, bh = dst.Height;
-            var info = new SKImageInfo(bw, bh, SKColorType.Bgra8888, SKAlphaType.Premul);
-            using (var surface = SKSurface.Create(info))
-            using (var skBase = ToSKImage(baseFrost))
-            {
-                var c = surface.Canvas;
-                c.Clear(SKColors.Transparent);
-                if (skBase != null)
-                {
-                    var srcRect = new SKRect(bake.X, bake.Y, bake.Right, bake.Bottom);
-                    var dstRect = new SKRect(0, 0, bw, bh);
-                    using (var cp = new SKPaint { BlendMode = SKBlendMode.Src })
-                        c.DrawImage(skBase, srcRect, dstRect, new SKSamplingOptions(SKFilterMode.Nearest), cp);
-                }
-                if (tintFill.A > 0)
-                    using (var tb = new SKPaint { Color = ToSK(tintFill) })
-                        c.DrawRect(0, 0, bw, bh, tb);
-                if (sheenH > 0 && innerLightTop.A > 0)
-                {
-                    using (var sh = SKShader.CreateLinearGradient(new SKPoint(0, 0), new SKPoint(0, sheenH),
-                        new[] { ToSK(innerLightTop), new SKColor(255, 255, 255, 0) }, new[] { 0f, 1f }, SKShaderTileMode.Clamp))
-                    using (var gp = new SKPaint { Shader = sh })
-                        c.DrawRect(0, 0, bw, sheenH, gp);
-                }
-                if (backdrop != null)
-                {
-                    using (var skBack = ToSKImage(backdrop))
-                        if (skBack != null)
-                            c.DrawImage(skBack, new SKRect(0, 0, backdrop.Width, backdrop.Height),
-                                new SKSamplingOptions(SKFilterMode.Nearest));
-                }
-                CopySurfaceToBitmap(surface, dst, bw, bh);
-            }
         }
 
         public static void DrawVerticalLight(Graphics g, float x, float y, float w, float h, Color topColor)

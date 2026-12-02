@@ -1017,6 +1017,105 @@ $pageNames = (Get-DeskmateType 'Island').GetField('PageNames', $F).GetValue($nul
 for ($i = 0; $i -lt $pageNames.Length; $i++) {
     $surfaces["island-panel-$i-$($pageNames[$i].ToLower())"] = [scriptblock]::Create("Render-IslandView 'Panel' $i")
 }
+function New-TaskSample {
+    # Long titles, a two-digit overdue day and a due today, so the row has to divide its width
+    $isle = Get-Island
+    $taskType = Get-DeskmateType 'KuliaTask'
+    $listType = [System.Collections.Generic.List``1].MakeGenericType($taskType)
+    $list = [Activator]::CreateInstance($listType)
+    $samples = @(
+        @{ Title = 'Siapkan slide rapat mingguan untuk tim produk'; Course = 'Manajemen Produk'; Due = 0.25 },
+        @{ Title = 'Revisi bab 3: metodologi penelitian kualitatif dan kuantitatif'; Course = 'Metodologi Penelitian'; Due = 48 },
+        @{ Title = 'Balas email dosen pembimbing tentang jadwal bimbingan'; Course = 'Skripsi'; Due = -480 },
+        @{ Title = 'Kirim laporan keuangan bulan November ke bagian akuntansi'; Course = 'Kewirausahaan'; Due = $null },
+        @{ Title = 'Baca jurnal pembanding tentang pembelajaran mesin'; Course = ''; Due = $null },
+        @{ Title = 'Bayar listrik'; Course = 'Rumah'; Due = 20 }
+    )
+    $i = 0
+    foreach ($s in $samples) {
+        $t = [Activator]::CreateInstance($taskType)
+        $t.Title = $s.Title; $t.Course = $s.Course; $t.Source = 'gtasks'
+        Set-Member2 $t 'Id' ('render' + $i)
+        $i++
+        if ($null -eq $s.Due) { $t.NoDue = $true }
+        else { $t.DeadlineUtc = [DateTime]::UtcNow.AddHours($s.Due) }
+        $list.Add($t)
+    }
+    Set-Member2 $isle 'tasks' $list
+    $kuliaType = Get-DeskmateType 'KuliaClient'
+    $kc = [Activator]::CreateInstance($kuliaType, @('https://example.invalid', 'render'))
+    $kc.GetType().GetField('refresh', [Reflection.BindingFlags]'NonPublic,Instance').SetValue($kc, 'render')
+    Set-Member2 $isle 'kulia' $kc
+}
+
+function Render-TaskData {
+    param($PanelWidth = $null, $Hover = $null)
+    $isle = Get-Island
+    New-TaskSample
+    $priorW = Get-Member2 $isle 'panelW'
+    $priorSeg = Get-Member2 $isle 'classSeg'
+    if ($null -ne $PanelWidth) { Set-Member2 $isle 'panelW' $PanelWidth }
+    if ($null -ne $Hover) { Set-Member2 $isle 'hoverId' $Hover }
+    Set-Member2 $isle 'classSeg' 0
+    try { Render-IslandView 'Panel' 3 }
+    finally {
+        Set-Member2 $isle 'classSeg' $priorSeg
+        if ($null -ne $PanelWidth) { Set-Member2 $isle 'panelW' $priorW }
+        if ($null -ne $Hover) { Set-Member2 $isle 'hoverId' $null }
+    }
+}
+
+function Render-TaskDataPlain {
+    # Tasks with no course or source: the row has one line of text only
+    $isle = Get-Island
+    $taskType = Get-DeskmateType 'KuliaTask'
+    $listType = [System.Collections.Generic.List``1].MakeGenericType($taskType)
+    $list = [Activator]::CreateInstance($listType)
+    $plain = @(
+        @{ Title = 'Bayar listrik dan air bulan ini'; Due = 0.5 },
+        @{ Title = 'Belanja bahan masak untuk seminggu'; Due = -3 },
+        @{ Title = 'Telepon ibu'; Due = $null },
+        @{ Title = 'Perpanjang sewa kos'; Due = 30 },
+        @{ Title = 'Ambil paket di pos'; Due = $null }
+    )
+    $i = 0
+    foreach ($p in $plain) {
+        $t = [Activator]::CreateInstance($taskType)
+        $t.Title = $p.Title
+        Set-Member2 $t 'Id' ('plain' + $i)
+        $i++
+        if ($null -eq $p.Due) { $t.NoDue = $true } else { $t.DeadlineUtc = [DateTime]::UtcNow.AddHours($p.Due) }
+        $list.Add($t)
+    }
+    Set-Member2 $isle 'tasks' $list
+    $kuliaType = Get-DeskmateType 'KuliaClient'
+    $kc = [Activator]::CreateInstance($kuliaType, @('https://example.invalid', 'render'))
+    $kc.GetType().GetField('refresh', [Reflection.BindingFlags]'NonPublic,Instance').SetValue($kc, 'render')
+    Set-Member2 $isle 'kulia' $kc
+    $priorSeg = Get-Member2 $isle 'classSeg'
+    Set-Member2 $isle 'classSeg' 0
+    try { Render-IslandView 'Panel' 3 } finally { Set-Member2 $isle 'classSeg' $priorSeg }
+}
+
+$surfaces['island-work-tasks-data'] = { Render-TaskData }
+$surfaces['island-work-tasks-data-narrow'] = { Render-TaskData -PanelWidth 440 }
+$surfaces['island-work-tasks-plain'] = { Render-TaskDataPlain }
+$surfaces['island-work-tasks-hover'] = { Render-TaskData -Hover 'taskrender1' }
+
+$surfaces['island-work-tasks-loading'] = {
+    $isle = Get-Island
+    Set-Member2 $isle 'tasks' $null
+    Set-Member2 $isle 'kuliaLoading' $true
+    $kuliaType = Get-DeskmateType 'KuliaClient'
+    $kc = [Activator]::CreateInstance($kuliaType, @('https://example.invalid', 'render'))
+    $kc.GetType().GetField('refresh', [Reflection.BindingFlags]'NonPublic,Instance').SetValue($kc, 'render')
+    Set-Member2 $isle 'kulia' $kc
+    $prior = Get-Member2 $isle 'classSeg'
+    Set-Member2 $isle 'classSeg' 0
+    try { Render-IslandView 'Panel' 3 }
+    finally { Set-Member2 $isle 'classSeg' $prior }
+    }
+
 $surfaces['island-work-tasks-off'] = {
     $isle = Get-Island
     $prior = Get-Member2 $isle 'classSeg'

@@ -2,12 +2,22 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Windows.Forms;
 using Microsoft.VisualBasic.FileIO;
 
 namespace Deskmate
 {
+    // A list or map built from a file that could not be read is a placeholder. Writing it back would
+    // erase the file, so every save path refuses a value marked here until a read succeeds.
+    static class UnreadableData
+    {
+        static readonly ConditionalWeakTable<object, object> marks = new ConditionalWeakTable<object, object>();
+        public static T Mark<T>(T value) where T : class { marks.AddOrUpdate(value, true); return value; }
+        public static bool Is(object value) { return value != null && marks.TryGetValue(value, out _); }
+    }
+
     // One task in the work window
     sealed class TodoItem
     {
@@ -105,12 +115,13 @@ namespace Deskmate
                     list.Add(t);
                 }
             }
-            catch (Exception ex) { Log.Write("tugas: " + ex.Message); }
+            catch (Exception ex) { Log.Write("tugas: " + ex.Message); return UnreadableData.Mark(list); }
             return list;
         }
 
         public static bool Save(List<TodoItem> items)
         {
+            if (UnreadableData.Is(items)) { Log.Write("simpan tugas: data belum terbaca, file tidak ditimpa"); return false; }
             try
             {
                 var sb = new StringBuilder();
@@ -231,13 +242,14 @@ namespace Deskmate
                     map[m.Key] = m;
                 }
             }
-                catch (Exception ex) { Log.Write("meta catatan: " + ex.Message); }
+                catch (Exception ex) { Log.Write("meta catatan: " + ex.Message); return UnreadableData.Mark(map); }
                 return map;
             }
         }
 
         public static bool SaveMeta(Dictionary<string, NoteMeta> meta)
         {
+            if (UnreadableData.Is(meta)) { Log.Write("simpan meta catatan: data belum terbaca, file tidak ditimpa"); return false; }
             lock (noteStateLock)
             {
                 try
@@ -273,7 +285,7 @@ namespace Deskmate
                     foreach (var l in File.ReadAllLines(DeletedDrivePath, Encoding.UTF8))
                         if (l.Trim().Length > 0) list.Add(l.Trim());
                 }
-                catch (Exception ex) { Log.Write("catatan hapus: " + ex.Message); }
+                catch (Exception ex) { Log.Write("catatan hapus: " + ex.Message); return UnreadableData.Mark(list); }
                 return list;
             }
         }
@@ -320,6 +332,7 @@ namespace Deskmate
 
         public static void SaveDeletedDrive(List<string> ids)
         {
+            if (UnreadableData.Is(ids)) { Log.Write("simpan catatan hapus: data belum terbaca, file tidak ditimpa"); return; }
             lock (noteStateLock)
             {
                 try
@@ -591,10 +604,27 @@ namespace Deskmate
         // Task lists, empty ones included; todos name their list by ListName
         internal List<TaskListInfo> taskLists;
 
+        // Retried until the file reads; a placeholder from a failed read is never kept as the real list
+        internal void EnsureTodos()
+        {
+            if (todos != null && !UnreadableData.Is(todos)) return;
+            var loaded = TodoFile.Load();
+            if (UnreadableData.Is(loaded))
+            {
+                if (todos == null) todos = loaded;
+                return;
+            }
+            // Keep items added while the file was unreadable
+            if (todos != null)
+                foreach (var t in todos)
+                    if (!loaded.Exists(x => x.Id == t.Id)) loaded.Add(t);
+            todos = loaded;
+        }
+
         // Tasks and lists load once, whoever needs them first
         internal void EnsureWorkData()
         {
-            if (todos == null) todos = TodoFile.Load();
+            EnsureTodos();
             if (taskLists == null)
             {
                 taskLists = TaskLists.Load();
@@ -652,6 +682,8 @@ namespace Deskmate
         internal bool TodosChanged() { return TodosChanged(false); }
         internal bool TodosChanged(bool fromSync)
         {
+            EnsureTodos();
+            if (UnreadableData.Is(todos)) return false;
             var previous = TodoFile.Load();
             if (!TodoFile.Save(todos)) return false;
             for (int i = 0; i < todos.Count; i++)

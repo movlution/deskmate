@@ -399,9 +399,11 @@ namespace Deskmate
             return n == 0 ? 56 : n * CtlDeviceRow + 12;
         }
 
-        int ControlSubRows()
+        int ControlSubRows() { return ControlSubRows(controlMode); }
+
+        int ControlSubRows(int mode)
         {
-            if (controlMode == 2)
+            if (mode == 2)
             {
                 bool noAdapter = !radios.HasWifi || ctlWifiStatus == Wifi.ScanStatus.NoAdapter;
                 bool radioOff = !noAdapter && (!radios.WifiOn || ctlWifiStatus == Wifi.ScanStatus.RadioOff);
@@ -409,7 +411,7 @@ namespace Deskmate
                 if (noAdapter || radioOff || denied) return 0;
                 return ctlWifiNets.Count;
             }
-            if (controlMode == 3)
+            if (mode == 3)
             {
                 bool noAdapter = !radios.HasBluetooth || ctlBtStatusCode == "no_adapter";
                 bool radioOff = !noAdapter && (!radios.BluetoothOn || ctlBtStatusCode == "off");
@@ -432,11 +434,13 @@ namespace Deskmate
             return Math.Max(0, listH - 4);
         }
 
-        float ControlHeight()
+        float ControlHeight() { return ControlModeHeight(controlMode); }
+
+        float ControlModeHeight(int mode)
         {
-            if (controlMode == 2 || controlMode == 3)
-                return Clamp(PanelTop + 2 + CtlSubHeadH + ControlSubRows() * CtlSubRowPitch + 14, 240, 356);
-            float h = PanelTop + 2 + (controlMode == 1 ? CtlRowH + Ink.ModuleGap + DeviceListH() + MixerH() : CtlGridH);
+            if (mode == 2 || mode == 3)
+                return Clamp(PanelTop + 2 + CtlSubHeadH + ControlSubRows(mode) * CtlSubRowPitch + 14, 240, 356);
+            float h = PanelTop + 2 + (mode == 1 ? CtlRowH + Ink.ModuleGap + DeviceListH() + MixerH() : CtlGridH);
             return Math.Min(MaxH, h + Ink.ModuleInset);
         }
 
@@ -449,19 +453,19 @@ namespace Deskmate
             // Chip needs the device name
             if (audioDevices.Count == 0 && (now - devicesAskedUtc).TotalSeconds > 30) { devicesAskedUtc = now; volume.RefreshDevices(); }
             float x0 = Ink.ModuleInset, full = w - 2 * x0, y = PanelTop + 2, keep = p.Alpha;
-            float k = Ease.OutCubic((float)((now - devicesUtc).TotalSeconds / 0.3));
+            float k = Anim.Reduced ? 1 : Ease.OutCubic((float)((now - devicesUtc).TotalSeconds / 0.3));
             bool hold = hitsOn;
             if (k < 1 && prevControlMode != controlMode)
             {
                 hitsOn = false;
                 p.Alpha = keep * (1 - Ease.Clamp01(k * 1.6f));
-                DrawControlMode(prevControlMode, x0, y, full, h, now, false);
+                DrawControlMode(prevControlMode, x0, y, full, ControlModeHeight(prevControlMode), now, false);
                 hitsOn = hold;
             }
             p.Alpha = keep * Ease.Clamp01(k * 1.2f);
             if (k < 0.7f) hitsOn = false;
-            float rise = Anim.Reduced ? 0 : (1 - k) * 8;
-            DrawControlMode(controlMode, x0, y + rise, full, h, now, k >= 1);
+            float rise = Anim.Reduced ? 0 : SnapPx((1 - k) * 8);
+            DrawControlMode(controlMode, x0, y + rise, full, h + rise, now, k >= 1);
             hitsOn = hold;
             p.Alpha = keep;
         }

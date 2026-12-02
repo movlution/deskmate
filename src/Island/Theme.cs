@@ -310,7 +310,6 @@ namespace Deskmate
         void ApplyPack()
         {
             LoadPack();
-            ResetFrost();
             Kick();
         }
 

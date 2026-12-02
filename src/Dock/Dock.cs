@@ -448,13 +448,18 @@ namespace Deskmate
         {
             var map = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             if (!NotifOn) return map;
-            foreach (var n in notifs)
+            Action<List<NotifItem>> tally = list =>
             {
-                if (n.AppId.StartsWith("phone:", StringComparison.Ordinal)) continue;
-                int c;
-                if (n.AppId.Length > 0) { map.TryGetValue(n.AppId, out c); map[n.AppId] = c + 1; }
-                if (n.AppName.Length > 0) { string k = "name:" + n.AppName; map.TryGetValue(k, out c); map[k] = c + 1; }
-            }
+                foreach (var n in list)
+                {
+                    if (n.AppId.StartsWith("phone:", StringComparison.Ordinal)) continue;
+                    int c;
+                    if (n.AppId.Length > 0) { map.TryGetValue(n.AppId, out c); map[n.AppId] = c + 1; }
+                    if (n.AppName.Length > 0) { string k = "name:" + n.AppName; map.TryGetValue(k, out c); map[k] = c + 1; }
+                }
+            };
+            tally(notifs);
+            tally(otherNotifs);
             return map;
         }
     }

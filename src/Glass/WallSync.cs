@@ -18,7 +18,7 @@ namespace Deskmate
         readonly Timer wallDebounce = new Timer { Interval = 800 };
         readonly Timer wallPoll = new Timer { Interval = 5000 };
         bool wallHooked;
-        int wallBusy, wallGlassGen;
+        int wallBusy;
         // Dominant wallpaper hue, as read; null for greys
         Color? wallPick;
         // Last file read; Spotlight changes the path, so polling is cheap
@@ -32,8 +32,6 @@ namespace Deskmate
         bool WallSyncOn { get { return settings.GetBool("wall.sync", false) && !CustomOn && !Ink.HighContrast; } }
         // Calm reads the wallpaper hue for window canvases even without wall.sync
         bool WallWanted { get { return settings.GetBool("wall.sync", false) || (!Ink.Tactile && MaterialName == "calm"); } }
-        // Software glass uses the wallpaper tint, never the window behind it
-        bool WallGlassOn { get { return WallSyncOn && WallBackdrop.Ready; } }
 
         void StartWallSync()
         {
@@ -76,7 +74,6 @@ namespace Deskmate
             else
             {
                 if (!WallWanted) wallPoll.Stop();
-                WallBackdrop.Clear();
                 WallApply();
             }
         }
@@ -182,14 +179,8 @@ namespace Deskmate
         // Applies what was read; safe to call on any look change
         void WallApply()
         {
-            bool wasWall = WallGlassOn;
             bool live = WallSyncOn && wallPick.HasValue;
             Color? veil = live ? (Color?)WallVeil(wallPick.Value, Ink.Light) : null;
-            WallBackdrop.SetTint(veil ?? Ink.Base.Bg);
-            WallBackdrop.SetActive(WallSyncOn);
-            int glassVer = WallBackdrop.Version;
-            bool glassMoved = wallGlassGen != glassVer;
-            wallGlassGen = glassVer;
 
             bool veilChanged = Ink.VeilTint != veil;
             Ink.VeilTint = veil;
@@ -217,11 +208,8 @@ namespace Deskmate
                 AlbumAccent();
             }
 
-            bool glassChanged = wasWall != WallGlassOn || (glassMoved && WallGlassOn);
-            if (!veilChanged && !accentChanged && !glassChanged) return;
+            if (!veilChanged && !accentChanged) return;
             Ink.Epoch++;
-            ResetFrost();
-            if (glassChanged) ApplyGlass();
             RefreshDocks();
             if (prefs != null && !prefs.IsDisposed) prefs.Relayout();
             // Editors and other Kit windows repaint their canvas too

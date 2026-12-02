@@ -190,7 +190,7 @@ namespace Deskmate
             var area = new RectangleF(10, PanelTop + HeroH + ChipsH, w - 20, h - PanelTop - HeroH - ChipsH - 8 - foot);
             var st = g.Save();
             g.IntersectClip(area);
-            float y = area.Y - scheduleScroll.Value;
+            float y = area.Y - SnapPx(scheduleScroll.Value);
             int index = 0;
             foreach (var c in DayClasses())
             {

@@ -223,18 +223,52 @@ namespace Deskmate
 
             internal void FocusWindow(DockApp app, IntPtr window)
             {
-                if (WindowMotionEnabled && (GetForegroundWindow() != window || ShellApp.IsMinimized(window)))
+                bool queued = Toggling(window, false);
+                if (WindowMotionEnabled && (queued || GetForegroundWindow() != window || ShellApp.IsMinimized(window)))
                 {
                     WindowFeedback(app, true, DateTime.UtcNow);
                     QueueOpeningOutline(window);
                 }
-                ShellApp.FocusDockApp(window);
+                SetToggle(window, true);
+                // A minimize is still on its way: restore after it instead of focusing a window about to leave
+                if (queued) ShellApp.QueueRestore(window);
+                else ShellApp.FocusDockApp(window);
             }
 
             internal void MinimizeWindow(IntPtr window)
             {
-                if (WindowMotionEnabled) DockWindowFrame.Update(watch.Find(window));
-                ShellApp.MinimizeFromDock(window);
+                bool queued = Toggling(window, true);
+                if (WindowMotionEnabled && !queued) DockWindowFrame.Update(watch.Find(window));
+                SetToggle(window, false);
+                // A restore is still on its way: IsIconic says minimized, but the window is coming back
+                if (queued) ShellApp.QueueMinimize(window);
+                else ShellApp.MinimizeFromDock(window);
+            }
+
+            // What the last Dock click asked a window to become. A maximized window takes longer to
+            // restore or minimize, and until it does the live state still shows the old one, so a quick
+            // second click would repeat the first instead of reversing it.
+            IntPtr toggleWin;
+            bool toggleShown;
+            int toggleTick;
+            const int ToggleMs = 1500;
+
+            void SetToggle(IntPtr window, bool shown)
+            {
+                toggleWin = window;
+                toggleShown = shown;
+                toggleTick = Environment.TickCount;
+            }
+
+            // True while the window is still on its way to the shown (or minimized) state the last click asked for
+            bool Toggling(IntPtr window, bool shown)
+            {
+                if (window == IntPtr.Zero || window != toggleWin || toggleShown != shown
+                    || unchecked(Environment.TickCount - toggleTick) > ToggleMs) return false;
+                bool iconic = ShellApp.IsMinimized(window);
+                bool arrived = shown ? !iconic && GetForegroundWindow() == window : iconic;
+                if (arrived) toggleWin = IntPtr.Zero;
+                return !arrived;
             }
 
             internal bool CloseWindow(IntPtr window)
@@ -255,6 +289,13 @@ namespace Deskmate
                 IntPtr fg = GetForegroundWindow();
                 var live = a.Wins.FindAll(w => ShellApp.WindowExists(w.H));
                 if (live.Count == 0) { Launch(a, false); return; }
+                // The previous click is still being carried out: reverse it, whatever the live state says yet
+                var pending = live.Find(w => w.H == toggleWin);
+                if (pending != null && minimizeFront)
+                {
+                    if (Toggling(pending.H, true)) { MinimizeWindow(pending.H); if (!fromCard) CloseCard(); return; }
+                    if (Toggling(pending.H, false)) { FocusWindow(a, pending.H); if (!fromCard) CloseCard(); return; }
+                }
                 int at = live.FindIndex(w => w.H == fg);
                 if (minimizeFront && at >= 0 && !ShellApp.IsMinimized(fg))
                 {

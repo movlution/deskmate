@@ -44,8 +44,6 @@ namespace Deskmate
             readonly Stopwatch clock = Stopwatch.StartNew();
             double lastT;
             DockPacer pacer;
-            DockFrost frost;
-            DockPlate plate;
             TrayHost tray;
             List<TrayIcon> trayIcons = new List<TrayIcon>();
             int trayPosted;
@@ -144,7 +142,6 @@ namespace Deskmate
             {
                 base.OnHandleCreated(e);
                 pacer = new DockPacer(Handle, FrameMsg);
-                frost = new DockFrost(pl => { try { BeginInvoke(new Action(() => TakePlate(pl))); } catch (Exception) { pl.Dispose(); } });
                 RegisterShellHookWindow(Handle);
                 watch.RescanIfStale(400);
                 Changed(globalOwner);
@@ -183,7 +180,6 @@ namespace Deskmate
                 revealLater.Stop();
                 DeregisterShellHookWindow(Handle);
                 if (pacer != null) pacer.Stop();
-                if (frost != null) frost.Stop();
                 CloseCard();
                 if (sheet != null) SheetDone(sheet);
                 StopKeys();
@@ -195,7 +191,6 @@ namespace Deskmate
                 foreach (var b in fallbackIcons.Values) if (b != null) b.Dispose();
                 fallbackIcons.Clear();
                 FreeCaches();
-                if (plate != null) plate.Dispose();
                 if (dockBackdrop != null) { dockBackdrop.Dispose(); dockBackdrop = null; }
                 base.OnFormClosed(e);
             }
@@ -239,9 +234,8 @@ namespace Deskmate
 
             bool Reserving { get { return HideMode == "never" && (Replacing || S.GetBool("dockbar.reserve", true)); } }
 
-            // Live glass reads the screen behind; wallpaper-only glass does not
             public bool Glass { get { return isle != null && isle.GlassOn && !S.GetBool("dockbar.capture", false); } }
-            bool GpuGlass { get { return Glass && CompGlass.Available && !(isle != null && isle.WallGlassOn); } }
+            bool GpuGlass { get { return Glass && CompGlass.Available; } }
             CompGlass.CompBackdrop dockBackdrop;
 
             // Settings or global-owner changes. Peer docks hide the bar on their own
@@ -250,9 +244,6 @@ namespace Deskmate
             {
                 SetGlobalOwner(owner);
                 if (!IsHandleCreated || closing || !UpdateMonitor()) return;
-                bool needFrost = Glass && !GpuGlass;
-                bool liveFrost = needFrost && !(isle != null && isle.WallGlassOn);
-                Native.SetWindowDisplayAffinity(Handle, liveFrost ? Native.WDA_EXCLUDEFROMCAPTURE : 0);
                 if (!GpuGlass && dockBackdrop != null) dockBackdrop.HideBackdrop();
                 // Every dock that stands in for the taskbar hides that screen's bar,
                 // otherwise the secondary screen shows Explorer's bar and ours together
@@ -268,7 +259,6 @@ namespace Deskmate
                 // caller: keep that off the first-paint path and let the dock draw first.
                 if (globalOwner && Replacing && !Dry && S.GetBool("dockbar.winkey", true)) PostKeys();
                 else StopKeys();
-                if (Glass && !GpuGlass) frost.Start(); else { frost.Stop(); if (plate != null) { plate.Dispose(); plate = null; } }
                 foreach (var a in apps) TuneApp(a);
                 // Hiding turned off while retracted: the edge no longer reveals, so rise now.
                 // Hiding turned on: apply auto or smart hide right away so maximized windows and dock stay in sync.
@@ -701,22 +691,8 @@ namespace Deskmate
                 return 256;
             }
 
-            void TakePlate(DockPlate pl)
-            {
-                if (closing || !Glass) { pl.Dispose(); return; }
-                var old = plate;
-                plate = pl;
-                if (old != null) old.Dispose();
-                if (card != null) card.Invalidate();
-                if (pacer != null && IsHandleCreated && !Dry) Animate();
-                else Render();
-            }
-
-            // Windows moved behind: the glass looks again
             public void Nudge()
             {
-                if (frost != null) frost.Nudge();
-                if (sheet != null && !sheet.IsDisposed) sheet.NudgeFrost();
                 if (closing || !IsHandleCreated) return;
                 UpdateVisibility();
                 KeepOnTop();
@@ -823,7 +799,7 @@ namespace Deskmate
                 if (mi.Present) sb.Append(mi.Title).Append(mi.Playing);
                 if (isle.TimerOn) sb.Append(isle.TimerClock());
                 sb.Append(isle.battery).Append(isle.onAc).Append(cpuPct).Append(ramPct).Append(isle.BusyCount()).Append(isle.quotaVersion);
-                sb.Append(isle.vol).Append(isle.muted).Append(isle.unread).Append(Ink.Epoch).Append(Lang.English).Append('|').Append(BarH);
+                sb.Append(isle.vol).Append(isle.muted).Append(isle.otherUnread).Append(Ink.Epoch).Append(Lang.English).Append('|').Append(BarH);
                 if (isle.weather != null) sb.Append(isle.weather.Temp).Append(':').Append(isle.weather.Code);
                 return sb.ToString();
             }
