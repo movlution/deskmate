@@ -236,59 +236,119 @@ namespace Deskmate
         static void WordSave(ConvJob job, string src, string outPath)
         {
             Exception error = null;
+            var processGate = new object();
             Process mine = null;
+            bool stopRequested = false;
             var before = new HashSet<int>();
-            foreach (var p in Process.GetProcessesByName("WINWORD")) { before.Add(p.Id); p.Dispose(); }
+            foreach (var p in Process.GetProcessesByName("WINWORD"))
+                using (p) before.Add(p.Id);
+
+            bool TrackProcess(object word, object doc = null)
+            {
+                object window = null;
+                Process candidate = null;
+                try
+                {
+                    if (doc != null) window = Com(doc, "ActiveWindow", BindingFlags.GetProperty);
+                    var hwnd = (IntPtr)Convert.ToInt64(Com(window ?? word, "Hwnd", BindingFlags.GetProperty));
+                    if (hwnd == IntPtr.Zero || Native.GetWindowThreadProcessId(hwnd, out uint pid) == 0 || pid == 0 || before.Contains((int)pid))
+                        return false;
+                    candidate = Process.GetProcessById((int)pid);
+                    if (!string.Equals(candidate.ProcessName, "WINWORD", StringComparison.OrdinalIgnoreCase)) return false;
+                    // Keep the process handle open so Kill cannot follow a recycled PID.
+                    _ = candidate.Handle;
+                    if (Native.GetWindowThreadProcessId(hwnd, out uint confirmedPid) == 0 || confirmedPid != pid) return false;
+                    lock (processGate)
+                    {
+                        if (stopRequested) return false;
+                        mine = candidate;
+                        candidate = null;
+                        return true;
+                    }
+                }
+                catch (Exception) { return false; }
+                finally
+                {
+                    candidate?.Dispose();
+                    if (window != null) Marshal.ReleaseComObject(window);
+                }
+            }
+
             var t = new Thread(delegate ()
             {
                 object word = null;
+                object docs = null;
+                bool ownsWord = false;
                 try
                 {
                     word = Activator.CreateInstance(Type.GetTypeFromProgID("Word.Application", true));
-                    foreach (var p in Process.GetProcessesByName("WINWORD")) { if (mine == null && !before.Contains(p.Id)) mine = p; else p.Dispose(); }
+                    ownsWord = TrackProcess(word);
+                    if (Volatile.Read(ref stopRequested) || job.Cancelled) return;
                     Com(word, "Visible", BindingFlags.SetProperty, false);
                     Com(word, "DisplayAlerts", BindingFlags.SetProperty, 0);
                     Com(word, "AutomationSecurity", BindingFlags.SetProperty, 3);
-                    var docs = Com(word, "Documents", BindingFlags.GetProperty);
+                    docs = Com(word, "Documents", BindingFlags.GetProperty);
                     var doc = ComNamed(docs, "Open", new object[] { src, false, true, false }, "FileName", "ConfirmConversions", "ReadOnly", "AddToRecentFiles");
                     try
                     {
+                        // Some Word versions expose Hwnd on the document window only.
+                        if (!ownsWord) ownsWord = TrackProcess(word, doc);
+                        if (Volatile.Read(ref stopRequested) || job.Cancelled) return;
                         // 16: DOCX; a background save must land first
                         ComNamed(doc, "SaveAs2", new object[] { outPath, 16 }, "FileName", "FileFormat");
-                        for (int i = 0; i < 600 && Convert.ToInt32(Com(word, "BackgroundSavingStatus", BindingFlags.GetProperty)) > 0; i++) Thread.Sleep(100);
+                        for (int i = 0; i < 600 && !Volatile.Read(ref stopRequested) && !job.Cancelled &&
+                            Convert.ToInt32(Com(word, "BackgroundSavingStatus", BindingFlags.GetProperty)) > 0; i++) Thread.Sleep(100);
                     }
                     finally
                     {
-                        ComNamed(doc, "Close", new object[] { false }, "SaveChanges");
-                        Marshal.ReleaseComObject(doc);
-                        Marshal.ReleaseComObject(docs);
+                        try { ComNamed(doc, "Close", new object[] { false }, "SaveChanges"); }
+                        finally { Marshal.ReleaseComObject(doc); }
                     }
                 }
                 catch (Exception ex) { error = ex is TargetInvocationException && ex.InnerException != null ? ex.InnerException : ex; }
                 finally
                 {
-                    // Quit only a Word this job started
                     if (word != null)
                     {
-                        try { if (mine != null) ComNamed(word, "Quit", new object[] { false }, "SaveChanges"); } catch (Exception) { }
+                        try
+                        {
+                            if (!ownsWord && docs == null) docs = Com(word, "Documents", BindingFlags.GetProperty);
+                            if (ownsWord || Convert.ToInt32(Com(docs, "Count", BindingFlags.GetProperty)) == 0)
+                                ComNamed(word, "Quit", new object[] { false }, "SaveChanges");
+                        }
+                        catch (Exception) { }
+                        try { if (docs != null) Marshal.ReleaseComObject(docs); } catch (Exception) { }
                         try { Marshal.ReleaseComObject(word); } catch (Exception) { }
                     }
                 }
             }) { IsBackground = true, Name = "word" };
             t.SetApartmentState(ApartmentState.STA);
             t.Start();
-            var started = DateTime.UtcNow;
-            while (!t.Join(250))
+            var elapsed = Stopwatch.StartNew();
+            try
             {
-                if (!job.Cancelled && (DateTime.UtcNow - started).TotalMinutes < 4) continue;
-                // Stuck or cancelled: end only our Word
-                if (mine != null) try { mine.Kill(); } catch (Exception) { }
-                t.Join(5000);
-                if (mine != null) mine.Dispose();
-                if (job.Cancelled) return;
-                throw new TimeoutException(Lang.T("Word terlalu lama"));
+                while (!t.Join(250))
+                {
+                    if (!job.Cancelled && elapsed.Elapsed.TotalMinutes < 4) continue;
+                    lock (processGate)
+                    {
+                        Volatile.Write(ref stopRequested, true);
+                        try { mine?.Kill(); } catch (Exception) { }
+                    }
+                    t.Join(5000);
+                    if (job.Cancelled) return;
+                    throw new TimeoutException(Lang.T("Word terlalu lama"));
+                }
             }
-            if (mine != null) mine.Dispose();
+            finally
+            {
+                lock (processGate)
+                {
+                    Volatile.Write(ref stopRequested, true);
+                    mine?.Dispose();
+                }
+            }
+            if (job.Cancelled) return;
             if (error != null) throw error;
             if (!File.Exists(outPath)) throw new InvalidOperationException(Lang.T("Word tidak menghasilkan berkas"));
         }

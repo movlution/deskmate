@@ -169,7 +169,7 @@ namespace Deskmate
         void EnsureClass()
         {
             if (classKnown || userId == null) return;
-            var pr = Call("GET", "/rest/v1/profiles?select=class_label&id=eq." + userId, null, null);
+            var pr = Call("GET", "/rest/v1/profiles?select=class_label&id=eq." + Uri.EscapeDataString(userId), null, null);
             if (!pr.Ok) return;
             var rows = Rows(pr.Body);
             if (rows.Length > 0) classLabel = Json.Str(rows[0], "class_label");
@@ -177,6 +177,21 @@ namespace Deskmate
         }
 
         static object[] Rows(string body) { return Json.Parse(body) as object[] ?? new object[0]; }
+
+        internal static string BuildInFilter(IEnumerable<string> ids)
+        {
+            var values = new List<string>();
+            foreach (string id in ids)
+            {
+                if (string.IsNullOrWhiteSpace(id)) continue;
+                string value = id.Trim();
+                // PostgREST parses the list after URL decoding, so quote its delimiters first.
+                if (value.AsSpan().IndexOfAny(",.:*()\"\\".AsSpan()) >= 0)
+                    value = "\"" + value.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+                values.Add(Uri.EscapeDataString(value));
+            }
+            return "in.(" + string.Join(",", values) + ")";
+        }
 
         // Next 7 days, the same rows kulia.live/jadwal shows
         public List<ClassSlot> Schedule(out string error)
@@ -186,16 +201,17 @@ namespace Deskmate
                 error = EnsureAccess();
                 if (error != null) return null;
                 EnsureClass();
-                var en = Call("GET", "/rest/v1/enrollments?select=cohort_course_id&user_id=eq." + userId, null, null);
+                var en = Call("GET", "/rest/v1/enrollments?select=cohort_course_id&user_id=eq." + Uri.EscapeDataString(userId ?? ""), null, null);
                 if (!en.Ok) { error = en.Status == 0 ? Lang.T("Kulia tidak terjangkau · dicoba lagi otomatis") : Lang.T("Jadwal gagal dimuat (") + en.Status + ")."; return null; }
                 var ids = new List<string>();
                 foreach (var row in Rows(en.Body)) ids.Add(Json.Str(row, "cohort_course_id"));
+                string filter = BuildInFilter(ids);
                 var course = new object[0];
-                if (ids.Count > 0)
+                if (filter != "in.()")
                 {
                     var cr = Call("GET", "/rest/v1/course_schedules?select=weekday,starts_at,ends_at,room,kind,mode,meeting_url,class_date,class_label," +
                         "cohort_courses!inner(is_active,courses(name,short_name)),schedule_confirmations(class_date,status)" +
-                        "&cohort_courses.is_active=eq.true&cohort_course_id=in.(" + string.Join(",", ids) + ")", null, null);
+                        "&cohort_courses.is_active=eq.true&cohort_course_id=" + filter, null, null);
                     if (!cr.Ok) { error = Lang.T("Jadwal gagal dimuat (") + cr.Status + ")."; return null; }
                     course = Rows(cr.Body);
                 }
@@ -320,7 +336,7 @@ namespace Deskmate
                 string stamp = DateTime.UtcNow.ToString("o");
                 if (task.Personal)
                 {
-                    var r = Call("PATCH", "/rest/v1/personal_tasks?id=eq." + task.Id,
+                    var r = Call("PATCH", "/rest/v1/personal_tasks?id=eq." + Uri.EscapeDataString(task.Id ?? ""),
                         Json.Encode(new Dictionary<string, object> { { "status", status }, { "updated_at", stamp } }),
                         new Dictionary<string, string> { { "Prefer", "return=representation" } });
                     if (!r.Ok) return false;
