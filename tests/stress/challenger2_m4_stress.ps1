@@ -608,36 +608,48 @@ Describe "6. Action Buttons Response ('clear', 'x', 'quiet') & Offscreen Hit Tes
         Assert-Equal $q2 $q0 "Second quiet click must restore original QuietSwitch"
     }
 
-    It "Verifies notification item delete button 'x' and 'clear' remove notifications" {
+    It "Verifies notification item delete button 'x' and 'clear' remove non-chat notifications without clearing chat notifs" {
         $inst = New-CalendarTestInstance
         $isle = $inst.Island
         $cal = $inst.Calendar
 
         $notifsField = $islandType.GetField("notifs", $flags)
         $notifsList = $notifsField.GetValue($isle)
+        $otherNotifsField = $islandType.GetField("otherNotifs", $flags)
+        $otherNotifsList = $otherNotifsField.GetValue($isle)
 
-        # Populate notifications
+        # Populate non-chat notifications in otherNotifs (DockCal) and a chat notification in notifs (Island)
         $notifItemType = Get-DeskmateType "NotifItem"
         $n1 = [System.Activator]::CreateInstance($notifItemType)
+        $n1.Id = [uint32]101
         $n1.AppName = "App 1"
         $n2 = [System.Activator]::CreateInstance($notifItemType)
+        $n2.Id = [uint32]102
         $n2.AppName = "App 2"
-        $notifsList.Add($n1)
-        $notifsList.Add($n2)
+        $chat1 = [System.Activator]::CreateInstance($notifItemType)
+        $chat1.Id = [uint32]201
+        $chat1.AppName = "WhatsApp"
 
-        Assert-Equal $notifsList.Count 2 "Must have 2 notifications"
+        $otherNotifsList.Add($n1)
+        $otherNotifsList.Add($n2)
+        $notifsList.Add($chat1)
 
-        # Click x0 -> removes first notification
+        Assert-Equal $otherNotifsList.Count 2 "Must have 2 non-chat notifications in otherNotifs"
+        Assert-Equal $notifsList.Count 1 "Must have 1 chat notification in notifs"
+
+        # Click x0 -> removes first non-chat notification from otherNotifs without touching notifs
         $clicked = $calType.GetMethod("Clicked", $flags)
         $clicked.Invoke($cal, [object[]]@("x0", [System.Windows.Forms.MouseButtons]::Left))
-        Assert-Equal $notifsList.Count 1 "Must have 1 notification after x0"
+        Assert-Equal $otherNotifsList.Count 1 "Must have 1 non-chat notification after x0"
+        Assert-Equal $notifsList.Count 1 "Chat notifications in notifs must remain untouched after x0"
 
-        # Re-add item and click clear -> removes all
-        $notifsList.Add($n1)
-        Assert-Equal $notifsList.Count 2 "Must have 2 notifications after re-add"
+        # Re-add item and click clear -> removes all otherNotifs while preserving chat items in notifs
+        $otherNotifsList.Add($n1)
+        Assert-Equal $otherNotifsList.Count 2 "Must have 2 non-chat notifications after re-add"
 
         $clicked.Invoke($cal, [object[]]@("clear", [System.Windows.Forms.MouseButtons]::Left))
-        Assert-Equal $notifsList.Count 0 "Must have 0 notifications after clear"
+        Assert-Equal $otherNotifsList.Count 0 "Must have 0 non-chat notifications after clear"
+        Assert-Equal $notifsList.Count 1 "Clicking clear in DockCal must NOT remove chat notifications in notifs"
     }
 
     It "Performs full offscreen rendering and tests end-to-end day cell click coordinate resolution" {

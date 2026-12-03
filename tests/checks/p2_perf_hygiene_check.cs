@@ -183,6 +183,36 @@ namespace Deskmate
                     w.Start();
                     Thread.Sleep(50);
                 }
+
+                // KuliaClient.BuildInFilter filters blanks and quotes/URL-escapes PostgREST delimiters
+                Assert(KuliaClient.BuildInFilter(new[] { "", "  ", "abc-1", "a,b)c" }) == "in.(abc-1,%22a%2Cb%29c%22)",
+                    "Unexpected KuliaClient.BuildInFilter output: " + KuliaClient.BuildInFilter(new[] { "", "  ", "abc-1", "a,b)c" }));
+                Assert(KuliaClient.BuildInFilter(new[] { " ", "" }) == "in.()", "Empty IDs must produce in.()");
+
+                // CitySuggest.Dispose() unhooks IMessageFilter even if disposed while visible
+                var filterField = typeof(CitySuggest).GetField("filtering", BindingFlags.NonPublic | BindingFlags.Instance);
+                Assert(filterField != null, "CitySuggest.filtering field should exist");
+                using (var host = new Form { StartPosition = FormStartPosition.Manual, Location = new Point(200, 160), ClientSize = new Size(320, 240), ShowInTaskbar = false, Opacity = 0 })
+                using (var box = new TextBox { Location = new Point(16, 16), Size = new Size(160, 24) })
+                {
+                    var suggest = new CitySuggest(1f);
+                    host.Controls.Add(box);
+                    host.Controls.Add(suggest);
+                    host.Show();
+                    try
+                    {
+                        suggest.Bind(new[] { "Jakarta" });
+                        suggest.ShowUnder(box, null);
+                        Assert((bool)filterField.GetValue(suggest), "CitySuggest should hook message filter when visible");
+                        suggest.Dispose();
+                        Assert(!(bool)filterField.GetValue(suggest), "CitySuggest.Dispose must unhook message filter");
+                    }
+                    finally
+                    {
+                        if (!suggest.IsDisposed) suggest.Dispose();
+                        host.Close();
+                    }
+                }
             }
 
             static void CheckStaticGuards()
@@ -212,6 +242,17 @@ namespace Deskmate
                 // IslandMotion.cs: dead branch removed
                 string motionSrc = File.ReadAllText(Path.Combine(root, "src", "Island", "IslandMotion.cs"));
                 Assert(!motionSrc.Contains("if (GlassOn && current != View.Prompter) { }"), "Dead GlassOn branch should be removed");
+
+                // ConverterCompress WordSave tracks COM HWND->PID, never guessing arbitrary WINWORD PIDs
+                string convComp = File.ReadAllText(Path.Combine(root, "src", "Convert", "ConverterCompress.cs"));
+                Assert(convComp.Contains("GetWindowThreadProcessId") && !convComp.Contains("if (mine == null && !before.Contains(p.Id))"),
+                    "ConverterCompress.WordSave must track exact COM HWND->PID instead of guessing WINWORD PIDs");
+
+                // Tokenized colors in Clips, PetNameTag, and RedactWindow
+                Assert(!File.ReadAllText(Path.Combine(root, "src", "System", "Clips.cs")).Contains("Color.FromArgb(212, 184, 143)"),
+                    "Clips.cs should derive pin color from theme tokens");
+                Assert(!File.ReadAllText(Path.Combine(root, "src", "Pet", "PetNameTag.cs")).Contains("Color.FromArgb(205, 22, 22, 26)"),
+                    "PetNameTag.cs should derive pill colors from theme tokens");
 
                 // CI workflow includes develop
                 string yml = File.ReadAllText(Path.Combine(root, ".github", "workflows", "build.yml"));

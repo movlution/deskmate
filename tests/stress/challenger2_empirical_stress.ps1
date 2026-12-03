@@ -1,6 +1,6 @@
 # tests/stress/challenger2_empirical_stress.ps1
 # Challenger 2 Empirical Stress Test Harness
-# Target: Glass.cs (Frost & Liquid), DockFrost.cs, and Font Resolution
+# Target: GPU GlassRecipe & CompGlass.Spec, OnGlass WCAG Contrast, DockPacer / CompGlass Audit, and Ink Font Resolution
 
 param(
     [switch]$Detailed
@@ -9,14 +9,15 @@ param(
 $ErrorActionPreference = "Continue"
 
 Write-Host "==========================================================" -ForegroundColor Cyan
-Write-Host "  CHALLENGER 2 EMPIRICAL STRESS TEST HARNESS" -ForegroundColor Cyan
+Write-Host "  CHALLENGER 2 EMPIRICAL STRESS TEST HARNESS (GPU GLASS)  " -ForegroundColor Cyan
 Write-Host "==========================================================" -ForegroundColor Cyan
 
 # 1. Load Assembly & Helpers
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.Windows.Forms
 
-$binPath = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) "bin\Release\net10.0-windows10.0.19041.0\Deskmate.dll"
+$repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$binPath = Join-Path $repoRoot "bin\Release\net10.0-windows10.0.19041.0\Deskmate.dll"
 if (-not (Test-Path $binPath)) {
     Write-Error "Deskmate.dll not found at $binPath. Run dotnet build Deskmate.csproj -c Release first."
     exit 1
@@ -25,378 +26,336 @@ if (-not (Test-Path $binPath)) {
 $assembly = [System.Reflection.Assembly]::LoadFrom($binPath)
 $islandType = $assembly.GetType("Deskmate.Island")
 $inkType = $assembly.GetType("Deskmate.Ink")
+$toneType = $assembly.GetType("Deskmate.Tone")
+$recipeType = $assembly.GetType("Deskmate.GlassRecipe")
+$kindType = $assembly.GetType("Deskmate.GlassKind")
+$compGlassType = $assembly.GetType("Deskmate.CompGlass")
 
-if (-not $islandType -or -not $inkType) {
-    Write-Error "Could not resolve Deskmate.Island or Deskmate.Ink types."
+if (-not $islandType -or -not $inkType -or -not $toneType -or -not $recipeType -or -not $kindType -or -not $compGlassType) {
+    Write-Error "Could not resolve required Deskmate types (Island, Ink, Tone, GlassRecipe, GlassKind, CompGlass)."
     exit 1
 }
 
-[void]$inkType.GetMethod("Init", [System.Reflection.BindingFlags]'Public,Static').Invoke($null, @())
+$staticFlags = [System.Reflection.BindingFlags]'Public,NonPublic,Static'
+$instFlags = [System.Reflection.BindingFlags]'Public,NonPublic,Instance'
 
-$failCount = 0
-$passCount = 0
+[void]$inkType.GetMethod("Init", $staticFlags).Invoke($null, @())
+
+$script:failCount = 0
+$script:passCount = 0
 
 function Report-Result {
     param([string]$Name, [bool]$Passed, [string]$Details = "")
     if ($Passed) {
-        $global:passCount++
+        $script:passCount++
         Write-Host " [PASS] $Name" -ForegroundColor Green
         if ($Details -and $Detailed) { Write-Host "        $Details" -ForegroundColor Gray }
     } else {
-        $global:failCount++
+        $script:failCount++
         Write-Host " [FAIL] $Name" -ForegroundColor Red
         if ($Details) { Write-Host "        $Details" -ForegroundColor Yellow }
     }
 }
 
-# --- SECTION 1: ToSrgb ROBUSTNESS & ARITHMETIC SAFETY ---
-Write-Host "`n--- 1. Testing ToSrgb Arithmetic Safety (NaN, Inf, Clamping) ---" -ForegroundColor Yellow
-
-$toSrgbMethod = $islandType.GetMethod("ToSrgb", [System.Reflection.BindingFlags]'Public,Static')
-
-# 1.1 NaN safety
-$nanThrew = $false
-$nanExType = ""
-try {
-    $res = $toSrgbMethod.Invoke($null, @([float]::NaN))
-} catch {
-    $nanThrew = $true
-    $nanExType = $_.Exception.InnerException.GetType().FullName
+function Reset-InkTheme {
+    param([bool]$Light)
+    $inkType.GetMethod("SetPack", $staticFlags).Invoke($null, [object[]]@($null))
+    $inkType.GetMethod("SetAccent", $staticFlags).Invoke($null, [object[]]@([string]$null))
+    $inkType.GetField("VeilTint", $staticFlags).SetValue($null, $null)
+    $inkType.GetMethod("Apply", $staticFlags).Invoke($null, [object[]]@([bool]$Light))
 }
 
-if ($nanThrew) {
-    Report-Result "ToSrgb(float.NaN) exception safety" $false "CRITICAL: Threw $nanExType when passed float.NaN (IndexOutOfRangeException due to unhandled NaN cast to -2147483648)"
-} else {
-    Report-Result "ToSrgb(float.NaN) exception safety" $true "Handled NaN gracefully"
-}
+$allKinds = [System.Enum]::GetValues($kindType)
+$clearKind = [System.Enum]::Parse($kindType, "Clear")
+$liquidKind = [System.Enum]::Parse($kindType, "Liquid")
+$frostKind = [System.Enum]::Parse($kindType, "Frost")
+$solidKind = [System.Enum]::Parse($kindType, "Solid")
+$calmKind = [System.Enum]::Parse($kindType, "Calm")
 
-# 1.2 Positive Infinity
-$posInfThrew = $false
-$resPosInf = 0
-try {
-    $resPosInf = $toSrgbMethod.Invoke($null, @([float]::PositiveInfinity))
-} catch {
-    $posInfThrew = $true
-}
-Report-Result "ToSrgb(float.PositiveInfinity) clamps to 255" (-not $posInfThrew -and $resPosInf -eq 255) "Value: $resPosInf"
+$blurMethod = $recipeType.GetMethod("Blur", $staticFlags)
+$tintMethod = $recipeType.GetMethod("Tint", $staticFlags)
+$tintAlphaMethod = $recipeType.GetMethod("TintAlpha", $staticFlags)
+$satMethod = $recipeType.GetMethod("Saturation", $staticFlags)
+$saturateMethod = $recipeType.GetMethod("Saturate", $staticFlags)
+$overlayMethod = $recipeType.GetMethod("Overlay", $staticFlags)
+$panelScrimMethod = $recipeType.GetMethod("PanelScrim", $staticFlags)
+$specMethod = $compGlassType.GetMethod("Spec", $staticFlags)
+$overMethod = $inkType.GetMethod("Over", $staticFlags)
+$alphaMethod = $inkType.GetMethod("A", $staticFlags, $null, [type[]]@([System.Drawing.Color], [single]), $null)
+$contrastMethod = $islandType.GetMethod("Contrast", $staticFlags)
+$onGlassMethod = $toneType.GetMethod("OnGlass", $instFlags)
 
-# 1.3 Negative Infinity
-$negInfThrew = $false
-$resNegInf = 255
-try {
-    $resNegInf = $toSrgbMethod.Invoke($null, @([float]::NegativeInfinity))
-} catch {
-    $negInfThrew = $true
-}
-Report-Result "ToSrgb(float.NegativeInfinity) clamps to 0" (-not $negInfThrew -and $resNegInf -eq 0) "Value: $resNegInf"
+# --- SECTION 1: GlassRecipe & CompGlass.Spec NUMERICAL BOUNDS ---
+Write-Host "`n--- 1. Validating GlassRecipe & CompGlass.Spec Numerical Bounds (DPI, Extreme Scale, Fade, Blur <= 28 px) ---" -ForegroundColor Yellow
 
-# 1.4 float.MinValue and float.MaxValue
-try {
-    $resMin = $toSrgbMethod.Invoke($null, @([float]::MinValue))
-    $resMax = $toSrgbMethod.Invoke($null, @([float]::MaxValue))
-    Report-Result "ToSrgb(float.MinValue/MaxValue) boundaries" ($resMin -eq 0 -and $resMax -eq 255) "Min: $resMin, Max: $resMax"
-} catch {
-    Report-Result "ToSrgb(float.MinValue/MaxValue) boundaries" $false "Threw exception: $($_.Exception.Message)"
-}
+# 1.1 Blur cap <= 28 px across every GlassKind, every surface, and extreme/zero/negative/DPI scales
+$scales = @([single]0.0, [single]-1.0, [single]-50.0, [single]0.5, [single]1.0, [single]1.25, [single]1.5, [single]1.75, [single]2.0, [single]2.5, [single]3.0, [single]10.0, [single]1000.0, [single]::MaxValue)
+$blurViolations = @()
+$blurChecks = 0
 
-
-# --- SECTION 2: ComputeFrostTint & TEXT CONTRAST HARNESS ---
-Write-Host "`n--- 2. Testing ComputeFrostTint across Extreme Wallpapers & Backdrops ---" -ForegroundColor Yellow
-
-$computeTintMethod = $islandType.GetMethod("ComputeFrostTint", [System.Reflection.BindingFlags]'NonPublic,Static')
-
-function Get-Luminance([double]$r, [double]$g, [double]$b) {
-    # Convert sRGB 0-255 to linear
-    $channels = @($r, $g, $b)
-    $lin = for ($i = 0; $i -lt 3; $i++) {
-        $c = $channels[$i] / 255.0
-        if ($c -le 0.04045) { $c / 12.92 } else { [Math]::Pow(($c + 0.055) / 1.055, 2.4) }
-    }
-    return 0.2126 * $lin[0] + 0.7152 * $lin[1] + 0.0722 * $lin[2]
-}
-
-function Get-ContrastRatio([double]$l1, [double]$l2) {
-    $lighter = [Math]::Max($l1, $l2)
-    $darker = [Math]::Min($l1, $l2)
-    return ($lighter + 0.05) / ($darker + 0.05)
-}
-
-function Test-BackdropContrast {
-    param(
-        [string]$ScenarioName,
-        [byte[]]$BackdropBgrx,
-        [int]$Len,
-        [bool]$LightMode,
-        [System.Drawing.Color]$ThemeBg,
-        [System.Drawing.Color]$TextColor,
-        [System.Drawing.Color]$SubColor,
-        [double]$MinRequiredContrast = 4.5
-    )
-
-    $tint = [float]$computeTintMethod.Invoke($null, @($BackdropBgrx, $Len, $ThemeBg, $LightMode))
-
-    # Calculate worst-case backdrop pixel within the buffer
-    $worstTextCR = 999.0
-    $worstSubCR = 999.0
-    $worstBackdropRgb = ""
-    $worstSurfaceRgb = ""
-
-    # Check each pixel in sample
-    for ($i = 0; $i -le ($Len - 4); $i += 4) {
-        $bgB = $BackdropBgrx[$i]
-        $bgG = $BackdropBgrx[$i + 1]
-        $bgR = $BackdropBgrx[$i + 2]
-
-        # Surface = alpha * ThemeBg + (1 - alpha) * Backdrop
-        # GDI+ SourceOver blending of brush Ink.A(job.Bg, frostTint) over backdrop:
-        $surfR = [Math]::Round($tint * $ThemeBg.R + (1.0 - $tint) * $bgR)
-        $surfG = [Math]::Round($tint * $ThemeBg.G + (1.0 - $tint) * $bgG)
-        $surfB = [Math]::Round($tint * $ThemeBg.B + (1.0 - $tint) * $bgB)
-
-        $surfLum = Get-Luminance $surfR $surfG $surfB
-        $textLum = Get-Luminance $TextColor.R $TextColor.G $TextColor.B
-
-        # Effective subtext on surface:
-        $subA = $SubColor.A / 255.0
-        $effSubR = [Math]::Round($subA * $SubColor.R + (1.0 - $subA) * $surfR)
-        $effSubG = [Math]::Round($subA * $SubColor.G + (1.0 - $subA) * $surfG)
-        $effSubB = [Math]::Round($subA * $SubColor.B + (1.0 - $subA) * $surfB)
-        $subLum = Get-Luminance $effSubR $effSubG $effSubB
-
-        $crText = Get-ContrastRatio $textLum $surfLum
-        $crSub = Get-ContrastRatio $subLum $surfLum
-
-        if ($crText -lt $worstTextCR) {
-            $worstTextCR = $crText
-            $worstBackdropRgb = "RGB($bgR,$bgG,$bgB)"
-            $worstSurfaceRgb = "RGB($surfR,$surfG,$surfB)"
-        }
-        if ($crSub -lt $worstSubCR) {
-            $worstSubCR = $crSub
-        }
-    }
-
-    $textPass = $worstTextCR -ge $MinRequiredContrast
-    $details = "Tint=$([Math]::Round($tint, 3)) | Worst Text CR=$([Math]::Round($worstTextCR, 2)):1 (req >= $MinRequiredContrast:1) | Worst Sub CR=$([Math]::Round($worstSubCR, 2)):1 | Backdrop=$worstBackdropRgb -> Surf=$worstSurfaceRgb"
-    Report-Result $ScenarioName $textPass $details
-    return @{ Tint = $tint; WorstTextCR = $worstTextCR; WorstSubCR = $worstSubCR; Pass = $textPass }
-}
-
-$darkBg = [System.Drawing.Color]::FromArgb(255, 0, 0, 0)
-$darkText = [System.Drawing.Color]::FromArgb(255, 245, 245, 247)
-# OnGlass Sub has alpha 189
-$darkSub = [System.Drawing.Color]::FromArgb(189, 245, 245, 247)
-
-$lightBg = [System.Drawing.Color]::FromArgb(255, 245, 245, 245)
-$lightText = [System.Drawing.Color]::FromArgb(255, 12, 12, 14)
-# OnGlass Sub has alpha 189
-$lightSub = [System.Drawing.Color]::FromArgb(189, 12, 12, 14)
-
-# 2.1 Pure White Wallpaper in Dark Mode
-$bufWhite = New-Object byte[] 256
-for ($i = 0; $i -lt 256; $i++) { $bufWhite[$i] = 255 }
-Test-BackdropContrast "Pure White Wallpaper (#FFFFFF) in Dark Mode" $bufWhite 256 $false $darkBg $darkText $darkSub 4.5
-
-# 2.2 Pure Black Wallpaper in Light Mode
-$bufBlack = New-Object byte[] 256
-for ($i = 0; $i -lt 256; $i++) { $bufBlack[$i] = 0 }
-Test-BackdropContrast "Pure Black Wallpaper (#000000) in Light Mode" $bufBlack 256 $true $lightBg $lightText $lightSub 4.5
-
-# 2.3 Split Luminance: 50% Pure White, 50% Pure Black (Dark Mode)
-$bufSplit50Dark = New-Object byte[] 256
-for ($i = 0; $i -lt 128; $i++) { $bufSplit50Dark[$i] = 255 }
-for ($i = 128; $i -lt 256; $i++) { $bufSplit50Dark[$i] = 0 }
-Test-BackdropContrast "Split 50% White / 50% Black in Dark Mode" $bufSplit50Dark 256 $false $darkBg $darkText $darkSub 4.5
-
-# 2.4 Split Luminance: 50% Pure White, 50% Pure Black (Light Mode)
-$bufSplit50Light = New-Object byte[] 256
-for ($i = 0; $i -lt 128; $i++) { $bufSplit50Light[$i] = 255 }
-for ($i = 128; $i -lt 256; $i++) { $bufSplit50Light[$i] = 0 }
-Test-BackdropContrast "Split 50% White / 50% Black in Light Mode" $bufSplit50Light 256 $true $lightBg $lightText $lightSub 4.5
-
-# 2.5 HDR White Spike: 90% Black, 10% Pure White Peak (Dark Mode)
-# In this scenario, wallpaper is mostly dark, but has a small high-luminance white window or icon
-$bufSpikeWhite = New-Object byte[] 256
-for ($i = 0; $i -lt 256; $i++) { $bufSpikeWhite[$i] = 0 }
-# Spike 4 pixels (16 bytes) at white 255
-for ($i = 0; $i -lt 16; $i++) { $bufSpikeWhite[$i] = 255 }
-Test-BackdropContrast "HDR White Spike (90% Black / 10% White) in Dark Mode" $bufSpikeWhite 256 $false $darkBg $darkText $darkSub 4.5
-
-# 2.6 HDR Black Spike: 90% White, 10% Pure Black Notch (Light Mode)
-$bufSpikeBlack = New-Object byte[] 256
-for ($i = 0; $i -lt 256; $i++) { $bufSpikeBlack[$i] = 255 }
-for ($i = 0; $i -lt 16; $i++) { $bufSpikeBlack[$i] = 0 }
-Test-BackdropContrast "HDR Black Notch (90% White / 10% Black) in Light Mode" $bufSpikeBlack 256 $true $lightBg $lightText $lightSub 4.5
-
-# 2.7 High Contrast Checkerboard Pattern (alternating pixels 0 and 255)
-$bufChecker = New-Object byte[] 256
-for ($i = 0; $i -lt 256; $i += 8) {
-    # Pixel 0 = White
-    $bufChecker[$i] = 255; $bufChecker[$i+1] = 255; $bufChecker[$i+2] = 255; $bufChecker[$i+3] = 255
-    # Pixel 1 = Black
-    $bufChecker[$i+4] = 0; $bufChecker[$i+5] = 0; $bufChecker[$i+6] = 0; $bufChecker[$i+7] = 255
-}
-Test-BackdropContrast "High Contrast Checkerboard in Dark Mode" $bufChecker 256 $false $darkBg $darkText $darkSub 4.5
-Test-BackdropContrast "High Contrast Checkerboard in Light Mode" $bufChecker 256 $true $lightBg $lightText $lightSub 4.5
-
-# 2.8 Saturated Pure Colors (Red, Green, Blue, Cyan, Yellow, Magenta)
-$pureColors = @(
-    @{ Name = "Pure Blue"; B=255; G=0; R=0 },
-    @{ Name = "Pure Green"; B=0; G=255; R=0 },
-    @{ Name = "Pure Red"; B=0; G=0; R=255 },
-    @{ Name = "Pure Cyan"; B=255; G=255; R=0 },
-    @{ Name = "Pure Yellow"; B=0; G=255; R=255 },
-    @{ Name = "Pure Magenta"; B=255; G=0; R=255 }
-)
-foreach ($c in $pureColors) {
-    $bufCol = New-Object byte[] 256
-    for ($i = 0; $i -lt 256; $i += 4) {
-        $bufCol[$i] = $c.B; $bufCol[$i+1] = $c.G; $bufCol[$i+2] = $c.R; $bufCol[$i+3] = 255
-    }
-    Test-BackdropContrast "$($c.Name) Wallpaper in Dark Mode" $bufCol 256 $false $darkBg $darkText $darkSub 4.5
-    Test-BackdropContrast "$($c.Name) Wallpaper in Light Mode" $bufCol 256 $true $lightBg $lightText $lightSub 4.5
-}
-
-
-# --- SECTION 3: DockFrost.cs AUDIT & CONTRAST TEST ---
-Write-Host "`n--- 3. Testing DockFrost.cs (Dock Frost & Liquid Shaders) ---" -ForegroundColor Yellow
-
-# Inspect DockFrost.cs directly for BaseTint hardcoding
-$dockFrostFile = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) "src\Dock\DockFrost.cs"
-$dockContent = Get-Content $dockFrostFile -Raw
-$dockUsesCompute = $dockContent.Contains("ComputeFrostTint")
-$dockHasBaseTintFill = $dockContent.Contains("Ink.A(j.Bg, BaseTint)")
-
-if (-not $dockUsesCompute -and $dockHasBaseTintFill) {
-    # Calculate what happens to Dock Frost on pure white wallpaper in dark mode:
-    # BaseTint is hardcoded at 0.42f.
-    # On White wallpaper (RGB 255, 255, 255), surface = 0.42 * 0 + 0.58 * 255 = 147.9 -> 148.
-    $dockSurfLum = Get-Luminance 148 148 148
-    $dockTextLum = Get-Luminance $darkText.R $darkText.G $darkText.B
-    $dockCR = Get-ContrastRatio $dockTextLum $dockSurfLum
-
-    Report-Result "DockFrost.cs uses adaptive ComputeFrostTint for Frost material" $false "CRITICAL DEFECT: DockFrost.cs lines 184 still hardcodes BaseTint (0.42f). On pure white wallpaper in dark mode, Dock Frost surface luminance is L=$([Math]::Round($dockSurfLum, 4)), dropping text contrast to $([Math]::Round($dockCR, 2)):1 (FAILS WCAG AA >= 4.5:1 floor!). Worker 1 only updated Glass.cs and left DockFrost.cs unhedged."
-} else {
-    Report-Result "DockFrost.cs uses adaptive ComputeFrostTint for Frost material" $true "DockFrost uses adaptive tint"
-}
-
-
-# --- SECTION 4: LiquidPass & DockFrost.Liquid EXECUTION & BUFFER SAFETY ---
-Write-Host "`n--- 4. Testing LiquidPass & DockFrost.Liquid Execution & Contrast ---" -ForegroundColor Yellow
-
-$liquidPassMethod = $islandType.GetMethod("LiquidPass", [System.Reflection.BindingFlags]'NonPublic,Static')
-
-function Test-LiquidExecution {
-    param(
-        [string]$Name,
-        [int]$W,
-        [int]$H,
-        [byte[]]$RawPixels,
-        [System.Drawing.Color]$Bg,
-        [bool]$Light,
-        [System.Drawing.Color]$TextColor,
-        [double]$MinRequiredContrast = 4.5
-    )
-
-    $bmp = New-Object System.Drawing.Bitmap($W, $H, [System.Drawing.Imaging.PixelFormat]::Format32bppRgb)
-    $threw = $false
-    $exMsg = ""
-    $minContrastFound = 999.0
-    $worstSurface = ""
-
-    try {
-        $p = [object[]]@([System.Drawing.Bitmap]$bmp, [byte[]]$RawPixels, [System.Drawing.Color]$Bg, [bool]$Light)
-        $liquidPassMethod.Invoke($null, $p)
-
-        # Inspect surface pixels to verify valid range and contrast
-        $textLum = Get-Luminance $TextColor.R $TextColor.G $TextColor.B
-        for ($y = 0; $y -lt $H; $y++) {
-            for ($x = 0; $x -lt $W; $x++) {
-                $px = $bmp.GetPixel($x, $y)
-                $surfLum = Get-Luminance $px.R $px.G $px.B
-                $cr = Get-ContrastRatio $textLum $surfLum
-                if ($cr -lt $minContrastFound) {
-                    $minContrastFound = $cr
-                    $worstSurface = "RGB($($px.R),$($px.G),$($px.B))"
+Reset-InkTheme -Light $false
+foreach ($kind in $allKinds) {
+    foreach ($panel in @($false, $true)) {
+        foreach ($bar in @($false, $true)) {
+            foreach ($scale in $scales) {
+                $blurChecks++
+                try {
+                    $b = [single]$blurMethod.Invoke($null, [object[]]@($kind, [bool]$panel, [bool]$bar, [single]$scale))
+                    $sp = $specMethod.Invoke($null, [object[]]@($kind, [bool]$panel, [single]$scale, [single]1.0, [bool]$bar))
+                    if ([single]::IsNaN($b) -or [single]::IsInfinity($b) -or $b -gt 28.0) {
+                        $blurViolations += "GlassRecipe.Blur($kind, panel=$panel, bar=$bar, scale=$scale) = $b"
+                    }
+                    if ([single]::IsNaN($sp.Blur) -or [single]::IsInfinity($sp.Blur) -or $sp.Blur -gt 28.0) {
+                        $blurViolations += "CompGlass.Spec($kind, panel=$panel, bar=$bar, scale=$scale).Blur = $($sp.Blur)"
+                    }
+                    if ([Math]::Abs($b - $sp.Blur) -gt 0.0001) {
+                        $blurViolations += "Mismatch GlassRecipe.Blur ($b) vs CompGlass.Spec.Blur ($($sp.Blur)) for $kind scale=$scale"
+                    }
+                } catch {
+                    $blurViolations += "Exception for $kind panel=$panel bar=$bar scale=$scale : $($_.Exception.Message)"
                 }
             }
         }
-    } catch {
-        $threw = $true
-        $exMsg = $_.Exception.ToString()
-    }
-
-    $bmp.Dispose()
-    $pass = (-not $threw -and $minContrastFound -ge $MinRequiredContrast)
-    $details = if ($threw) { "Exception: $exMsg" } else { "Worst Surface: $worstSurface | Min CR=$([Math]::Round($minContrastFound, 2)):1 (req >= $MinRequiredContrast:1)" }
-    Report-Result $Name $pass $details
-}
-
-# Test standard 16x16 with pure white in dark mode
-$rawWhite = New-Object byte[] (16 * 16 * 4)
-for ($i = 0; $i -lt $rawWhite.Length; $i++) { $rawWhite[$i] = 255 }
-Test-LiquidExecution "LiquidPass 16x16 White Backdrop (Dark Mode)" 16 16 $rawWhite $darkBg $false $darkText 4.5
-
-# Test standard 16x16 with pure black in light mode
-$rawBlack = New-Object byte[] (16 * 16 * 4)
-for ($i = 0; $i -lt $rawBlack.Length; $i++) { $rawBlack[$i] = 0 }
-Test-LiquidExecution "LiquidPass 16x16 Black Backdrop (Light Mode)" 16 16 $rawBlack $lightBg $true $lightText 4.5
-
-# Test minimum 4x4 dimension
-$rawMin = New-Object byte[] (4 * 4 * 4)
-for ($i = 0; $i -lt $rawMin.Length; $i++) { $rawMin[$i] = 128 }
-Test-LiquidExecution "LiquidPass 4x4 Minimum Dimension" 4 4 $rawMin $darkBg $false $darkText 4.5
-
-# Test odd dimensions: 9x7
-$rawOdd = New-Object byte[] (9 * 7 * 4)
-for ($i = 0; $i -lt $rawOdd.Length; $i++) { $rawOdd[$i] = 200 }
-Test-LiquidExecution "LiquidPass 9x7 Odd Dimensions" 9 7 $rawOdd $darkBg $false $darkText 4.5
-
-# Test HDR gradient
-$rawGrad = New-Object byte[] (32 * 16 * 4)
-for ($y = 0; $y -lt 16; $y++) {
-    for ($x = 0; $x -lt 32; $x++) {
-        $idx = ($y * 32 + $x) * 4
-        $val = [byte]([Math]::Min(255, $x * 8))
-        $rawGrad[$idx] = $val
-        $rawGrad[$idx + 1] = $val
-        $rawGrad[$idx + 2] = $val
-        $rawGrad[$idx + 3] = 255
     }
 }
-Test-LiquidExecution "LiquidPass 32x16 Gradient Backdrop" 32 16 $rawGrad $darkBg $false $darkText 4.5
+Report-Result "GlassRecipe.Blur & CompGlass.Spec.Blur stay <= 28 px across all 5 GlassKinds, surfaces, and extreme/0/negative/DPI scales ($blurChecks checks)" ($blurViolations.Count -eq 0) $(if ($blurViolations.Count -gt 0) { ($blurViolations | Select-Object -First 5) -join "; " } else { "All $blurChecks combinations finite and <= 28 px" })
 
-# Test DockFrost.Liquid method
-$dockFrostType = $assembly.GetType("Deskmate.Island+DockFrost")
-$dockLiquidMethod = $dockFrostType.GetMethod("Liquid", [System.Reflection.BindingFlags]'NonPublic,Static')
-
-if ($dockLiquidMethod) {
-    # Test Dock Liquid over white backdrop in dark mode (text=true)
-    $dockRaw = New-Object byte[] (16 * 16 * 4)
-    for ($i = 0; $i -lt $dockRaw.Length; $i++) { $dockRaw[$i] = 255 }
-    $dockDst = New-Object byte[] (16 * 16 * 4)
-    $dp = [object[]]@([byte[]]$dockRaw, [int](16*4), [int]16, [int]16, [System.Drawing.Color]$darkBg, [bool]$true, [byte[]]$dockDst)
-    $dockLiquidMethod.Invoke($null, $dp)
-
-    $dockMinCR = 999.0
-    $dockWorstSurf = ""
-    $textLum = Get-Luminance $darkText.R $darkText.G $darkText.B
-    for ($i = 0; $i -lt $dockDst.Length; $i += 4) {
-        $lum = Get-Luminance $dockDst[$i+2] $dockDst[$i+1] $dockDst[$i]
-        $cr = Get-ContrastRatio $textLum $lum
-        if ($cr -lt $dockMinCR) {
-            $dockMinCR = $cr
-            $dockWorstSurf = "RGB($($dockDst[$i+2]),$($dockDst[$i+1]),$($dockDst[$i]))"
+# 1.2 Standard DPI 100%-300% produces positive bounded blur for glass materials and 0 for Solid
+$dpiScales = @([single]1.0, [single]1.25, [single]1.5, [single]2.0, [single]2.5, [single]3.0)
+$dpiViolations = @()
+foreach ($kind in $allKinds) {
+    foreach ($panel in @($false, $true)) {
+        foreach ($bar in @($false, $true)) {
+            foreach ($s in $dpiScales) {
+                $b = [single]$blurMethod.Invoke($null, [object[]]@($kind, [bool]$panel, [bool]$bar, [single]$s))
+                if ($kind -eq $solidKind) {
+                    if ($b -ne 0.0) { $dpiViolations += "Solid blur at scale=$s must be 0 (got $b)" }
+                } else {
+                    if ($b -le 0.0 -or $b -gt 28.0) { $dpiViolations += "$kind blur at scale=$s out of (0,28] (got $b)" }
+                }
+            }
         }
     }
-    Report-Result "DockFrost.Liquid Text Pass over Pure White Backdrop" ($dockMinCR -ge 4.5) "Worst Surface: $dockWorstSurf | Min CR=$([Math]::Round($dockMinCR, 2)):1 (req >= 4.5:1)"
-} else {
-    Report-Result "DockFrost.Liquid Method Lookup" $false "Could not find Island+DockFrost.Liquid method"
+}
+Report-Result "DPI 100%-300% yields (0, 28] px blur for glass kinds and 0 px for Solid" ($dpiViolations.Count -eq 0) $(if ($dpiViolations.Count -gt 0) { ($dpiViolations | Select-Object -First 5) -join "; " } else { "Verified across 100%-300% DPI on all surfaces" })
+
+# 1.3 PositiveInfinity scale on live glass kinds clamps cleanly to 28 px without throwing
+$infViolations = @()
+foreach ($kind in @($clearKind, $liquidKind, $frostKind, $calmKind)) {
+    try {
+        $bInf = [single]$blurMethod.Invoke($null, [object[]]@($kind, [bool]$true, [bool]$false, [single]::PositiveInfinity))
+        if ($bInf -ne 28.0) { $infViolations += "$kind +Inf scale expected 28, got $bInf" }
+    } catch {
+        $infViolations += "$kind +Inf scale threw $($_.Exception.Message)"
+    }
+}
+Report-Result "GlassRecipe.Blur clamps +Infinity scale to 28 px on all glass materials" ($infViolations.Count -eq 0) $(if ($infViolations.Count -gt 0) { $infViolations -join "; " } else { "All live glass kinds clamped to 28.0 px" })
+
+# 1.4 CompGlass.Spec fade/opacity sweep (0..1) and recipe field integrity
+$fadeValues = @([single]0.0, [single]0.01, [single]0.25, [single]0.5, [single]0.75, [single]0.99, [single]1.0)
+$fadeViolations = @()
+foreach ($light in @($false, $true)) {
+    Reset-InkTheme -Light $light
+    foreach ($kind in $allKinds) {
+        foreach ($panel in @($false, $true)) {
+            foreach ($fade in $fadeValues) {
+                try {
+                    $sp = $specMethod.Invoke($null, [object[]]@($kind, [bool]$panel, [single]1.5, [single]$fade, [bool]$false))
+                    if ([Math]::Abs($sp.Opacity - $fade) -gt 0.0001) {
+                        $fadeViolations += "$kind light=$light fade=$fade opacity mismatch ($($sp.Opacity))"
+                    }
+                    if ($sp.Blur -gt 28.0 -or [single]::IsNaN($sp.Blur)) {
+                        $fadeViolations += "$kind light=$light fade=$fade invalid blur ($($sp.Blur))"
+                    }
+                    if ($sp.Saturation -lt 0.5 -or $sp.Saturation -gt 2.0) {
+                        $fadeViolations += "$kind light=$light saturation out of [0.5,2.0] ($($sp.Saturation))"
+                    }
+                } catch {
+                    $fadeViolations += "$kind light=$light fade=$fade threw $($_.Exception.Message)"
+                }
+            }
+        }
+    }
+}
+Report-Result "CompGlass.Spec fade (0..1), tint alpha, and saturation invariants across Dark & Light" ($fadeViolations.Count -eq 0) $(if ($fadeViolations.Count -gt 0) { ($fadeViolations | Select-Object -First 5) -join "; " } else { "All 140 fade/kind/theme specs valid" })
+
+# 1.5 TintAlpha ordering, Overlay, PanelScrim, and Saturate clamping bounds
+$recipeViolations = @()
+foreach ($light in @($false, $true)) {
+    foreach ($panel in @($false, $true)) {
+        foreach ($bar in @($false, $true)) {
+            $ca = [int]$tintAlphaMethod.Invoke($null, [object[]]@($clearKind, [bool]$light, [bool]$panel, [bool]$bar))
+            $la = [int]$tintAlphaMethod.Invoke($null, [object[]]@($liquidKind, [bool]$light, [bool]$panel, [bool]$bar))
+            $fa = [int]$tintAlphaMethod.Invoke($null, [object[]]@($frostKind, [bool]$light, [bool]$panel, [bool]$bar))
+            $sa = [int]$tintAlphaMethod.Invoke($null, [object[]]@($solidKind, [bool]$light, [bool]$panel, [bool]$bar))
+            if (-not ($ca -gt 0 -and $ca -lt $la -and $la -lt $fa -and $fa -lt $sa -and $sa -eq 255)) {
+                $recipeViolations += "TintAlpha order broken light=$light panel=$panel bar=$bar (C=$ca L=$la F=$fa S=$sa)"
+            }
+            foreach ($kind in $allKinds) {
+                $ov = [single]$overlayMethod.Invoke($null, [object[]]@($kind, [bool]$panel, [bool]$bar))
+                if ($ov -lt 0.0 -or $ov -gt 1.0) { $recipeViolations += "Overlay out of [0,1] for $kind ($ov)" }
+            }
+        }
+    }
+    foreach ($gpu in @($false, $true)) {
+        $clearScrim = [single]$panelScrimMethod.Invoke($null, [object[]]@($clearKind, [bool]$light, [bool]$gpu))
+        $frostScrim = [single]$panelScrimMethod.Invoke($null, [object[]]@($frostKind, [bool]$light, [bool]$gpu))
+        if ($clearScrim -le 0.0 -or $clearScrim -gt 1.0) { $recipeViolations += "Clear PanelScrim invalid ($clearScrim)" }
+        if ($frostScrim -ne 0.0) { $recipeViolations += "Frost PanelScrim must be 0 ($frostScrim)" }
+    }
+}
+foreach ($amt in @([single]-10.0, [single]0.0, [single]0.5, [single]1.62, [single]100.0)) {
+    try {
+        $satCol = $saturateMethod.Invoke($null, [object[]]@([System.Drawing.Color]::FromArgb(255, 220, 40, 120), [single]$amt))
+        if ($satCol.A -ne 255) { $recipeViolations += "Saturate($amt) altered alpha ($($satCol.A))" }
+    } catch {
+        $recipeViolations += "Saturate($amt) threw $($_.Exception.Message)"
+    }
+}
+Report-Result "GlassRecipe TintAlpha ordering, Overlay, PanelScrim, and Saturate clamping" ($recipeViolations.Count -eq 0) $(if ($recipeViolations.Count -gt 0) { ($recipeViolations | Select-Object -First 5) -join "; " } else { "All recipe bounds & ordering invariants hold" })
+
+
+# --- SECTION 2: Tone.OnGlass() CONTRAST STRESS TEST OVER GPU GLASS RECIPES ---
+Write-Host "`n--- 2. Stress-Testing Tone.OnGlass() Contrast over GlassRecipe Tints (Frost & Liquid) across Extreme Wallpapers ---" -ForegroundColor Yellow
+
+$extremeWallpapers = @(
+    @{ Name = "Pure White";    Hex = "#FFFFFF" },
+    @{ Name = "Paper Gray";    Hex = "#F5F5F5" },
+    @{ Name = "Floral White";  Hex = "#FFFAF0" },
+    @{ Name = "Light Cyan";    Hex = "#E0FFFF" },
+    @{ Name = "Cornsilk";      Hex = "#FFF8DC" },
+    @{ Name = "Pure Yellow";   Hex = "#FFFF00" },
+    @{ Name = "Pure Black";    Hex = "#000000" },
+    @{ Name = "Pure Red";      Hex = "#FF0000" },
+    @{ Name = "Pure Green";    Hex = "#00FF00" },
+    @{ Name = "Pure Blue";     Hex = "#0000FF" },
+    @{ Name = "Pure Cyan";     Hex = "#00FFFF" },
+    @{ Name = "Pure Magenta";  Hex = "#FF00FF" }
+)
+
+function Test-GlassRecipeContrast {
+    param(
+        [string]$Label,
+        $Kind,
+        [bool]$LightMode,
+        [bool]$PanelOrSheet,
+        [bool]$RequireSubAA
+    )
+
+    Reset-InkTheme -Light $LightMode
+    $veil = $inkType.GetProperty("Veil").GetValue($null)
+    $baseTone = $inkType.GetField("Base", $staticFlags).GetValue($null)
+    $glassTone = $onGlassMethod.Invoke($baseTone, @())
+
+    $tint = $tintMethod.Invoke($null, [object[]]@($Kind, $veil, [bool]$LightMode, [bool]$PanelOrSheet, [bool]$false))
+    $ovA = [single]$overlayMethod.Invoke($null, [object[]]@($Kind, [bool]$PanelOrSheet, [bool]$false))
+    $ovCol = $alphaMethod.Invoke($null, [object[]]@($veil, $ovA))
+
+    $worstTextTintCR = 999.0
+    $worstTextFullCR = 999.0
+    $worstSubTintCR = 999.0
+    $worstSubFullCR = 999.0
+    $worstWp = ""
+
+    foreach ($wp in $extremeWallpapers) {
+        $wpColor = [System.Drawing.ColorTranslator]::FromHtml($wp.Hex)
+        $tintPlate = $overMethod.Invoke($null, [object[]]@($tint, $wpColor))
+        $fullPlate = $overMethod.Invoke($null, [object[]]@($ovCol, $tintPlate))
+
+        $txtOnTint = $overMethod.Invoke($null, [object[]]@($glassTone.Text, $tintPlate))
+        $txtOnFull = $overMethod.Invoke($null, [object[]]@($glassTone.Text, $fullPlate))
+        $subOnTint = $overMethod.Invoke($null, [object[]]@($glassTone.Sub, $tintPlate))
+        $subOnFull = $overMethod.Invoke($null, [object[]]@($glassTone.Sub, $fullPlate))
+
+        $crTxtTint = [double]$contrastMethod.Invoke($null, @($txtOnTint, $tintPlate))
+        $crTxtFull = [double]$contrastMethod.Invoke($null, @($txtOnFull, $fullPlate))
+        $crSubTint = [double]$contrastMethod.Invoke($null, @($subOnTint, $tintPlate))
+        $crSubFull = [double]$contrastMethod.Invoke($null, @($subOnFull, $fullPlate))
+
+        if ($crTxtTint -lt $worstTextTintCR) {
+            $worstTextTintCR = $crTxtTint
+            $worstWp = "$($wp.Name) ($($wp.Hex))"
+        }
+        if ($crTxtFull -lt $worstTextFullCR) { $worstTextFullCR = $crTxtFull }
+        if ($crSubTint -lt $worstSubTintCR) { $worstSubTintCR = $crSubTint }
+        if ($crSubFull -lt $worstSubFullCR) { $worstSubFullCR = $crSubFull }
+    }
+
+    $passed = ($worstTextTintCR -ge 4.5 -and $worstTextFullCR -ge 4.5)
+    if ($RequireSubAA) {
+        $passed = $passed -and ($worstSubTintCR -ge 4.5 -and $worstSubFullCR -ge 4.5)
+    }
+
+    $details = "TintA=$($tint.A) | Worst=$worstWp | Text CR=$([Math]::Round($worstTextTintCR, 2)):1 (+veil $([Math]::Round($worstTextFullCR, 2)):1) | Sub CR=$([Math]::Round($worstSubTintCR, 2)):1 (+veil $([Math]::Round($worstSubFullCR, 2)):1)"
+    Report-Result $Label $passed $details
 }
 
+# 2.1 Frost & Liquid contrast sweeps across all 12 extreme wallpapers in Dark and Light modes
+Test-GlassRecipeContrast "Frost Pill (Dark Mode) Tone.OnGlass() Text & Sub >= 4.5:1 across 12 extreme wallpapers" $frostKind $false $false $true
+Test-GlassRecipeContrast "Frost Panel (Dark Mode) Tone.OnGlass() Text & Sub >= 4.5:1 across 12 extreme wallpapers" $frostKind $false $true $true
+Test-GlassRecipeContrast "Frost Pill (Light Mode) Tone.OnGlass() Text & Sub >= 4.5:1 across 12 extreme wallpapers" $frostKind $true $false $true
+Test-GlassRecipeContrast "Frost Panel (Light Mode) Tone.OnGlass() Text & Sub >= 4.5:1 across 12 extreme wallpapers" $frostKind $true $true $true
+Test-GlassRecipeContrast "Liquid Panel (Dark Mode) Tone.OnGlass() Text >= 4.5:1 across 12 extreme wallpapers" $liquidKind $false $true $false
+Test-GlassRecipeContrast "Liquid Panel (Light Mode) Tone.OnGlass() Text >= 4.5:1 across 12 extreme wallpapers" $liquidKind $true $true $false
 
-# --- SECTION 5: FONT RESOLUTION ON WINDOWS 11 ---
-Write-Host "`n--- 5. Testing Font Resolution on Windows 11 ---" -ForegroundColor Yellow
+# 2.2 Per-backdrop worst-case explicit checks (#FFFFFF, #F5F5F5, #000000, #FFFF00)
+foreach ($case in @(
+    @{ Mode = "Dark";  Light = $false; Hex = "#FFFFFF"; Kind = $frostKind;  Name = "Frost"  },
+    @{ Mode = "Dark";  Light = $false; Hex = "#F5F5F5"; Kind = $frostKind;  Name = "Frost"  },
+    @{ Mode = "Dark";  Light = $false; Hex = "#FFFF00"; Kind = $frostKind;  Name = "Frost"  },
+    @{ Mode = "Dark";  Light = $false; Hex = "#FFFFFF"; Kind = $liquidKind; Name = "Liquid" },
+    @{ Mode = "Dark";  Light = $false; Hex = "#FFFF00"; Kind = $liquidKind; Name = "Liquid" },
+    @{ Mode = "Light"; Light = $true;  Hex = "#000000"; Kind = $frostKind;  Name = "Frost"  },
+    @{ Mode = "Light"; Light = $true;  Hex = "#000000"; Kind = $liquidKind; Name = "Liquid" }
+)) {
+    Reset-InkTheme -Light $case.Light
+    $veil = $inkType.GetProperty("Veil").GetValue($null)
+    $glassTone = $onGlassMethod.Invoke($inkType.GetField("Base", $staticFlags).GetValue($null), @())
+    $sp = $specMethod.Invoke($null, [object[]]@($case.Kind, [bool]$true, [single]1.0, [single]1.0, [bool]$false))
+    $wpCol = [System.Drawing.ColorTranslator]::FromHtml($case.Hex)
+    $surface = $overMethod.Invoke($null, [object[]]@($sp.Tint, $wpCol))
+    $textComp = $overMethod.Invoke($null, [object[]]@($glassTone.Text, $surface))
+    $cr = [double]$contrastMethod.Invoke($null, @($textComp, $surface))
+    Report-Result "CompGlass.Spec($($case.Name)) $($case.Mode) over $($case.Hex) WCAG AA >= 4.5:1" ($cr -ge 4.5) "CR=$([Math]::Round($cr, 2)):1 | Tint=$($sp.Tint) | Surface=$surface"
+}
+
+# 2.3 Tone.OnGlass() alpha floor & idempotency
+Reset-InkTheme -Light $false
+$darkOnGlass = $onGlassMethod.Invoke($inkType.GetField("Base", $staticFlags).GetValue($null), @())
+$darkOnGlass2 = $onGlassMethod.Invoke($darkOnGlass, @())
+Report-Result "Tone.OnGlass() raises Sub alpha >= 240 and is idempotent" ($darkOnGlass.Sub.A -ge 240 -and $darkOnGlass.Sub.ToArgb() -eq $darkOnGlass2.Sub.ToArgb()) "Sub.A=$($darkOnGlass.Sub.A)"
+
+
+# --- SECTION 3: DockFrost.cs & CompGlass.cs ARCHITECTURE & ZERO-IDLE-CPU AUDIT ---
+Write-Host "`n--- 3. Auditing src/Dock/DockFrost.cs, src/Glass/CompGlass.cs, and src/Glass/Glass.cs ---" -ForegroundColor Yellow
+
+$dockFrostFile = Join-Path $repoRoot "src\Dock\DockFrost.cs"
+$compGlassFile = Join-Path $repoRoot "src\Glass\CompGlass.cs"
+$glassFile = Join-Path $repoRoot "src\Glass\Glass.cs"
+$glassKindFile = Join-Path $repoRoot "src\Glass\GlassKind.cs"
+
+$dockFrostSrc = Get-Content $dockFrostFile -Raw
+$compGlassSrc = Get-Content $compGlassFile -Raw
+$glassSrc = Get-Content $glassFile -Raw
+$glassKindSrc = Get-Content $glassKindFile -Raw
+
+Report-Result "DockFrost.cs contains NO CPU StretchBlt / BoxBlur / CopyFromScreen / LockBits" (-not ($dockFrostSrc -match 'StretchBlt|BoxBlur|CopyFromScreen|LockBits|BaseTint')) "Verified clean GPU-first pacer file"
+Report-Result "DockFrost.cs removes legacy class DockFrost and keeps DockPacer" ((-not ($dockFrostSrc -match 'class\s+DockFrost')) -and ($dockFrostSrc -match 'class\s+DockPacer')) "Legacy CPU DockFrost removed; DockPacer present"
+Report-Result "DockPacer blocks on wake.WaitOne() for 0% CPU when idle" (($dockFrostSrc -match 'AutoResetEvent\s+wake') -and ($dockFrostSrc -match 'wake\.WaitOne\(\)')) "Idle frame driver sleeps on AutoResetEvent without polling"
+
+$removedTypes = @("Deskmate.Island+DockFrost", "Deskmate.WallBackdrop", "Deskmate.FrostJob")
+$lingeringTypes = @($removedTypes | Where-Object { $null -ne $assembly.GetType($_) })
+Report-Result "Compiled assembly contains NO legacy CPU frost classes (DockFrost/WallBackdrop/FrostJob)" ($lingeringTypes.Count -eq 0) $(if ($lingeringTypes.Count -gt 0) { "Found lingering types: $($lingeringTypes -join ', ')" } else { "All legacy CPU frost classes absent from Deskmate.dll" })
+
+Report-Result "CompGlass.cs contains NO CPU StretchBlt / BoxBlur / CopyFromScreen" (-not ($compGlassSrc -match 'StretchBlt|BoxBlur|CopyFromScreen')) "CompGlass runs purely on Windows.UI.Composition GPU pipeline"
+Report-Result "CompGlass.cs enforces <= 28 px GPU blur ceiling in CompBackdrop.Sync" ($compGlassSrc -match 'Math\.Min\(28f,\s*spec\.Blur\)') "Found Math.Min(28f, spec.Blur) guard in CompGlass.cs"
+Report-Result "GlassKind.cs enforces <= 28 px GPU blur ceiling in GlassRecipe.Blur" ($glassKindSrc -match 'Math\.Min\(28f,\s*px\s*\*\s*scale\)') "Found Math.Min(28f, px * scale) guard in GlassKind.cs"
+Report-Result "CompGlass.cs uses GPU CompositionEffectFactory & CreateBackdropBrush" (($compGlassSrc -match 'CreateBackdropBrush') -and ($compGlassSrc -match 'CLSID_GaussianBlur') -and ($compGlassSrc -match 'CreateEffectFactory')) "GPU D2D GaussianBlur + BackdropBrush verified"
+Report-Result "Glass.cs contains NO CPU StretchBlt / FrostLoop / BoxBlur and wires CompGlass.Spec" ((-not ($glassSrc -match 'StretchBlt|FrostLoop|BoxBlur')) -and ($glassSrc -match 'CompGlass\.Spec\(Kind')) "Island uses GPU CompGlass.Spec(Kind, ...)"
+
+
+# --- SECTION 4: FONT RESOLUTION ON WINDOWS 11 ---
+Write-Host "`n--- 4. Testing Font Resolution on Windows 11 ---" -ForegroundColor Yellow
 
 $fc = New-Object System.Drawing.Text.InstalledFontCollection
 $installed = @{}
@@ -456,7 +415,7 @@ if ($isWin11) {
 
 # --- SUMMARY ---
 Write-Host "`n==========================================================" -ForegroundColor Cyan
-Write-Host "  TEST SUMMARY: $passCount PASSED, $failCount FAILED" -ForegroundColor $(if ($failCount -eq 0) { "Green" } else { "Red" })
+Write-Host "  TEST SUMMARY: $script:passCount PASSED, $script:failCount FAILED" -ForegroundColor $(if ($script:failCount -eq 0) { "Green" } else { "Red" })
 Write-Host "==========================================================" -ForegroundColor Cyan
 
-exit $failCount
+exit $script:failCount
