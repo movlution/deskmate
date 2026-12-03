@@ -641,8 +641,9 @@ namespace Deskmate
                 if (imgClip.Width > 0 && imgClip.Height > 0)
                 {
                     int sq = Math.Max(8, (int)Math.Round(10f * Ui));
-                    Color c1 = Ink.Light ? Color.FromArgb(255, 242, 242, 245) : Color.FromArgb(255, 26, 26, 30);
-                    Color c2 = Ink.Light ? Color.FromArgb(255, 230, 230, 236) : Color.FromArgb(255, 34, 34, 40);
+                    // Two steps of the viewport surface: quiet on Paper and Night, still readable as a pattern in High Contrast
+                    Color c1 = KitInk.Side;
+                    Color c2 = Ink.Mix(KitInk.Side, KitInk.Text, Ink.HighContrast ? 0.18f : Ink.Light ? 0.05f : 0.06f);
                     SkiaKit.DrawCheckerboard(g, imgClip, sq, c1, c2);
                 }
 
@@ -731,12 +732,12 @@ namespace Deskmate
         void PaintCropOverlay(Graphics g, Rectangle crop)
         {
             var r = ToScreen(crop);
-            SkiaKit.DrawDimCutout(g, canvas, r, Color.FromArgb(150, 0, 0, 0));
+            SkiaKit.DrawDimCutout(g, canvas, r, Ink.Scrim(150));
 
             // Rule-of-thirds gridlines
             if (r.Width > 24 && r.Height > 24)
             {
-                var gc = Color.FromArgb(110, 255, 255, 255);
+                var gc = Ink.Sheen(110);
                 float x1 = r.X + r.Width / 3f, x2 = r.X + r.Width * 2f / 3f;
                 float y1 = r.Y + r.Height / 3f, y2 = r.Y + r.Height * 2f / 3f;
                 SkiaKit.DrawLine(g, gc, 1f, x1, r.Y, x1, r.Bottom);
@@ -745,7 +746,7 @@ namespace Deskmate
                 SkiaKit.DrawLine(g, gc, 1f, r.X, y2, r.Right, y2);
             }
 
-            SkiaKit.DrawPlateBox(g, r, 0f, Color.Empty, Color.White, 1.5f * Ui);
+            SkiaKit.DrawPlateBox(g, r, 0f, Color.Empty, MarkFace, 1.5f * Ui);
 
             // 8 draggable handles
             var handles = GetRectHandles(r);
@@ -759,8 +760,8 @@ namespace Deskmate
             float px = Math.Max(viewport.X + 4, Math.Min(viewport.Right - pw - 4, r.X + 6f * Ui));
             float py = r.Y - ph - 6f * Ui >= viewport.Y + 4 ? r.Y - ph - 6f * Ui : r.Y + 6f * Ui;
             var pill = new RectangleF(px, py, pw, ph);
-            SkiaKit.DrawSquircleBox(g, pill, ph / 2f, Color.FromArgb(205, 16, 16, 20));
-            TextRenderer.DrawText(g, size, f, Rectangle.Round(pill), Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+            SkiaKit.DrawSquircleBox(g, pill, ph / 2f, MarkShade(215));
+            TextRenderer.DrawText(g, size, f, Rectangle.Round(pill), MarkFace, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
         }
 
         void PaintSelectionOverlay(Graphics g, Edit e)
@@ -768,8 +769,8 @@ namespace Deskmate
             if (e.Kind == EditKind.Line || e.Kind == EditKind.Arrow)
             {
                 PointF sa = ToScreen(e.A), sb = ToScreen(e.B);
-                SkiaKit.DrawDashedLine(g, sa, sb, Color.FromArgb(140, 0, 0, 0), 3f * Ui, 5f * Ui, 4f * Ui);
-                SkiaKit.DrawDashedLine(g, sa, sb, Color.White, 1.5f * Ui, 5f * Ui, 4f * Ui);
+                SkiaKit.DrawDashedLine(g, sa, sb, MarkShade(140), 3f * Ui, 5f * Ui, 4f * Ui);
+                SkiaKit.DrawDashedLine(g, sa, sb, MarkFace, 1.5f * Ui, 5f * Ui, 4f * Ui);
                 DrawHandles(g, new[] { sa, sb });
                 return;
             }
@@ -777,8 +778,8 @@ namespace Deskmate
             RectangleF imgBounds = GetEditBounds(e);
             if (imgBounds.Width < 1 && imgBounds.Height < 1) return;
             var r = ToScreen(imgBounds);
-            SkiaKit.DrawDashedRect(g, r, Color.FromArgb(130, 0, 0, 0), 2.5f * Ui, 5f * Ui, 4f * Ui);
-            SkiaKit.DrawDashedRect(g, r, Color.White, 1.4f * Ui, 5f * Ui, 4f * Ui);
+            SkiaKit.DrawDashedRect(g, r, MarkShade(130), 2.5f * Ui, 5f * Ui, 4f * Ui);
+            SkiaKit.DrawDashedRect(g, r, MarkFace, 1.4f * Ui, 5f * Ui, 4f * Ui);
             var all = GetRectHandles(r);
             if (e.Kind == EditKind.Rect || e.Kind == EditKind.Ellipse || e.Kind == EditKind.Redact)
                 DrawHandles(g, all);
@@ -789,13 +790,19 @@ namespace Deskmate
         void DrawHandles(Graphics g, PointF[] pts)
         {
             float hs = 8f * Ui;
-            Color edge = Color.FromArgb(220, 24, 24, 30);
+            Color face = MarkFace, edge = MarkShade(220);
             for (int i = 0; i < pts.Length; i++)
             {
                 var hr = new RectangleF(pts[i].X - hs / 2f, pts[i].Y - hs / 2f, hs, hs);
-                SkiaKit.DrawEllipseBox(g, hr, Color.White, edge, 1.4f * Ui);
+                SkiaKit.DrawEllipseBox(g, hr, face, edge, 1.4f * Ui);
             }
         }
+
+        // Edit marks drawn over the user's image: a light face on a shade halo stays visible on bright and dark
+        // pixels alike (pill text >= 4.5:1 on its shade). High Contrast swaps to the system Window/WindowText pair.
+        static Color MarkFace { get { return Ink.HighContrast ? SystemColors.Window : Ink.Sheen(255); } }
+
+        static Color MarkShade(int alpha) { return Ink.HighContrast ? SystemColors.WindowText : Ink.Scrim(alpha); }
 
         static PointF[] GetRectHandles(RectangleF r)
         {

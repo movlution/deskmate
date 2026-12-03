@@ -427,7 +427,9 @@ namespace Deskmate
                 p.FillRound(b, Ink.RadiusControl, fill);
                 p.TextCenter(Lang.T("Edit"), Ink.Semi(11.5f), p.T.Text, b.X + b.Width / 2, b.Y + b.Height / 2);
             }
-            Color pin = p.T.IsDark ? Color.FromArgb(212, 184, 143) : Color.FromArgb(146, 110, 72);
+            // Brass pin: theme ink warmed by the apricot effect token, so it follows Paper, Night and High Contrast
+            Color pin = Ink.HighContrast ? p.T.Text
+                : Ink.Mix(Color.FromArgb(255, p.T.Bg), Ink.Mix(p.T.Text, Ink.FxApricot, 0.35f), p.T.IsDark ? 0.62f : 0.78f);
             p.FillRound(new RectangleF(card.X + 16, cableY - 3, 5, card.Y - cableY + 10), 2, pin);
             p.FillRound(new RectangleF(card.Right - 21, cableY - 3, 5, card.Y - cableY + 10), 2, pin);
             p.Text(Fmt.Hm(item.Utc.ToLocalTime()), Ink.Small(11f), p.T.Sub, card.X + card.Width / 2, card.Bottom + 14,

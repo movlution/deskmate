@@ -64,6 +64,8 @@ namespace Deskmate
             float scale;
             int w, h, x = int.MinValue, y = int.MinValue;
             bool visible;
+            // Theme the cached pill was baked with, so a Paper/Night/High Contrast switch rebakes it
+            int inkKey;
 
             // For the passive check: the drawn pill and whether it is on screen
             internal Size TagSize { get { return new Size(w, h); } }
@@ -103,7 +105,8 @@ namespace Deskmate
             // centerX, bottom: screen px of the spot just above the pet's head
             public void Put(string text, float scale, int centerX, int bottom, Form owner)
             {
-                bool art = text != this.text || scale != this.scale || memDC == IntPtr.Zero;
+                int key = InkKey();
+                bool art = text != this.text || scale != this.scale || key != inkKey || memDC == IntPtr.Zero;
                 if (art) Build(text, scale);
                 if (memDC == IntPtr.Zero) return;
                 int nx = centerX - w / 2, ny = bottom - h;
@@ -133,6 +136,7 @@ namespace Deskmate
                 Free();
                 this.text = text;
                 this.scale = scale;
+                inkKey = InkKey();
                 Font font = Ink.Semi(11f * scale);
                 using (var sf = new StringFormat(StringFormat.GenericTypographic) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap })
                 {
@@ -159,10 +163,10 @@ namespace Deskmate
                                 path.AddArc(0.5f, 0.5f, r * 2, r * 2, 90, 180);
                                 path.AddArc(w - 1.5f - r * 2, 0.5f, r * 2, r * 2, 270, 180);
                                 path.CloseFigure();
-                                g.FillPath(KitInk.BrushOf(Color.FromArgb(205, 22, 22, 26)), path);
-                                g.DrawPath(KitInk.PenOf(Color.FromArgb(60, 255, 255, 255), 1f), path);
+                                g.FillPath(KitInk.BrushOf(Face()), path);
+                                g.DrawPath(KitInk.PenOf(Rim(), 1f), path);
                             }
-                            g.DrawString(text, font, KitInk.BrushOf(Color.White), new RectangleF(0, 0, w, h), sf);
+                            g.DrawString(text, font, KitInk.BrushOf(KitInk.Text), new RectangleF(0, 0, w, h), sf);
                         }
                         hbmp = bmp.GetHbitmap(Color.FromArgb(0));
                     }
@@ -172,6 +176,14 @@ namespace Deskmate
                 Native.ReleaseDC(IntPtr.Zero, screen);
                 oldBmp = Native.SelectObject(memDC, hbmp);
             }
+
+            // Pill sits over any wallpaper: the theme surface at 80% keeps theme text above 4.5:1 on white
+            // and black desktops alike. High Contrast goes fully opaque with a WindowText rim.
+            static Color Face() { return Ink.HighContrast ? KitInk.Window : Color.FromArgb(205, KitInk.Window); }
+
+            static Color Rim() { return Ink.HighContrast ? KitInk.Text : Color.FromArgb(60, KitInk.Text); }
+
+            static int InkKey() { return Face().ToArgb() * 31 ^ KitInk.Text.ToArgb(); }
 
             void Free()
             {

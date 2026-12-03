@@ -75,6 +75,13 @@ namespace Deskmate
             if (Visible) Hook(); else Unhook();
         }
 
+        // Disposed while still shown (window closed with the list open): the filter must not outlive the control
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) Unhook();
+            base.Dispose(disposing);
+        }
+
         public CitySuggest(float ui)
         {
             this.ui = ui;
