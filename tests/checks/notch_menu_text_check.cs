@@ -19,8 +19,6 @@ namespace Deskmate
             using (new Ink.LayoutText(true))
             try
             {
-                Anim.Reduced = false;
-
                 CheckPanelMenuHeightStability();
                 CheckSegmentHeightStability();
                 CheckControlAndOriginSnapping();
@@ -44,6 +42,8 @@ namespace Deskmate
         static Island SetupIsland(float scale)
         {
             var isle = new Island();
+            // Island reads the Windows motion preference during construction.
+            Anim.Reduced = false;
             Call(isle, "SetPlace", 0);
             Field("monitorPx").SetValue(isle, new Rectangle(0, 0, 1920, 1080));
             Field("monitorWorkPx").SetValue(isle, new Rectangle(0, 0, 1920, 1080));
