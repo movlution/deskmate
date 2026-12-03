@@ -47,6 +47,10 @@ Describe "Feature 24: Quest-Driven Deep Work & Top-3 Daily Priorities" {
 
             # Fresh Island instance reading from settings.ini
             $isle2 = [Activator]::CreateInstance($islandType)
+            # The 3/3 celebration is skipped under reduced motion; CI runners report Windows animations off
+            $reducedField = (Get-DeskmateType "Anim").GetField("Reduced", $flags)
+            $reducedBefore = $reducedField.GetValue($null)
+            $reducedField.SetValue($null, $false)
             try {
                 Assert-Equal $isle2.PriorityCount 3 "Fresh Island should reload 3 priorities"
                 $t0 = ""; $d0 = $false
@@ -73,6 +77,7 @@ Describe "Feature 24: Quest-Driven Deep Work & Top-3 Daily Priorities" {
                 $isle2.RemovePriority(1)
                 Assert-Equal $isle2.PriorityCount 2 "RemovePriority should reduce count to 2"
             } finally {
+                $reducedField.SetValue($null, $reducedBefore)
                 $isle2.Dispose()
             }
 

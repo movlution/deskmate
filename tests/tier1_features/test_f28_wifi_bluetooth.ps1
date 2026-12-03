@@ -72,6 +72,14 @@ public static class F28BtHelper {
         return $count
     }
 
+    # Live radio checks need a Wi-Fi adapter and the WLAN service; hosted CI runners have neither
+    function Test-LiveWifi {
+        $svc = Get-Service -Name WlanSvc -ErrorAction SilentlyContinue
+        if (-not $svc -or $svc.Status -ne 'Running') { return $false }
+        $wlan = @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object { $_.PhysicalMediaType -match '802\.11' })
+        return $wlan.Count -gt 0
+    }
+
     function Get-HitIds($qs) {
         $hitsList = $qsType.GetField("hits", $flags).GetValue($qs)
         $ids = @()
@@ -192,6 +200,12 @@ public static class Program {
             return
         }
 
+        if (-not (Test-LiveWifi)) {
+            # No adapter: the scan must still end in a clean status instead of throwing
+            Assert-True (@("NoAdapter", "Failed", "RadioOff") -contains $scanSt.ToString()) "Without Wi-Fi hardware ScanAndWait must report NoAdapter, Failed or RadioOff (got $scanSt)"
+            return
+        }
+
         Assert-Equal $scanSt.ToString() "Ok" "Wifi.ScanAndWait(4000) should return Ok on live machine"
 
         $outArgs = [object[]]@($null)
@@ -228,7 +242,9 @@ public static class Program {
         $hasBt = $radioType.GetField("HasBluetooth", $flags).GetValue($rs)
         Assert-True ($hasWifi -is [bool]) "HasWifi must be boolean"
         Assert-True ($hasBt -is [bool]) "HasBluetooth must be boolean"
-        Assert-True $hasWifi "Live machine should report HasWifi = true"
+        if (Test-LiveWifi) {
+            Assert-True $hasWifi "Live machine should report HasWifi = true"
+        }
     }
 
     It "3. BtScanner StartScan/StopScan/Dispose lifecycle reports status cleanly without throwing" {

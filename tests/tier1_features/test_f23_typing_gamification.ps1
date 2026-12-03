@@ -115,6 +115,10 @@ Describe "Feature 23: Typing Combo Gamification & Settings" {
 
         It "2. Overdrive / Fever Mode activates at Tier 5+, triggers EdgeMoving, and renders DrawCombo + DrawEdgeLight" {
             $isle = [Activator]::CreateInstance($islandType)
+            # Fever edge light is off under reduced motion; CI runners report Windows animations off
+            $reducedField = (Get-DeskmateType "Anim").GetField("Reduced", $flags)
+            $reducedBefore = $reducedField.GetValue($null)
+            $reducedField.SetValue($null, $false)
             try {
                 $settingsField = $islandType.GetField("settings", $flags)
                 $s = $settingsField.GetValue($isle)
@@ -174,6 +178,7 @@ Describe "Feature 23: Typing Combo Gamification & Settings" {
                 }
             }
             finally {
+                $reducedField.SetValue($null, $reducedBefore)
                 $isle.Dispose()
             }
         }
