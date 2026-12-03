@@ -465,7 +465,7 @@ namespace Deskmate
                     if (cardBackdrop != null) cardBackdrop.HideBackdrop();
                     return;
                 }
-                if (cardBackdrop == null) cardBackdrop = new CompGlass.CompBackdrop();
+                if (cardBackdrop == null) cardBackdrop = new CompGlass.CompBackdrop { PassInput = true };
                 GlassKind kind = isle != null ? isle.Kind : GlassKind.Frost;
                 var spec = CompGlass.Spec(kind, true, scale, fade);
                 cardPills[0] = new CompGlass.PillSpec(0.5f * scale, 0.5f * scale, cw - scale, ch - scale, 16f * scale);

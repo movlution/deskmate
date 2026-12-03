@@ -800,7 +800,7 @@ namespace Deskmate
                     if (sheetBackdrop != null) sheetBackdrop.HideBackdrop();
                     return;
                 }
-                if (sheetBackdrop == null) sheetBackdrop = new CompGlass.CompBackdrop();
+                if (sheetBackdrop == null) sheetBackdrop = new CompGlass.CompBackdrop { PassInput = true };
                 GlassKind kind = isle != null ? isle.Kind : GlassKind.Frost;
                 var spec = CompGlass.Spec(kind, true, scale, fade);
                 int ww = cw, hh = ch;

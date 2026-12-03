@@ -642,7 +642,8 @@ namespace Deskmate
                 }
                 switch (id)
                 {
-                    case "clear": ClearAllFx(); isle.RemoveNotifs(new List<NotifItem>(list)); NotifSource.ClearAll(false); break;
+                    // Only what this panel lists; hidden or critical apps keep their toasts
+                    case "clear": ClearAllFx(); isle.RemoveNotifs(new List<NotifItem>(list)); break;
                     case "prev": month--; break;
                     case "next": month++; break;
                     case "today": month = 0; break;

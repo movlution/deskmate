@@ -729,7 +729,13 @@ namespace Deskmate
                     shown = want;
                     Native.ShowWindow(Handle, want ? Native.SW_SHOWNOACTIVATE : Native.SW_HIDE);
                     if (want) { drawnSig = ""; Render(); }
-                    else { CloseCard(); if (dockBackdrop != null) dockBackdrop.HideBackdrop(); }
+                    else
+                    {
+                        CloseCard();
+                        // An open sheet would hang over the hidden dock; SheetDone arms the retract timer, which a hidden dock does not need
+                        if (sheet != null) { SheetDone(sheet); hideLater.Stop(); }
+                        if (dockBackdrop != null) dockBackdrop.HideBackdrop();
+                    }
                 }
                 if (!shown) return;
                 if (hold && (!wantShown || !wasHeld || !wasShown))

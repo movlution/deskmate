@@ -46,14 +46,17 @@ namespace Deskmate
         {
             if (!Visible) return false;
             if (m.Msg != 0x0201 && m.Msg != 0x0204 && m.Msg != 0x0207) return false;
-            return OutsidePress(ScreenOf(m.LParam));
+            return OutsidePress(ScreenOf(ref m));
         }
 
-        // Screen point carried by a mouse message: low word x, high word y, signed
-        static Point ScreenOf(IntPtr l)
+        // Button-down lParam is in the target window's client space, so map it to the screen;
+        // a native child WinForms does not own falls back to the cursor position
+        static Point ScreenOf(ref Message m)
         {
-            int v = l.ToInt32();
-            return new Point((short)(v & 0xFFFF), (short)((v >> 16) & 0xFFFF));
+            long v = m.LParam.ToInt64();
+            var client = new Point((short)(v & 0xFFFF), (short)((v >> 16) & 0xFFFF));
+            var target = Control.FromHandle(m.HWnd);
+            return target != null && !target.IsDisposed ? target.PointToScreen(client) : Control.MousePosition;
         }
 
         // True when the press landed outside both the list and the box it belongs to

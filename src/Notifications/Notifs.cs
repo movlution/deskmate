@@ -176,34 +176,55 @@ namespace Deskmate
         }
 
         // Everything the database holds, not just what a page happens to show
+        static readonly object clearGate = new object();
         static readonly List<NotifItem> clearing = new List<NotifItem>();
-        static bool clearingAll;
+        static readonly Queue<bool?> clearQueue = new Queue<bool?>();
+        static bool clearWorker;
 
+        // A request made while another runs is queued for the same worker, never dropped
         public static void ClearAll(bool? chatOnly = null)
         {
-            if (clearingAll) return;
-            clearingAll = true;
-            ThreadPool.QueueUserWorkItem(delegate
+            lock (clearGate)
             {
-                var all = new List<NotifItem>();
+                if (!clearQueue.Contains(chatOnly)) clearQueue.Enqueue(chatOnly);
+                if (clearWorker) return;
+                clearWorker = true;
+            }
+            ThreadPool.QueueUserWorkItem(delegate { DrainClears(); });
+        }
+
+        static void DrainClears()
+        {
+            while (true)
+            {
+                bool? chatOnly;
+                lock (clearGate)
+                {
+                    if (clearQueue.Count == 0)
+                    {
+                        // Dismissed set covers these from here on
+                        clearing.Clear();
+                        clearWorker = false;
+                        return;
+                    }
+                    chatOnly = clearQueue.Dequeue();
+                }
                 try
                 {
                     // Unfiltered: this must reach past the page limit
-                    all = ReadDb();
+                    var all = ReadDb();
                     if (chatOnly.HasValue) all = all.FindAll(n => n.Chat == chatOnly.Value);
-                    lock (clearing) { clearing.Clear(); clearing.AddRange(all); }
+                    lock (clearGate) clearing.AddRange(all);
                     Dismiss(all);
                 }
                 catch (Exception ex) { Log.Write("notif clear all: " + ex.Message); }
-                finally { clearingAll = false; }
-            });
+            }
         }
 
         // Read() runs on the notif thread and drops what ClearAll just covered
         static void SkipClearing(List<NotifItem> list)
         {
-            if (!clearingAll) return;
-            lock (clearing)
+            lock (clearGate)
             {
                 if (clearing.Count == 0) return;
                 var done = new HashSet<uint>();

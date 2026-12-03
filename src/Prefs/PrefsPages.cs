@@ -461,7 +461,7 @@ namespace Deskmate
                                     RefreshContent();
                                 })));
                             add(Row(Lang.T("Akses notifikasi Windows"), readable ? Lang.T("Notifikasi Windows terbaca") : Lang.T("Tidak terbaca. Buka Pengaturan Windows › Privasi › Notifikasi dan izinkan"),
-                                readable ? null : Button(Lang.T("Buka pengaturan Windows"), false, delegate { try { Process.Start("ms-settings:privacy-notifications"); } catch (Exception ex) { Log.Write("ms-settings: " + ex.Message); } })));
+                                readable ? null : Button(Lang.T("Buka pengaturan Windows"), false, delegate { try { Process.Start(new ProcessStartInfo("ms-settings:privacy-notifications") { UseShellExecute = true }); } catch (Exception ex) { Log.Write("ms-settings: " + ex.Message); } })));
                             add(Row(Lang.T("Tetap dari Windows"), Lang.T("Keamanan, pembaruan, alarm, dan pesan sistem. Aplikasi yang memutar bunyinya sendiri, seperti WhatsApp dan Discord, tetap berbunyi."), null));
                             add(Row(Lang.T("Bunyi notifikasi Deskmate"), Lang.T("Satu bunyi sistem Windows saat notifikasi benar-benar tampil"), Switch("notif.chime", false, null)));
                         }
@@ -483,7 +483,7 @@ namespace Deskmate
                         }
                         var doubled = indexing || allBanners ? new List<string>() : island.DoubledApps();
                         if (deskmateBanner && doubled.Count > 0)
-                            add(Row(Lang.T("Banner Windows masih nyala"), string.Join(", ", doubled.ToArray()), Button(Lang.T("Buka pengaturan Windows"), false, delegate { try { Process.Start("ms-settings:notifications"); } catch (Exception ex) { Log.Write("ms-settings: " + ex.Message); } })));
+                            add(Row(Lang.T("Banner Windows masih nyala"), string.Join(", ", doubled.ToArray()), Button(Lang.T("Buka pengaturan Windows"), false, delegate { try { Process.Start(new ProcessStartInfo("ms-settings:notifications") { UseShellExecute = true }); } catch (Exception ex) { Log.Write("ms-settings: " + ex.Message); } })));
                         add(ListRow(Lang.T("Aplikasi chat tambahan"), Lang.T("Nama aplikasi dipisah koma, Enter menyimpan"), "notif.apps", "Element, Zalo"));
                         string share = settings.Get("share.mode", "auto");
                         add(Row(Lang.T("Mode berbagi layar"), Lang.T("Zoom, Meet, Teams: isi pesan disamarkan saat berbagi layar"),

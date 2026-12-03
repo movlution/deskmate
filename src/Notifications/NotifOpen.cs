@@ -31,8 +31,19 @@ namespace Deskmate
         [DllImport("winsqlite3.dll")] static extern int sqlite3_finalize(IntPtr stmt);
 
         static readonly Dictionary<string, Guid?> activators = new Dictionary<string, Guid?>();
-        // Schemes a toast must not reach through Deskmate
-        static readonly string[] BlockedSchemes = { "file", "ms-msdt", "search-ms", "search", "shell", "javascript", "vbscript", "ms-officecmd", "ms-appinstaller" };
+        // Explicit URI scheme allowlist for toast protocol activation
+        static readonly HashSet<string> AllowedSchemes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "https", "http", "mailto",
+            "whatsapp", "tg", "slack", "discord", "msteams", "ms-teams",
+            "zoommtg", "signal", "line", "viber", "skype", "element",
+            "notion", "todoist", "obsidian", "vscode", "ms-settings"
+        };
+
+        internal static bool IsAllowedUriScheme(string scheme)
+        {
+            return !string.IsNullOrEmpty(scheme) && AllowedSchemes.Contains(scheme);
+        }
 
         // True when the app got the click itself
         public static bool Open(NotifItem item)
@@ -71,7 +82,7 @@ namespace Deskmate
         static bool OpenUri(string uri)
         {
             Uri u;
-            if (!Uri.TryCreate(uri, UriKind.Absolute, out u) || Array.IndexOf(BlockedSchemes, u.Scheme.ToLowerInvariant()) >= 0) return false;
+            if (!Uri.TryCreate(uri, UriKind.Absolute, out u) || !IsAllowedUriScheme(u.Scheme)) return false;
             try { Process.Start(new ProcessStartInfo(u.AbsoluteUri) { UseShellExecute = true }); return true; }
             catch (Exception ex) { Log.Write("notif uri: " + ex.Message); return false; }
         }
