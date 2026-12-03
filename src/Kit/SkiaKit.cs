@@ -48,6 +48,15 @@ namespace Deskmate
         [ThreadStatic] static int dotBrushGen;
         [ThreadStatic] static ScratchBuffer scratch;
         [ThreadStatic] static bool scratchBusy;
+        // Second per-thread buffer for re-entrant renders (a draw callback that renders again) and frames past the
+        // main scratch limit (4K/multi-monitor sheets). Released after TrimWindow renders without being needed.
+        [ThreadStatic] static ScratchBuffer spare;
+        [ThreadStatic] static bool spareBusy;
+        [ThreadStatic] static int spareIdle;
+        const int ScratchMaxW = 2048, ScratchMaxH = 1280;
+        const int SpareMaxW = 7680, SpareMaxH = 4320;
+        // Renders per shrink check: a buffer sized for one huge frame drops back to what recent frames used.
+        const int TrimWindow = 900;
         [ThreadStatic] static SKPaint sharedFillPaint;
         [ThreadStatic] static SKPaint sharedStrokePaint;
         [ThreadStatic] static SKPathBuilder sharedPathBuilder;
@@ -58,6 +67,8 @@ namespace Deskmate
             public Bitmap Bmp;
             public SKSurface Surface;
             public int W, H;
+            // Largest request since the last shrink check, and renders counted toward it
+            public int PeakW, PeakH, Uses;
 
             public unsafe ScratchBuffer(int w, int h)
             {
@@ -219,7 +230,9 @@ namespace Deskmate
             dotGen++;
             if (checkerTile != null) { checkerTile.Dispose(); checkerTile = null; }
             checkerTileKey = 0;
-            if (scratch != null) { scratch.Dispose(); scratch = null; }
+            if (scratch != null && !scratchBusy) { scratch.Dispose(); scratch = null; }
+            if (spare != null && !spareBusy) { spare.Dispose(); spare = null; }
+            spareIdle = 0;
             if (sharedFillPaint != null) { sharedFillPaint.Dispose(); sharedFillPaint = null; }
             if (sharedStrokePaint != null) { sharedStrokePaint.Dispose(); sharedStrokePaint = null; }
             if (sharedPathBuilder != null) { sharedPathBuilder.Dispose(); sharedPathBuilder = null; }
@@ -406,15 +419,45 @@ namespace Deskmate
             });
         }
 
-        static ScratchBuffer AcquireScratch(int w, int h)
+        // Releases this thread's scratch buffers when idle (e.g. after a large sheet closes or on low-memory/session events).
+        // Safe to call any time on the painting thread: a buffer in use is kept.
+        internal static void TrimScratch()
         {
-            var sb = scratch;
+            if (scratch != null && !scratchBusy) { scratch.Dispose(); scratch = null; }
+            if (spare != null && !spareBusy) { spare.Dispose(); spare = null; }
+            spareIdle = 0;
+        }
+
+        static ScratchBuffer AcquireScratch(int w, int h) { return AcquireScratch(ref scratch, w, h); }
+
+        static ScratchBuffer AcquireScratch(ref ScratchBuffer slot, int w, int h)
+        {
+            var sb = slot;
+            if (sb != null)
+            {
+                if (w > sb.PeakW) sb.PeakW = w;
+                if (h > sb.PeakH) sb.PeakH = h;
+                if (++sb.Uses >= TrimWindow)
+                {
+                    // Shrink once per window when recent frames needed under half the allocated area
+                    int pw = sb.PeakW, ph = sb.PeakH;
+                    if ((long)pw * ph * 2 < (long)sb.W * sb.H)
+                    {
+                        sb.Dispose();
+                        slot = sb = new ScratchBuffer(pw, ph);
+                    }
+                    else
+                    {
+                        sb.PeakW = sb.PeakH = sb.Uses = 0;
+                    }
+                }
+            }
             if (sb == null || sb.W < w || sb.H < h)
             {
                 int nw = sb != null ? Math.Max(w, sb.W) : w;
                 int nh = sb != null ? Math.Max(h, sb.H) : h;
                 if (sb != null) sb.Dispose();
-                scratch = sb = new ScratchBuffer(nw, nh);
+                slot = sb = new ScratchBuffer(nw, nh);
             }
             // Clear a 2px transparent gutter past (w, h) so GDI+ bilinear edge
             // sampling never bleeds stale pixels from a previous larger scratch render.
@@ -426,26 +469,29 @@ namespace Deskmate
 
         static void RenderBitmap(int w, int h, Action<SKCanvas> draw, Action<Bitmap> blit)
         {
-            if (!scratchBusy && w <= 2048 && h <= 1280)
+            if (!scratchBusy && w <= ScratchMaxW && h <= ScratchMaxH)
             {
                 var sb = AcquireScratch(w, h);
                 scratchBusy = true;
-                var canvas = sb.Surface.Canvas;
-                canvas.Save();
-                canvas.ClipRect(new SKRect(0, 0, w, h));
-                try
-                {
-                    draw(canvas);
-                }
-                finally
-                {
-                    canvas.Restore();
-                    scratchBusy = false;
-                }
+                try { DrawClipped(sb, w, h, draw); }
+                finally { scratchBusy = false; }
+                blit(sb.Bmp);
+                AgeSpare();
+                return;
+            }
+
+            if (!spareBusy && w <= SpareMaxW && h <= SpareMaxH)
+            {
+                spareIdle = 0;
+                var sb = AcquireScratch(ref spare, w, h);
+                spareBusy = true;
+                try { DrawClipped(sb, w, h, draw); }
+                finally { spareBusy = false; }
                 blit(sb.Bmp);
                 return;
             }
 
+            // Third nesting level or beyond 8K: rare enough that a one-off surface is cheaper than holding more memory
             using (var bmp = new Bitmap(w, h, PixelFormat.Format32bppPArgb))
             {
                 var info = new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Premul);
@@ -459,6 +505,25 @@ namespace Deskmate
             }
         }
 
+        static void DrawClipped(ScratchBuffer sb, int w, int h, Action<SKCanvas> draw)
+        {
+            var canvas = sb.Surface.Canvas;
+            canvas.Save();
+            canvas.ClipRect(new SKRect(0, 0, w, h));
+            try { draw(canvas); }
+            finally { canvas.Restore(); }
+        }
+
+        // Drop the spare once nothing has needed it for a while; huge sheets come back to it rarely
+        static void AgeSpare()
+        {
+            if (spare == null || spareBusy) return;
+            if (++spareIdle < TrimWindow) return;
+            spare.Dispose();
+            spare = null;
+            spareIdle = 0;
+        }
+
         // Draws style comparison card thumbnail: Tactile (Cozy Editorial Stationery) vs Calm (Spatial Glass)
         public static void DrawStylePreview(Graphics g, RectangleF rect, VisualStyle style, float s)
         {
@@ -466,16 +531,17 @@ namespace Deskmate
             {
                 bool tactile = style == VisualStyle.Tactile;
                 bool light = Ink.Light;
+                // Each card previews its own style regardless of the active one, so it reads Tone constants, not KitInk
                 Color desk = tactile
-                    ? (light ? Color.FromArgb(255, 0xEF, 0xEA, 0xF6) : Color.FromArgb(255, 0x1B, 0x17, 0x24))
-                    : (light ? Color.FromArgb(255, 0xF5, 0xF2, 0xEC) : Color.FromArgb(255, 0x1C, 0x1A, 0x22));
+                    ? (light ? Tone.TactileDesk : Tone.TactileNight)
+                    : (light ? Tone.Ivory : Tone.Night);
                 Color cardBg = tactile
-                    ? (light ? Color.FromArgb(255, 0xFF, 0xFD, 0xF8) : Color.FromArgb(255, 0x27, 0x22, 0x35))
-                    : (light ? Color.FromArgb(255, 0xFD, 0xFD, 0xFC) : Color.FromArgb(255, 0x2B, 0x29, 0x30));
+                    ? (light ? Tone.TactileCardPaper : Ink.Mix(Tone.TactileNight, Tone.TactileNightInk, 0.24f))
+                    : (light ? Ink.Mix(Tone.Ivory, Color.White, 0.85f) : Ink.Mix(Tone.Night, Tone.Ivory, 0.07f));
                 Color edge = tactile
-                    ? (light ? Tone.TactilePlumInk : Color.FromArgb(255, 0x52, 0x48, 0x6E))
-                    : (light ? Color.FromArgb(40, 0x21, 0x1C, 0x2A) : Color.FromArgb(45, 0xF5, 0xF2, 0xEC));
-                Color shadow = light ? Tone.TactilePlumInk : Color.FromArgb(255, 0x0E, 0x0B, 0x14);
+                    ? (light ? Tone.TactilePlumInk : Tone.TactileNightInk)
+                    : (light ? Color.FromArgb(40, Tone.Plum) : Color.FromArgb(45, Tone.Ivory));
+                Color shadow = light ? Tone.TactilePlumInk : Tone.TactileNightShadow;
                 Color accent = KitInk.Accent;
                 Color mint = light ? Color.FromArgb(255, 0x9C, 0xDB, 0xBA) : Color.FromArgb(255, 0x3E, 0x7A, 0x5C);
                 Color coral = light ? Color.FromArgb(255, 0xF2, 0xA2, 0x9B) : Color.FromArgb(255, 0x9E, 0x47, 0x42);
@@ -1044,7 +1110,7 @@ namespace Deskmate
             int dstX = (int)Math.Round(ox), dstY = (int)Math.Round(oy);
             var local = new SKRect(rect.Left - ox, rect.Top - oy, rect.Right - ox, rect.Bottom - oy);
 
-            if (!scratchBusy && w <= 2048 && h <= 1280)
+            if (!scratchBusy && w <= ScratchMaxW && h <= ScratchMaxH)
             {
                 var sb = AcquireScratch(w, h);
                 scratchBusy = true;

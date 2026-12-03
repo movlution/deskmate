@@ -2,7 +2,9 @@ using System;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.WindowsRuntime;
 using System.Threading;
+using SkiaSharp;
 using Windows.Foundation;
 using Windows.Storage.Streams;
 using Windows.Graphics.Imaging;
@@ -17,13 +19,49 @@ namespace Deskmate
     {
         MediaCapture cap;
         MediaFrameReader reader;
+        // gate guards which frame the UI may read; work guards the reusable buffers against Stop
         readonly object gate = new object();
+        readonly object work = new object();
         Bitmap latest;
         DateTime lastUtc;
         public volatile bool Failed;
         public volatile int Count;
         float radius;
+        bool stopped;
         public event Action Frame;
+
+        // Reused at 30 fps; reallocated only when the frame size changes
+        int bufW, bufH;
+        byte[] raw;
+        IBuffer rawBuffer;
+        SKImage rawImage;
+        SKPath roundClip;
+        readonly MirrorFrame[] frames = new MirrorFrame[2];
+        int back;
+
+        // One display-sized premultiplied frame: GDI+ Bitmap and Skia surface over the same pinned pixels
+        sealed class MirrorFrame : IDisposable
+        {
+            public readonly Bitmap Bmp;
+            public readonly SKSurface Surface;
+            // Holds the pinned memory both wrappers point into for the frame's lifetime
+            public readonly byte[] Pixels;
+
+            public MirrorFrame(int w, int h)
+            {
+                int stride = w * 4;
+                Pixels = GC.AllocateArray<byte>(stride * h, pinned: true);
+                IntPtr scan0 = Marshal.UnsafeAddrOfPinnedArrayElement(Pixels, 0);
+                Bmp = new Bitmap(w, h, stride, PixelFormat.Format32bppPArgb, scan0);
+                Surface = SKSurface.Create(new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Premul), scan0, stride);
+            }
+
+            public void Dispose()
+            {
+                if (Surface != null) Surface.Dispose();
+                Bmp.Dispose();
+            }
+        }
 
         // Blocking; call off the UI thread
         public void Start(int width, int height, float cornerPx)
@@ -108,11 +146,10 @@ namespace Deskmate
                     if (f == null || f.VideoMediaFrame == null || f.VideoMediaFrame.SoftwareBitmap == null) return;
                     var sb = f.VideoMediaFrame.SoftwareBitmap;
                     SoftwareBitmap bgra = sb.BitmapPixelFormat == BitmapPixelFormat.Bgra8 ? sb : SoftwareBitmap.Convert(sb, BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore);
-                    var bmp = ToBitmap(bgra, radius);
-                    if (!ReferenceEquals(bgra, sb)) bgra.Dispose();
-                    Bitmap old;
-                    lock (gate) { old = latest; latest = bmp; }
-                    if (old != null) old.Dispose();
+                    bool drawn;
+                    try { drawn = Render(bgra); }
+                    finally { if (!ReferenceEquals(bgra, sb)) bgra.Dispose(); }
+                    if (!drawn) return;
                     Count++;
                 }
                 var h = Frame;
@@ -121,32 +158,60 @@ namespace Deskmate
             catch (Exception ex) { Log.Write("mirror frame: " + ex.Message); }
         }
 
-        // Display-sized: flip and round once, here
-        static Bitmap ToBitmap(SoftwareBitmap sb, float radius)
+        // Display-sized: flip and round once, here, into the back buffer, then swap it in
+        bool Render(SoftwareBitmap sb)
         {
             int w = sb.PixelWidth, h = sb.PixelHeight;
-            var buf = new Windows.Storage.Streams.Buffer((uint)(w * h * 4));
-            sb.CopyToBuffer(buf);
-            var px = new byte[buf.Length];
-            using (var rd = DataReader.FromBuffer(buf)) rd.ReadBytes(px);
-            using (var full = new Bitmap(w, h, PixelFormat.Format32bppRgb))
+            if (w <= 0 || h <= 0) return false;
+            lock (work)
             {
-                var data = full.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);
-                for (int y = 0; y < h; y++) Marshal.Copy(px, y * w * 4, data.Scan0 + y * data.Stride, w * 4);
-                full.UnlockBits(data);
-                int tw = w, th = h;
-                var small = new Bitmap(tw, th, PixelFormat.Format32bppPArgb);
-                using (var g = Graphics.FromImage(small))
-                using (var tb = new TextureBrush(full, System.Drawing.Drawing2D.WrapMode.Clamp))
-                using (var path = Ink.Round(new RectangleF(0, 0, tw, th), radius))
-                {
-                    g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-                    tb.TranslateTransform(tw, 0);
-                    tb.ScaleTransform(-1, 1);
-                    g.FillPath(tb, path);
-                }
-                return small;
+                if (stopped) return false;
+                if (w != bufW || h != bufH) Resize(w, h);
+                // Copies straight into the pinned array that rawImage reads; no staging buffer
+                sb.CopyToBuffer(rawBuffer);
+                var frame = frames[back];
+                var c = frame.Surface.Canvas;
+                c.Clear(SKColors.Transparent);
+                c.Save();
+                c.ClipPath(roundClip, SKClipOperation.Intersect, true);
+                c.Translate(w, 0);
+                c.Scale(-1, 1);
+                c.DrawImage(rawImage, new SKRect(0, 0, w, h), new SKSamplingOptions(SKFilterMode.Nearest, SKMipmapMode.None));
+                c.Restore();
+                // The UI only reads `latest` under gate, so the other frame is free to draw next time
+                lock (gate) latest = frame.Bmp;
+                back ^= 1;
+                return true;
             }
+        }
+
+        // Caller holds work
+        void Resize(int w, int h)
+        {
+            lock (gate) latest = null;
+            ReleaseBuffers();
+            raw = GC.AllocateArray<byte>(w * h * 4, pinned: true);
+            rawBuffer = raw.AsBuffer();
+            // Camera alpha is undefined for Bgra8 frames: read it as opaque
+            rawImage = SKImage.FromPixels(new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Opaque), Marshal.UnsafeAddrOfPinnedArrayElement(raw, 0), w * 4);
+            roundClip = SkiaKit.SquirclePath(new SKRect(0, 0, w, h), radius);
+            frames[0] = new MirrorFrame(w, h);
+            frames[1] = new MirrorFrame(w, h);
+            back = 0;
+            bufW = w;
+            bufH = h;
+        }
+
+        // Caller holds work, and latest is already cleared
+        void ReleaseBuffers()
+        {
+            for (int i = 0; i < frames.Length; i++)
+                if (frames[i] != null) { frames[i].Dispose(); frames[i] = null; }
+            if (rawImage != null) { rawImage.Dispose(); rawImage = null; }
+            if (roundClip != null) { roundClip.Dispose(); roundClip = null; }
+            rawBuffer = null;
+            raw = null;
+            bufW = bufH = 0;
         }
 
         // Caller holds nothing; copy-free peek
@@ -167,7 +232,12 @@ namespace Deskmate
                 if (c != null) c.Dispose();
             }
             catch (Exception ex) { Log.Write("mirror stop: " + ex.Message); }
-            lock (gate) { if (latest != null) { latest.Dispose(); latest = null; } }
+            lock (work)
+            {
+                stopped = true;
+                lock (gate) latest = null;
+                ReleaseBuffers();
+            }
         }
     }
 
@@ -180,6 +250,8 @@ namespace Deskmate
         DateTime mirrorUntilUtc;
         Action<DateTime> mirrorPaint;
         Func<int> mirrorSig;
+        Action<Bitmap> mirrorBlit;
+        readonly PointF[] mirrorPt = new PointF[1];
         RectangleF mirrorAt;
 
         bool MirrorOn { get { return mirror != null; } }
@@ -218,15 +290,21 @@ namespace Deskmate
             mirrorAt = new RectangleF(8, 8, w - 16, h - 16);
             if (mirrorPaint == null)
             {
-                // Pre-rounded and pixel-sized: a plain blit
+                // Pre-rounded and pixel-sized: a 1:1 device-pixel blit, no resampling or half-pixel shift
+                mirrorBlit = b =>
+                {
+                    var gr = p.G;
+                    mirrorPt[0] = mirrorAt.Location;
+                    gr.TransformPoints(System.Drawing.Drawing2D.CoordinateSpace.Device, System.Drawing.Drawing2D.CoordinateSpace.World, mirrorPt);
+                    var state = gr.Save();
+                    gr.ResetTransform();
+                    SkiaKit.BlitUnscaled(gr, b, (int)Math.Round(mirrorPt[0].X), (int)Math.Round(mirrorPt[0].Y));
+                    gr.Restore(state);
+                };
                 mirrorPaint = t =>
                 {
                     var m = mirror;
-                    if (m == null) return;
-                    var mode = p.G.InterpolationMode;
-                    p.G.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
-                    m.Use(b => p.G.DrawImage(b, mirrorAt));
-                    p.G.InterpolationMode = mode;
+                    if (m != null) m.Use(mirrorBlit);
                 };
                 mirrorSig = () => mirror == null ? -1 : mirror.Count;
             }

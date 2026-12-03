@@ -94,7 +94,7 @@ namespace Deskmate
                 bmp = Scale(icons, src, px, px);
                 tileCache[key] = bmp;
             }
-            g.DrawImageUnscaled(bmp, (int)Math.Round(r.X + (r.Width - px) / 2f), (int)Math.Round(r.Y + (r.Height - px) / 2f));
+            SkiaKit.BlitUnscaled(g, bmp, (int)Math.Round(r.X + (r.Width - px) / 2f), (int)Math.Round(r.Y + (r.Height - px) / 2f));
             return true;
         }
 
@@ -132,7 +132,7 @@ namespace Deskmate
             g.SetClip(KitInk.Shape(card, radius), CombineMode.Intersect);
             int x = (int)Math.Round(card.Right - w + h * 0.06f);
             int y = (int)Math.Round(card.Bottom - h + h * 0.02f);
-            g.DrawImageUnscaled(bmp, x, y);
+            SkiaKit.BlitUnscaled(g, bmp, x, y);
             g.Restore(state);
         }
 

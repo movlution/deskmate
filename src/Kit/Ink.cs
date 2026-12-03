@@ -42,6 +42,9 @@ namespace Deskmate
         // Cozy editorial stationery tokens (Tactile style)
         public static readonly Color TactileNight = Color.FromArgb(255, 0x1B, 0x17, 0x24), TactileWarmIvory = Color.FromArgb(255, 0xF6, 0xF2, 0xEC),
             TactileDesk = Color.FromArgb(255, 0xEF, 0xEA, 0xF6), TactilePlumInk = Color.FromArgb(255, 0x21, 0x1B, 0x30);
+        // Night stationery: lifted plum ink edge, deep contact shadow, and warm paper card face
+        public static readonly Color TactileNightInk = Color.FromArgb(255, 0x52, 0x48, 0x6E), TactileNightShadow = Color.FromArgb(255, 0x0E, 0x0B, 0x14),
+            TactileCardPaper = Color.FromArgb(255, 0xFF, 0xFD, 0xF8);
 
         public static Tone Dark()
         {
@@ -448,8 +451,14 @@ namespace Deskmate
 
         public static string MenuFamily { get { return families[FText]; } }
         public static string IconFamily { get { return families[FIcons]; } }
-        // Integer keys: no string per lookup
+        // Integer keys: no string per lookup. Shared across UI and warm-up threads, so guarded by fontGate.
         static readonly Dictionary<int, Font> fonts = new Dictionary<int, Font>();
+        static readonly object fontGate = new object();
+        // Roughly 170 distinct size call sites exist; 256 holds the working set at one text scale
+        // while text-scale or DPI churn cannot grow the cache forever.
+        const int MaxCachedFonts = 256;
+        // Point-unit UI families (menus) share the cache under their own keys
+        const int FUiPoint = 90, FUiPointBold = 91;
 
         // Windows "Text size" (Settings > Accessibility), 100-225 %; multiplies reading text, never icon glyphs.
         public static float TextScale = 1f;
@@ -618,16 +627,43 @@ namespace Deskmate
         {
             if (family != FIcons && !useLayoutText) px *= TextScale;
             int key = family * 100000 + (int)Math.Round(px * 10);
-            Font f;
-            if (!fonts.TryGetValue(key, out f))
+            lock (fontGate)
             {
+                Font f;
+                if (fonts.TryGetValue(key, out f)) return f;
                 var pfm = privateFamilies[family];
                 f = pfm != null
                     ? new Font(pfm, px, FontStyle.Regular, GraphicsUnit.Pixel)
                     : new Font(families[family] ?? "Segoe UI", px, FontStyle.Regular, GraphicsUnit.Pixel);
-                fonts[key] = f;
+                StoreFont(key, f);
+                return f;
             }
-            return f;
+        }
+
+        // Menu text in points (WinForms scales it per monitor), multiplied by the Windows text size and cached.
+        public static Font UiPoint(float pt, bool bold)
+        {
+            pt *= TextScale;
+            int key = (bold ? FUiPointBold : FUiPoint) * 100000 + (int)Math.Round(pt * 10);
+            lock (fontGate)
+            {
+                Font f;
+                if (fonts.TryGetValue(key, out f)) return f;
+                f = MakeUiFont((float)Math.Round(pt * 10) / 10f, bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Point);
+                StoreFont(key, f);
+                return f;
+            }
+        }
+
+        // Caller holds fontGate. Evicted fonts are not disposed: controls may still hold them, and the finalizer frees the handle.
+        static void StoreFont(int key, Font f)
+        {
+            if (fonts.Count >= MaxCachedFonts)
+            {
+                fonts.Clear();
+                capShifts = new Dictionary<Font, float>(new SameFont());
+            }
+            fonts[key] = f;
         }
 
         // One-char strings, made once
@@ -680,7 +716,8 @@ namespace Deskmate
             public int GetHashCode(Font f) { return System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(f); }
         }
 
-        static readonly Dictionary<Font, float> capShifts = new Dictionary<Font, float>(new SameFont());
+        // Swapped (not cleared) when the font cache evicts, so it never pins evicted fonts
+        static Dictionary<Font, float> capShifts = new Dictionary<Font, float>(new SameFont());
 
         // Offset that puts a capital's middle on the line centre
         public static float CapShift(Font f)

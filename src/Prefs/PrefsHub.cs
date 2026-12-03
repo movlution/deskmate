@@ -949,7 +949,7 @@ namespace Deskmate
                 if (c.Glyph == KitRow.MarkGlyph)
                 {
                     var icoBmp = AppIconBitmap((int)Math.Round(iconSize));
-                    g.DrawImageUnscaled(icoBmp, (int)Math.Round(iconRect.X), (int)Math.Round(iconRect.Y));
+                    SkiaKit.BlitUnscaled(g, icoBmp, (int)Math.Round(iconRect.X), (int)Math.Round(iconRect.Y));
                 }
                 else if (!SettingsArt.DrawTile(g, c.Id, iconRect))
                 {

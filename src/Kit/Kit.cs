@@ -26,7 +26,7 @@ namespace Deskmate
         // High Contrast: the system palette, separators in WindowText so edges stay visible.
         public static Color Window { get { return O(Bg); } }
         public static Color Side { get { return HC ? SystemColors.Window : Ink.Tactile ? O(Ink.Light ? Color.FromArgb(255, 0xE5, 0xDD, 0xF0) : Color.FromArgb(255, 0x15, 0x12, 0x1D)) : O(Ink.Mix(Bg, Color.Black, Ink.Light ? 0.035f : 0.055f)); } }
-        public static Color Group { get { return HC ? SystemColors.Window : Ink.Tactile ? (Canvas.HasValue ? O(Ink.Light ? Ink.Mix(Bg, Color.White, 0.88f) : Ink.Mix(Bg, Ink.Base.Text, 0.08f)) : O(Ink.Light ? Color.FromArgb(255, 0xFF, 0xFD, 0xF8) : Color.FromArgb(255, 0x26, 0x21, 0x33))) : O(Ink.Light ? Ink.Mix(Bg, Color.White, 0.85f) : Ink.Mix(Bg, Ink.Base.Text, 0.07f)); } }
+        public static Color Group { get { return HC ? SystemColors.Window : Ink.Tactile ? (Canvas.HasValue ? O(Ink.Light ? Ink.Mix(Bg, Color.White, 0.88f) : Ink.Mix(Bg, Ink.Base.Text, 0.08f)) : O(Ink.Light ? Tone.TactileCardPaper : Color.FromArgb(255, 0x26, 0x21, 0x33))) : O(Ink.Light ? Ink.Mix(Bg, Color.White, 0.85f) : Ink.Mix(Bg, Ink.Base.Text, 0.07f)); } }
         public static Color Line { get { return HC ? SystemColors.WindowText : Ink.Tactile ? O(Ink.Light ? Ink.Mix(Bg, Tone.TactilePlumInk, 0.11f) : Ink.Mix(Bg, Ink.Base.Text, 0.13f)) : O(Ink.Light ? Ink.Mix(Bg, Color.Black, 0.10f) : Ink.Mix(Bg, Ink.Base.Text, 0.12f)); } }
         public static Color Hover { get { return HC ? SystemColors.Window : Ink.Tactile ? O(Ink.Light ? Ink.Mix(Bg, Color.White, 0.55f) : Ink.Mix(Bg, Ink.Base.Text, 0.11f)) : O(Ink.Light ? Ink.Mix(Bg, Color.Black, 0.06f) : Ink.Mix(Bg, Ink.Base.Text, 0.09f)); } }
         // Selected segment, lifted above its track
@@ -37,8 +37,8 @@ namespace Deskmate
         // 0.74 tactile light / 0.69 calm light / 0.66 dark guarantee >= 4.5:1 across Window, Side, Group, Hover, and Line
         public static Color Faint { get { return HC ? SystemColors.WindowText : O(Ink.Mix(Bg, Ink.Base.Text, Ink.Tactile ? (Ink.Light ? 0.74f : 0.68f) : (Ink.Light ? 0.69f : 0.66f))); } }
         // Tactile crisp ink border and hard offset shadow (0 blur); falls back to Line in Calm
-        public static Color InkEdge { get { return HC ? SystemColors.WindowText : Ink.Tactile ? (Ink.Light ? Tone.TactilePlumInk : Color.FromArgb(255, 0x52, 0x48, 0x6E)) : Line; } }
-        public static Color HardShadow { get { return HC ? Color.Transparent : Ink.Light ? Tone.TactilePlumInk : Color.FromArgb(255, 0x0E, 0x0B, 0x14); } }
+        public static Color InkEdge { get { return HC ? SystemColors.WindowText : Ink.Tactile ? (Ink.Light ? Tone.TactilePlumInk : Tone.TactileNightInk) : Line; } }
+        public static Color HardShadow { get { return HC ? Color.Transparent : Ink.Light ? Tone.TactilePlumInk : Tone.TactileNightShadow; } }
         public static Color CardTint(Color tile, float amount) { return HC ? Window : Ink.Mix(Group, tile, Ink.Tactile ? (Ink.Light ? amount * 1.45f : amount * 1.25f) : amount); }
         // Labels of disabled controls: Faint (still >= 4.5:1), but GrayText in High Contrast so
         // a disabled row never reads as enabled. Tertiary text that is not disabled stays Faint.
@@ -128,7 +128,25 @@ namespace Deskmate
             g.PixelOffsetMode = PixelOffsetMode.HighQuality;
         }
 
-        static StringFormat glyphFormat;
+        // GDI+ StringFormat is not thread-safe; each painting thread (UI, warm-up, offscreen tests) gets its own
+        [ThreadStatic] static StringFormat glyphFormatTls;
+
+        static StringFormat GlyphFormat
+        {
+            get
+            {
+                var f = glyphFormatTls;
+                if (f == null)
+                {
+                    f = (StringFormat)StringFormat.GenericTypographic.Clone();
+                    f.FormatFlags |= StringFormatFlags.NoWrap;
+                    f.Alignment = StringAlignment.Center;
+                    f.LineAlignment = StringAlignment.Center;
+                    glyphFormatTls = f;
+                }
+                return f;
+            }
+        }
 
         const TextFormatFlags MeasureSingleFlags = TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
 
@@ -154,17 +172,10 @@ namespace Deskmate
             // Lone icon glyph: centre its ink, not its line box
             if (s != null && s.Length == 1 && align == ContentAlignment.MiddleCenter && f.Name == Ink.IconFamily)
             {
-                if (glyphFormat == null)
-                {
-                    glyphFormat = (StringFormat)StringFormat.GenericTypographic.Clone();
-                    glyphFormat.FormatFlags |= StringFormatFlags.NoWrap;
-                    glyphFormat.Alignment = StringAlignment.Center;
-                    glyphFormat.LineAlignment = StringAlignment.Center;
-                }
                 var n = Ink.IconNudge(s[0], f.Size);
                 float half = g.PixelOffsetMode == PixelOffsetMode.HighQuality || g.PixelOffsetMode == PixelOffsetMode.Half ? 0.5f : 0;
                 float cx = r.X + r.Width / 2 + n.X + half, cy = r.Y + r.Height / 2 + n.Y + half;
-                g.DrawString(s, f, KitInk.BrushOf(c), new RectangleF(cx - f.Size, cy - f.Size, f.Size * 2, f.Size * 2), glyphFormat);
+                g.DrawString(s, f, KitInk.BrushOf(c), new RectangleF(cx - f.Size, cy - f.Size, f.Size * 2, f.Size * 2), GlyphFormat);
                 return;
             }
             var flags = TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;

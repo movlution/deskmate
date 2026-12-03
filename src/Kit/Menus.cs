@@ -194,8 +194,9 @@ namespace Deskmate
 
         public MenuLook() : base(new Colors()) { RoundedEdges = false; }
 
-        public static readonly Font MenuFont = Ink.MakeUiFont(9.5f, FontStyle.Regular, GraphicsUnit.Point);
-        static readonly Font HeaderFont = Ink.MakeUiFont(9.5f, FontStyle.Bold, GraphicsUnit.Point);
+        // Follows Ink.TextScale live; Ink caches one font per scale, so text rendering never allocates
+        public static Font MenuFont { get { return Ink.UiPoint(9.5f, false); } }
+        static Font HeaderFont { get { return Ink.UiPoint(9.5f, true); } }
 
         protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e) { e.Graphics.Clear(Bg); }
 

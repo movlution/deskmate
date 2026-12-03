@@ -25,6 +25,7 @@ namespace Deskmate
             ContainerVisual root;
             readonly ShapeVisual[] layers = new ShapeVisual[2];
             readonly CompositionRoundedRectangleGeometry[] outlines = new CompositionRoundedRectangleGeometry[2];
+            readonly CompositionColorBrush[] strokes = new CompositionColorBrush[2];
             readonly Timer lifetime = new Timer();
             bool disposed;
 
@@ -64,9 +65,7 @@ namespace Deskmate
                 {
                     var geometry = outlines[i] = compositor.CreateRoundedRectangleGeometry();
                     var shape = compositor.CreateSpriteShape(geometry);
-                    shape.StrokeBrush = compositor.CreateColorBrush(i == 0
-                        ? Windows.UI.Color.FromArgb(255, 151, 112, 182)
-                        : Windows.UI.Color.FromArgb(255, 229, 211, 249));
+                    shape.StrokeBrush = strokes[i] = compositor.CreateColorBrush(StrokeColor(i));
                     var visual = layers[i] = compositor.CreateShapeVisual();
                     visual.Opacity = 0;
                     visual.Shapes.Add(shape);
@@ -86,6 +85,8 @@ namespace Deskmate
                 var center = new Vector3(frame.Width / 2f, frame.Height / 2f, 0);
                 float direction = icon.IsEmpty ? 0 : Math.Sign(icon.Left + icon.Width / 2 - frame.Left - frame.Width / 2);
                 root.Size = new Vector2(viewport.Width, viewport.Height);
+                // Theme, style, accent, or High Contrast may have changed since the surface was made
+                for (int i = 0; i < strokes.Length; i++) strokes[i].Color = StrokeColor(i);
 
                 using (var ease = compositor.CreateCubicBezierEasingFunction(new Vector2(.22f, .76f), new Vector2(.29f, 1)))
                 {
@@ -144,6 +145,17 @@ namespace Deskmate
                 lifetime.Start();
             }
 
+            // Layer 0 is the outline itself, layer 1 its pale inner sheen. Tactile draws the outline in accent-tinted ink
+            // (stationery edge), Calm in the plain accent; High Contrast uses the system highlight pair.
+            static Windows.UI.Color StrokeColor(int layer)
+            {
+                Color c;
+                if (Ink.HighContrast) c = layer == 0 ? SystemColors.Highlight : SystemColors.HighlightText;
+                else if (layer == 0) c = Ink.Tactile ? Ink.Mix(KitInk.InkEdge, KitInk.Accent, 0.45f) : KitInk.Accent;
+                else c = Ink.Mix(KitInk.Accent, Color.White, Ink.Light ? 0.72f : 0.62f);
+                return Windows.UI.Color.FromArgb(255, c.R, c.G, c.B);
+            }
+
             public void Hide()
             {
                 lifetime.Stop();
@@ -162,6 +174,7 @@ namespace Deskmate
                 {
                     if (layers[i] != null) layers[i].Dispose();
                     if (outlines[i] != null) outlines[i].Dispose();
+                    if (strokes[i] != null) strokes[i].Dispose();
                 }
                 if (Handle != IntPtr.Zero) DestroyHandle();
             }
