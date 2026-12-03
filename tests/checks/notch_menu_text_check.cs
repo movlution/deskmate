@@ -259,6 +259,7 @@ namespace Deskmate
                     Field("controlMode").SetValue(isle, 2);
                     Field("prevControlMode").SetValue(isle, 2);
                     Field("devicesUtc").SetValue(isle, now.AddSeconds(-2));
+                    Field("ctlWifiStatus").SetValue(isle, Wifi.ScanStatus.NoAdapter);
                     float targetW = ((SizeF)Call(isle, "ViewSize", View.Panel)).Width;
                     float h2 = (float)Call(isle, "PageHeight", ctlPage);
                     SetSpring(isle, "sw", targetW, targetW);
@@ -275,19 +276,20 @@ namespace Deskmate
                         float gap = (float)Field("topGap").GetValue(isle).GetType().GetField("Value").GetValue(Field("topGap").GetValue(isle));
                         float panelTop = (float)Field("PanelTop").GetValue(isle);
                         int y0 = (int)Math.Ceiling((gap + panelTop + 4) * scale);
-                        float wifiMidY = ForegroundCentroidY(settledWifi, new Rectangle(0, y0, settledWifi.Width, settledWifi.Height - y0), tone.Bg);
+                        var content = new Rectangle(0, y0, settledWifi.Width, settledWifi.Height - y0);
 
-                        // Switch 2 -> 0 (Grid 208): outgoing mode 2 at t=0.01s must remain at Wi-Fi height, not snap to 208
+                        // At t=0 the incoming grid is transparent, so the comparison measures only the outgoing Wi-Fi panel.
                         Field("prevControlMode").SetValue(isle, 2);
                         Field("controlMode").SetValue(isle, 0);
-                        Field("devicesUtc").SetValue(isle, now.AddMilliseconds(-10));
+                        Field("devicesUtc").SetValue(isle, now);
                         float h0 = (float)Call(isle, "PageHeight", ctlPage);
                         SetSpring(isle, "sh", h0, h0);
                         using (var fading = RenderContentToBitmap(isle, targetW, h2, now, tone))
                         {
-                            float fadeMidY = ForegroundCentroidY(fading, new Rectangle(0, y0, fading.Width, fading.Height - y0), tone.Bg);
-                            Require(Math.Abs(fadeMidY - wifiMidY) <= 4f,
-                                "Control mode 2->0 outgoing content jumped vertically at scale " + scale + ": wifiY=" + wifiMidY + " vs fadeY=" + fadeMidY);
+                            var diff = DiffInRect(settledWifi, fading, content, tone.Bg);
+                            Require(diff.ForegroundA > 40, "Outgoing Wi-Fi panel must render visible content at scale " + scale);
+                            Require(diff.DiffPixels == 0,
+                                "Outgoing Wi-Fi panel changed on the first grid transition frame at scale " + scale + ": " + diff.Box);
                         }
                     }
 
