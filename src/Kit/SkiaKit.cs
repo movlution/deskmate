@@ -18,8 +18,6 @@ namespace Deskmate
             {
                 NativeLibrary.SetDllImportResolver(typeof(SKSurface).Assembly, (name, asm, path) =>
                 {
-                    IntPtr handle;
-                    if (NativeLibrary.TryLoad(name, asm, path, out handle)) return handle;
                     if (name.IndexOf("SkiaSharp", StringComparison.OrdinalIgnoreCase) >= 0)
                     {
 #pragma warning disable IL3000
@@ -28,7 +26,10 @@ namespace Deskmate
                         string dir = string.IsNullOrEmpty(loc) ? null : Path.GetDirectoryName(loc);
                         if (!string.IsNullOrEmpty(dir))
                         {
+                            // A host like PowerShell can already have a different libSkiaSharp on its search path.
                             string candidate = Path.Combine(dir, "runtimes", "win-x64", "native", "libSkiaSharp.dll");
+                            if (File.Exists(candidate) && NativeLibrary.TryLoad(candidate, out IntPtr handle)) return handle;
+                            candidate = Path.Combine(dir, "libSkiaSharp.dll");
                             if (File.Exists(candidate) && NativeLibrary.TryLoad(candidate, out handle)) return handle;
                         }
                     }
