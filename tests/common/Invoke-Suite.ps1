@@ -12,6 +12,9 @@ if ($BinaryPath) { $env:DESKMATE_TEST_BINARY = $BinaryPath }
 . $LoaderPath
 Set-TestVerbose ([bool]$VerboseOutput)
 
+# Surface paint failures instead of waiting on the WinForms exception dialog in CI.
+[System.Windows.Forms.Application]::SetUnhandledExceptionMode([System.Windows.Forms.UnhandledExceptionMode]::ThrowException, $true)
+
 try {
     & $TestPath
 }
