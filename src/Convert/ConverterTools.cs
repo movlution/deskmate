@@ -237,26 +237,37 @@ namespace Deskmate
             string exe = Converter.Tool("soffice");
             if (exe == null) throw new FileNotFoundException(Lang.T("LibreOffice tidak ditemukan"));
             string tmp = Path.Combine(Path.GetTempPath(), "deskmate-ubah-" + Guid.NewGuid().ToString("N"));
-            string profile = new Uri(Path.Combine(Path.GetTempPath(), "deskmate-lo-profile")).AbsoluteUri;
+            string profileDir = Path.Combine(Path.GetTempPath(), "deskmate-lo-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(tmp);
             try
             {
-                string line = "--headless --norestore --nolockcheck --nodefault --nologo " + Q("-env:UserInstallation=" + profile) +
+                string line = "--headless --norestore --nolockcheck --nodefault --nologo " + Q("-env:UserInstallation=" + new Uri(profileDir).AbsoluteUri) +
                     (infilter != null ? " --infilter=" + Q(infilter) : "") + " --convert-to " + Q(filter) + " --outdir " + Q(tmp) + " " + Q(src);
                 using (var p = Launch(exe, line, true))
                 {
                     job.Proc = p;
-                    p.BeginOutputReadLine();
-                    p.BeginErrorReadLine();
-                    if (!p.WaitForExit(180000)) { Kill(p); throw new TimeoutException(Lang.T("LibreOffice terlalu lama")); }
-                    job.Proc = null;
+                    try
+                    {
+                        p.BeginOutputReadLine();
+                        p.BeginErrorReadLine();
+                        if (!p.WaitForExit(180000)) throw new TimeoutException(Lang.T("LibreOffice terlalu lama"));
+                    }
+                    finally
+                    {
+                        Kill(p);
+                        job.Proc = null;
+                    }
                     if (job.Cancelled) return;
                 }
                 var made = Directory.GetFiles(tmp);
                 if (made.Length == 0) throw new InvalidOperationException(Lang.T("LibreOffice tidak menghasilkan berkas"));
                 File.Move(made[0], outPath);
             }
-            finally { TryDelete(tmp); }
+            finally
+            {
+                TryDelete(profileDir);
+                TryDelete(tmp);
+            }
         }
 
         static void Pandoc(ConvJob job, string src, string outPath, string from, string to)

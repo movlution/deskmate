@@ -26,9 +26,12 @@ namespace Deskmate
         string otpCode = "", otpApp = "";
         DateTime otpUtc = DateTime.MinValue;
         uint otpClipSeq;
+        Timer otpWipeTimer;
         readonly List<Transfer> transfers = new List<Transfer>();
+        const int PhoneLogoLimit = 64, PhoneNotifIdLimit = 500;
         readonly Dictionary<string, Bitmap> phoneLogos = new Dictionary<string, Bitmap>();
-        readonly Dictionary<string, uint> phoneNotifIds = new Dictionary<string, uint>();
+        readonly OrderedDictionary<string, uint> phoneNotifIds = new OrderedDictionary<string, uint>();
+        uint nextPhoneNotifId;
         DateTime moveUtc;
         bool otpCopied;
 
@@ -36,6 +39,7 @@ namespace Deskmate
 
         void WirePhone()
         {
+            Disposed += DisposePhoneResources;
             // Test copies keep files to themselves
             phone.Inbox = Path.Combine(Settings.TestMode ? Settings.Dir : DownloadsFolder() ?? Settings.Dir, "Deskmate");
             phone.Pushed += req => Post(() => OnPhonePush(req));
@@ -58,6 +62,15 @@ namespace Deskmate
                 moveUtc = DateTime.UtcNow;
                 Post(() => Moved(name, got, size, inbound, null));
             };
+        }
+
+        void DisposePhoneResources(object sender, EventArgs e)
+        {
+            Disposed -= DisposePhoneResources;
+            WipeOtpClipboard();
+            foreach (var logo in phoneLogos.Values) logo.Dispose();
+            phoneLogos.Clear();
+            phoneNotifIds.Clear();
         }
 
         void Moved(string name, long got, long size, bool inbound, string path)
@@ -144,17 +157,22 @@ namespace Deskmate
                 Clipboard.SetDataObject(data, true);
                 otpClipSeq = GetClipboardSequenceNumber();
                 otpCopied = true;
-                uint seq = otpClipSeq;
-                var wipe = new Timer { Interval = 60000 };
-                wipe.Tick += delegate
-                {
-                    wipe.Dispose();
-                    try { if (GetClipboardSequenceNumber() == seq) Clipboard.Clear(); } catch (Exception ex) { Log.Write("otp wipe: " + ex.Message); }
-                };
-                wipe.Start();
+                otpWipeTimer?.Dispose();
+                otpWipeTimer = new Timer { Interval = 60000 };
+                otpWipeTimer.Tick += delegate { WipeOtpClipboard(); };
+                otpWipeTimer.Start();
             }
             catch (Exception ex) { Log.Write("otp copy: " + ex.Message); }
             Kick();
+        }
+
+        void WipeOtpClipboard()
+        {
+            if (otpWipeTimer == null) return;
+            otpWipeTimer.Dispose();
+            otpWipeTimer = null;
+            try { if (GetClipboardSequenceNumber() == otpClipSeq) Clipboard.Clear(); }
+            catch (Exception ex) { Log.Write("otp wipe: " + ex.Message); }
         }
 
         float OtpWidth() { return p.G == null ? 300 : Clamp(p.Measure(Lang.F("Kode dari {0}", otpApp), Ink.Text(12f)) + 200, 280, 380); }
@@ -182,37 +200,44 @@ namespace Deskmate
             if (!NotifOn) return;
             string key = Json.Str(n, "key"), pkg = Json.Str(n, "pkg");
             if (key.Length == 0 || pkg.Length == 0) return;
-            string icon = Json.Str(n, "icon");
+            uint id;
+            bool hasId = phoneNotifIds.TryGetValue(key, out id);
+            var item = new NotifItem
+            {
+                Id = id, AppId = "phone:" + pkg, AppName = Fmt.OneLine(Json.Str(n, "app"), 40), Title = Fmt.OneLine(Json.Str(n, "title"), 120),
+                Body = Fmt.OneLine(Json.Str(n, "text"), 400), Time = DateTime.Now, Chat = true, Held = true
+            };
+            if (NotifAppHidden(item)) return;
+            // Laptop already showed it: stay quiet
+            // Same key and text: an update
+            bool known = hasId && notifs.Exists(x => x.Id == id && Norm(x.Body) == Norm(item.Body));
+            bool dup = !known && SeenElsewhere(item);
+            if (!known) Remember(item, dup);
+            if (dup) return;
+            if (hasId) phoneNotifIds.Remove(key);
+            else
+            {
+                // The high bit keeps phone IDs outside the Windows ID range.
+                if (++nextPhoneNotifId == 0x80000000u) nextPhoneNotifId = 1;
+                item.Id = id = 0x80000000u | nextPhoneNotifId;
+                if (phoneNotifIds.Count >= PhoneNotifIdLimit) phoneNotifIds.RemoveAt(0);
+            }
+            phoneNotifIds.Add(key, id);
+
             Bitmap logo;
-            if (!phoneLogos.TryGetValue(pkg, out logo) && icon.Length > 0 && icon.Length < 200000)
+            string icon = Json.Str(n, "icon");
+            // Visible rows and toasts can share a cached bitmap until shutdown.
+            if (!phoneLogos.TryGetValue(pkg, out logo) && phoneLogos.Count < PhoneLogoLimit && icon.Length > 0 && icon.Length < 200000)
             {
                 try
                 {
                     using (var ms = new MemoryStream(Convert.FromBase64String(icon)))
                     using (var raw = new Bitmap(ms)) logo = new Bitmap(raw, 64, 64);
-                    if (phoneLogos.Count < 64) phoneLogos[pkg] = logo;
+                    phoneLogos.Add(pkg, logo);
                 }
-                catch (Exception ex) { Log.Write("phone icon: " + ex.Message); logo = null; }
+                catch (Exception ex) { Log.Write("phone icon: " + ex.Message); }
             }
-            uint id;
-            if (!phoneNotifIds.TryGetValue(key, out id))
-            {
-                // High bit: never a Windows id
-                id = 0x80000000u | (uint)(phoneNotifIds.Count + 1);
-                phoneNotifIds[key] = id;
-            }
-            var item = new NotifItem
-            {
-                Id = id, AppId = "phone:" + pkg, AppName = Fmt.OneLine(Json.Str(n, "app"), 40), Title = Fmt.OneLine(Json.Str(n, "title"), 120),
-                Body = Fmt.OneLine(Json.Str(n, "text"), 400), Time = DateTime.Now, Chat = true, Held = true, Logo = logo
-            };
-            if (NotifAppHidden(item)) return;
-            // Laptop already showed it: stay quiet
-            // Same key and text: an update
-            bool known = notifs.Exists(x => x.Id == id && Norm(x.Body) == Norm(item.Body));
-            bool dup = !known && SeenElsewhere(item);
-            if (!known) Remember(item, dup);
-            if (dup) return;
+            item.Logo = logo;
             notifs.RemoveAll(x => x.Id == id || NotifKey(x) == NotifKey(item));
             notifs.Insert(0, item);
             if (notifs.Count > 40) notifs.RemoveRange(40, notifs.Count - 40);

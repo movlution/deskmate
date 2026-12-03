@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
+using System.Threading;
 using WinTimer = Deskmate.Timer;
 
 namespace Deskmate
@@ -21,12 +22,14 @@ namespace Deskmate
         const double LeakGrowMb = 60;
         double settledMb;
         const int LeakTrimCooldownSec = 300;
+        const int LongIdleSec = 180;
         // Quiet this long after motion, then trim
         const int RestMs = 3000;
         readonly WinTimer trimTimer = new WinTimer { Interval = RestMs };
         DateTime leakCheckUtc;
         DateTime lastLeakTrimUtc;
-        bool trimWanted;
+        bool trimWanted, leakTrimWanted;
+        int trimQueued;
 
         // Private bytes, what the process really holds
         static double PrivateMb()
@@ -42,17 +45,20 @@ namespace Deskmate
             if ((DateTime.UtcNow - leakCheckUtc).TotalSeconds < 60) return;
             leakCheckUtc = DateTime.UtcNow;
             double mb = PrivateMb();
-            if (mb > Math.Max(LeakMb, settledMb + LeakGrowMb))
+            double baseline = Volatile.Read(ref settledMb);
+            if (baseline == 0 && mb > 0) Volatile.Write(ref settledMb, mb);
+            if (baseline > 0 && mb > Math.Max(LeakMb, baseline + LeakGrowMb))
             {
                 if ((DateTime.UtcNow - lastLeakTrimUtc).TotalSeconds < LeakTrimCooldownSec) return;
                 lastLeakTrimUtc = DateTime.UtcNow;
+                leakTrimWanted = true;
                 Log.Write("memory " + mb.ToString("0") + " MB private, trim scheduled");
                 TrimSoon();
                 return;
             }
-            // Pages crept back while idle: trim again
             if (!animating && !expanded && current != View.Panel && !PrompterOn && dragId == null &&
-                (DateTime.UtcNow - lastMotionUtc).TotalSeconds > 30 && WorkingSetMb() > trimmedMb + DriftMb) Trim();
+                (DateTime.UtcNow - lastMotionUtc).TotalSeconds >= LongIdleSec && IdleSeconds() >= LongIdleSec &&
+                WorkingSetMb() > Volatile.Read(ref trimmedMb) + DriftMb) Trim(false, true);
         }
 
         // Working set grown this much since a trim
@@ -89,20 +95,35 @@ namespace Deskmate
             // Releasing a held canvas alone never forces a collection
             ReleaseHeldCanvas();
             if (!trimWanted || animating) return;
+            if (!Trim(leakTrimWanted) && leakTrimWanted) { RestTimer(); return; }
             trimWanted = false;
-            Trim();
+            leakTrimWanted = false;
         }
 
-        void Trim()
+        bool Trim(bool leak, bool longIdle = false)
         {
-            double t0 = clock.Elapsed.TotalMilliseconds;
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
-            GC.Collect();
-            Native.SetProcessWorkingSetSize(Native.GetCurrentProcess(), (IntPtr)(-1), (IntPtr)(-1));
-            trimmedMb = WorkingSetMb();
-            settledMb = PrivateMb();
-            if (fpsLog) Log.Write("trim " + (clock.Elapsed.TotalMilliseconds - t0).ToString("0.0") + "ms");
+            if (Interlocked.CompareExchange(ref trimQueued, 1, 0) != 0) return false;
+            bool log = fpsLog;
+            if (ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    double t0 = clock.Elapsed.TotalMilliseconds;
+                    GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, false);
+                    double mb = leak ? PrivateMb() : 0;
+                    if ((leak && mb > Math.Max(LeakMb, Volatile.Read(ref settledMb) + LeakGrowMb)) ||
+                        (longIdle && IdleSeconds() >= LongIdleSec))
+                    {
+                        Native.SetProcessWorkingSetSize(Native.GetCurrentProcess(), (IntPtr)(-1), (IntPtr)(-1));
+                        Volatile.Write(ref trimmedMb, WorkingSetMb());
+                        if (leak) Volatile.Write(ref settledMb, mb);
+                    }
+                    if (log) Log.Write("trim " + (clock.Elapsed.TotalMilliseconds - t0).ToString("0.0") + "ms");
+                }
+                finally { Interlocked.Exchange(ref trimQueued, 0); }
+            })) return true;
+            Interlocked.Exchange(ref trimQueued, 0);
+            return false;
         }
     }
 }

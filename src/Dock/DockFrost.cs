@@ -8,9 +8,7 @@ namespace Deskmate
 {
     partial class Island
     {
-        // One frame per vsync, at most ~60 a second, only while asked.
-        // Backed by a single shared persistent vsync thread so opening any new sheet/card wakes immediately
-        // without waiting for OS thread creation, while sleeping at 0% CPU when idle.
+        // The shared driver follows VSync while frames are requested and blocks at 0% CPU while idle.
         sealed class DockPacer
         {
             [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
@@ -45,6 +43,7 @@ namespace Deskmate
                 }
             }
 
+            // The default minimum interval caps delivery at roughly 180 frames per second.
             public DockPacer(IntPtr hwnd, int msg, double minimumFrameMs = 5.5)
             {
                 this.hwnd = hwnd;

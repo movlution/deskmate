@@ -530,10 +530,15 @@ namespace Deskmate
         [DllImport("winsqlite3.dll")] static extern IntPtr sqlite3_column_text16(IntPtr stmt, int col);
         [DllImport("winsqlite3.dll")] static extern int sqlite3_column_bytes16(IntPtr stmt, int col);
         [DllImport("winsqlite3.dll")] static extern int sqlite3_finalize(IntPtr stmt);
-        static IntPtr db;
+        internal static void CloseChangeKey(ref IntPtr db)
+        {
+            if (db == IntPtr.Zero) return;
+            sqlite3_close(db);
+            db = IntPtr.Zero;
+        }
 
         // Changes on toast add/remove; null if unreadable
-        public static string ChangeKey()
+        internal static string ChangeKey(ref IntPtr db)
         {
             try
             {
@@ -545,14 +550,13 @@ namespace Deskmate
                         if (h != IntPtr.Zero) sqlite3_close(h);
                         return null;
                     }
-                    sqlite3_busy_timeout(h, 300);
                     db = h;
+                    sqlite3_busy_timeout(db, 300);
                 }
                 IntPtr stmt;
                 if (sqlite3_prepare16_v2(db, "select count(*), coalesce(max(Id), 0) from Notification where Type = 'toast'", -1, out stmt, IntPtr.Zero) != 0)
                 {
-                    sqlite3_close(db);
-                    db = IntPtr.Zero;
+                    CloseChangeKey(ref db);
                     return null;
                 }
                 try
@@ -566,18 +570,18 @@ namespace Deskmate
         }
     }
 
-    // DB key polled each second (~8 µs)
-    class NotifWatcher
+    class NotifWatcher : IDisposable
     {
         public event Action<UserNotificationListenerAccessStatus, List<NotifItem>> Updated;
         // Fires once per failure streak, not once per retry
         public event Action<string> Failed;
 
-        readonly AutoResetEvent wake = new AutoResetEvent(true);
         readonly object state = new object();
+        AutoResetEvent wake;
         FileSystemWatcher watcher;
         string lastKey;
-        volatile bool force = true, enabled = true;
+        bool force = true;
+        volatile bool enabled = true, disposed;
         int failures;
         string failure;
         DateTime retryUtc = DateTime.MinValue;
@@ -588,42 +592,96 @@ namespace Deskmate
 
         public void Start()
         {
-            try
+            lock (state)
             {
-                if (NotifSource.Access() == UserNotificationListenerAccessStatus.Unspecified)
-                    NotifSource.RequestAccess(delegate { Refresh(); });
-            }
-            catch (Exception ex) { Log.Write("notif access: " + ex.Message); }
-            if (Directory.Exists(NotifSource.Dir))
-            {
+                if (disposed || wake != null) return;
+                wake = new AutoResetEvent(true);
                 try
                 {
-                    watcher = new FileSystemWatcher(NotifSource.Dir, "wpndatabase.db*") { NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.Size };
-                    FileSystemEventHandler h = delegate { wake.Set(); };
-                    watcher.Changed += h;
-                    watcher.Created += h;
-                    watcher.EnableRaisingEvents = true;
+                    if (NotifSource.Access() == UserNotificationListenerAccessStatus.Unspecified)
+                        NotifSource.RequestAccess(Refresh);
                 }
-                catch (Exception ex) { Log.Write("notif watch: " + ex.Message); }
+                catch (Exception ex) { Log.Write("notif access: " + ex.Message); }
+                if (Directory.Exists(NotifSource.Dir))
+                {
+                    try
+                    {
+                        watcher = new FileSystemWatcher(NotifSource.Dir, "wpndatabase.db*") { NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.Size };
+                        watcher.Changed += WakeForChange;
+                        watcher.Created += WakeForChange;
+                        watcher.EnableRaisingEvents = true;
+                    }
+                    catch (Exception ex)
+                    {
+                        watcher?.Dispose();
+                        watcher = null;
+                        Log.Write("notif watch: " + ex.Message);
+                    }
+                }
+                int pollMs = watcher != null ? 15000 : 1000;
+                var t = new Thread(Prof.Wrap(() => Run(pollMs))) { IsBackground = true, Name = "notif" };
+                t.SetApartmentState(ApartmentState.MTA);
+                t.Start();
             }
-            var t = new Thread(Prof.Wrap(Run)) { IsBackground = true, Name = "notif" };
-            t.SetApartmentState(ApartmentState.MTA);
-            t.Start();
         }
 
         public bool Enabled { set { enabled = value; if (value) Refresh(); } }
 
-        // User tapped "Coba lagi": drop the backoff and try at once
-        public void Refresh() { lock (state) retryUtc = DateTime.MinValue; force = true; wake.Set(); }
+        void WakeForChange(object sender, FileSystemEventArgs e)
+        {
+            lock (state) if (!disposed) wake?.Set();
+        }
 
-        void Run()
+        // User tapped "Coba lagi": drop the backoff and try at once
+        public void Refresh()
+        {
+            lock (state)
+            {
+                if (disposed) return;
+                retryUtc = DateTime.MinValue;
+                force = true;
+                wake?.Set();
+            }
+        }
+
+        public void Dispose()
+        {
+            FileSystemWatcher oldWatcher;
+            lock (state)
+            {
+                if (disposed) return;
+                disposed = true;
+                oldWatcher = watcher;
+                watcher = null;
+                Updated = null;
+                Failed = null;
+                wake?.Set();
+            }
+            oldWatcher?.Dispose();
+        }
+
+        void Run(int pollMs)
+        {
+            IntPtr db = IntPtr.Zero;
+            try { Watch(pollMs, ref db); }
+            finally
+            {
+                NotifSource.CloseChangeKey(ref db);
+                lock (state)
+                {
+                    wake.Dispose();
+                    wake = null;
+                }
+            }
+        }
+
+        void Watch(int pollMs, ref IntPtr db)
         {
             DateTime nextFull = DateTime.MinValue;
-            while (true)
+            while (!disposed)
             {
-                // The watcher is a hint, not a guarantee: rollups and settings writes
-                // touch other files, so poll the database too. A read costs ~20 ms.
-                int wait = enabled ? 1000 : 10000;
+                // Rollups and settings writes can miss the watched files.
+                int wait = enabled ? pollMs : Math.Max(pollMs, 15000);
                 DateTime retry;
                 lock (state) retry = retryUtc;
                 if (enabled && retry != DateTime.MinValue)
@@ -632,18 +690,24 @@ namespace Deskmate
                     double ms = (retry - DateTime.UtcNow).TotalMilliseconds;
                     wait = (int)Math.Max(250, Math.Min(wait, ms));
                 }
-                if (wake.WaitOne(wait)) Thread.Sleep(350);
+                if (wake.WaitOne(wait) && !disposed) Thread.Sleep(350);
+                if (disposed) break;
                 if (!enabled) continue;
-                lock (state) retry = retryUtc;
-                if (retry != DateTime.MinValue && DateTime.UtcNow < retry) continue;
+                bool refresh;
+                lock (state)
+                {
+                    retry = retryUtc;
+                    if (retry != DateTime.MinValue && DateTime.UtcNow < retry) continue;
+                    refresh = force;
+                    force = false;
+                }
                 // A pending backoff means "try again even if the DB key looks unchanged"
                 bool retryDue = retry != DateTime.MinValue;
                 try
                 {
-                    string key = NotifSource.ChangeKey();
+                    string key = NotifSource.ChangeKey(ref db);
                     bool changed = key == null ? DateTime.UtcNow >= nextFull : key != lastKey;
-                    if (!force && !changed && !retryDue) continue;
-                    force = false;
+                    if (disposed || (!refresh && !changed && !retryDue)) continue;
                     var access = NotifSource.Access();
                     List<NotifItem> list = access == UserNotificationListenerAccessStatus.Allowed ? NotifSource.Read() : null;
                     // Listing rewrites the DB; keep prior key

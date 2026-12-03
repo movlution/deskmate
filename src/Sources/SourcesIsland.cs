@@ -34,6 +34,7 @@ namespace Deskmate
 
         void StartSources()
         {
+            Disposed += DisposeFeedResources;
             sources = new SourceHub(Post);
             sources.Changed += OnSourcesChanged;
             try { sources.Load(); }
@@ -48,17 +49,17 @@ namespace Deskmate
             SyncGoogleWorkAction = SyncGoogleWorkAsync;
             try { System.Net.NetworkInformation.NetworkChange.NetworkAvailabilityChanged += OnNetworkAvailability; }
             catch (Exception ex) { Log.Write("network watch: " + ex.Message); }
-            if (googleWorkPeriodicTimer == null)
-            {
-                googleWorkPeriodicTimer = new System.Threading.Timer(delegate
-                {
-                    Post(delegate
-                    {
-                        if (!IsDisposed && GoogleCalendarConnected && !WorkSyncBusy)
-                            SyncGoogleWorkAsync(null);
-                    });
-                }, null, 180000, 180000);
-            }
+        }
+
+        void DisposeFeedResources(object sender, EventArgs e)
+        {
+            Disposed -= DisposeFeedResources;
+            notifWatcher.Dispose();
+            googleWorkSyncTimer?.Dispose();
+            googleWorkSyncTimer = null;
+            googleWorkPeriodicTimer?.Dispose();
+            googleWorkPeriodicTimer = null;
+            System.Net.NetworkInformation.NetworkChange.NetworkAvailabilityChanged -= OnNetworkAvailability;
         }
 
         public void ReloadHolidaySource()
@@ -130,12 +131,12 @@ namespace Deskmate
 
         public void ScheduleGoogleWorkSync()
         {
-            if (!GoogleCalendarConnected) return;
+            if (IsDisposed || Disposing || !GoogleCalendarConnected) return;
             if (googleWorkSyncTimer == null)
             {
                 googleWorkSyncTimer = new System.Threading.Timer(delegate
                 {
-                    SyncGoogleWorkAsync(null);
+                    Post(() => SyncGoogleWorkAsync(null));
                 }, null, 2500, System.Threading.Timeout.Infinite);
             }
             else
@@ -187,6 +188,7 @@ namespace Deskmate
         {
             if (e.IsAvailable) Post(delegate
             {
+                if (IsDisposed || Disposing) return;
                 ScheduleGoogleWorkSync();
                 if (WeatherOn && (weather == null || weatherFails > 0)) RetryWeather();
             });
@@ -284,6 +286,7 @@ namespace Deskmate
 
         public void SyncGoogleWorkAsync(Action<string> done)
         {
+            if (IsDisposed || Disposing) return;
             if (InvokeRequired)
             {
                 Post(delegate { SyncGoogleWorkAsync(done); });

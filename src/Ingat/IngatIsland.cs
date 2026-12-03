@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
+using System.Text;
 using System.Threading;
 
 namespace Deskmate
@@ -157,17 +159,39 @@ namespace Deskmate
         volatile bool ingatAssistBusy;
         readonly Dictionary<string, DateTime> ingatBriefed = new Dictionary<string, DateTime>();
 
+        static bool IngatAssistForeground(IntPtr hwnd)
+        {
+            if (hwnd == IntPtr.Zero) return false;
+            uint pid;
+            Native.GetWindowThreadProcessId(hwnd, out pid);
+            string exe = ExeOf(pid);
+            if (exe == FrameHost) exe = HostedExe(hwnd, pid);
+            exe = Path.GetFileNameWithoutExtension(exe);
+            if (!IngatText.IsBrowser(exe)) return IngatChat.Kind(exe, "", "").Length > 0;
+
+            var text = new StringBuilder(256);
+            if (ShareText(hwnd, text, text.Capacity) == 0) return false;
+            string title = text.ToString();
+            if (IngatChat.Kind(exe, "", title).Length > 0) return true;
+            int suffix = title.LastIndexOf(" - ", StringComparison.Ordinal);
+            return suffix > 0 && IngatChat.Kind(exe, "", title.Substring(0, suffix)).Length > 0;
+        }
+
         void IngatAssistTick(DateTime now)
         {
             if ((now - ingatAssistUtc).TotalSeconds < 2.5 || ingatAssistBusy) return;
             ingatAssistUtc = now;
             if (!IngatOn || !settings.GetBool("ingat.assist", true) || !settings.GetBool("ingat.chat", true) || pet == null || pet.IsDisposed || !pet.CanShowBubble) return;
+            if (dormant || IdleSeconds() >= 30) return;
+            IntPtr foreground = Native.GetForegroundWindow();
+            if (!IngatAssistForeground(foreground)) return;
             ingatAssistBusy = true;
             ThreadPool.QueueUserWorkItem(delegate
             {
                 string brief = null, key = null;
                 try
                 {
+                    if (dormant || IdleSeconds() >= 30 || foreground != Native.GetForegroundWindow()) return;
                     var c = IngatClient.Get("/composing", 1500);
                     if (c == null || Json.Num(c, "chars", 0) < 3) return;
                     key = Json.Str(c, "app") + "|" + (Json.Str(c, "conversation").Length > 0 ? Json.Str(c, "conversation") : Json.Str(c, "title"));
