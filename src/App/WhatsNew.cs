@@ -20,6 +20,15 @@ namespace Deskmate
         {
             new Note
             {
+                Version = "2.26.2",
+                Items = new[]
+                {
+                    new[] { "Dock lebih responsif", "Pencarian di Start dan pembukaan panel Dock lebih ringan. Lirik lagu bisa dimuat ulang jika sumber pertama tidak menemukannya.", "" },
+                    new[] { "Perbaikan notifikasi dan privasi", "Daftar notifikasi bisa dibersihkan dari Dock. Ingatan lokal dan alat otomasi mendapat perlindungan tambahan saat membaca atau menyimpan data.", "" },
+                },
+            },
+            new Note
+            {
                 Version = "2.26.1",
                 Items = new[]
                 {

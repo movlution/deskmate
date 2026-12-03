@@ -8,6 +8,10 @@ namespace Deskmate
     {
         static void AddWhatsNew(Dictionary<string, string> en)
         {
+            AddOnce(en, "Dock lebih responsif", "A more responsive Dock");
+            AddOnce(en, "Pencarian di Start dan pembukaan panel Dock lebih ringan. Lirik lagu bisa dimuat ulang jika sumber pertama tidak menemukannya.", "Start search and opening Dock panels do less work. You can reload lyrics if the first source cannot find them.");
+            AddOnce(en, "Perbaikan notifikasi dan privasi", "Notification and privacy fixes");
+            AddOnce(en, "Daftar notifikasi bisa dibersihkan dari Dock. Ingatan lokal dan alat otomasi mendapat perlindungan tambahan saat membaca atau menyimpan data.", "You can clear the notification list from the Dock. Local memory and automation tools have additional safeguards when reading or saving data.");
             // What's new 2.26.1
             AddOnce(en, "Unduhan jauh lebih kecil", "Much smaller downloads");
             AddOnce(en, "Deskmate kini memakai .NET 10 Desktop Runtime yang terpasang di Windows, jadi installer dan pembaruan jauh lebih ringan. Installer menawarkan unduhan runtime dari Microsoft bila belum ada.", "Deskmate now uses the .NET 10 Desktop Runtime installed in Windows, so the installer and updates are much lighter. The installer offers to download the runtime from Microsoft if it is missing.");

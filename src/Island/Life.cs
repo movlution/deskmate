@@ -87,7 +87,7 @@ namespace Deskmate
         }
 
         // Daily release check; stages new versions in the background
-        public const string AppVersion = "2.26.1";
+        public const string AppVersion = "2.26.2";
         string newVersion, newUrl;
         bool newRebuild, checking, checkFailed;
         DateTime checkedUtc;

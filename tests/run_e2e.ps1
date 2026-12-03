@@ -185,7 +185,7 @@ foreach ($tf in $testFilesToRun) {
     New-Item -ItemType Directory -Path $suiteData -Force | Out-Null
     $suiteInfo = New-Object System.Diagnostics.ProcessStartInfo
     $suiteInfo.FileName = (Get-Process -Id $PID).Path
-    $suiteInfo.Arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$scriptDir\common\Invoke-Suite.ps1`" -TestPath `"$($tf.Path)`" -HarnessPath `"$harnessPath`" -LoaderPath `"$loaderPath`""
+    $suiteInfo.Arguments = "-NoProfile -NonInteractive -STA -ExecutionPolicy Bypass -File `"$scriptDir\common\Invoke-Suite.ps1`" -TestPath `"$($tf.Path)`" -HarnessPath `"$harnessPath`" -LoaderPath `"$loaderPath`""
     if ($BinaryPath) { $suiteInfo.Arguments += " -BinaryPath `"$BinaryPath`"" }
     if ($VerboseOutput) { $suiteInfo.Arguments += " -VerboseOutput" }
     $suiteInfo.WorkingDirectory = $projectRoot
@@ -197,15 +197,30 @@ foreach ($tf in $testFilesToRun) {
     $suiteInfo.EnvironmentVariables["DESKMATE_DOCK_DRY"] = "1"
 
     $suiteProcess = [System.Diagnostics.Process]::Start($suiteInfo)
-    $suiteOutput = $suiteProcess.StandardOutput.ReadToEnd()
-    $suiteError = $suiteProcess.StandardError.ReadToEnd()
-    $suiteProcess.WaitForExit()
+    try {
+        $stdout = $suiteProcess.StandardOutput.ReadToEndAsync()
+        $stderr = $suiteProcess.StandardError.ReadToEndAsync()
+        $timedOut = -not $suiteProcess.WaitForExit(120000)
+        if ($timedOut) { $suiteProcess.Kill($true) }
+        if (-not [Threading.Tasks.Task]::WaitAll(@($stdout, $stderr), 5000)) {
+            throw "Output streams did not close for $($tf.Name)."
+        }
+        $suiteOutput = $stdout.Result
+        $suiteError = $stderr.Result
+    } finally {
+        $suiteProcess.Dispose()
+    }
     $fileSw.Stop()
 
     if ($suiteOutput) { Write-Host $suiteOutput.TrimEnd() }
     if ($suiteError) { Write-Host $suiteError.TrimEnd() -ForegroundColor DarkRed }
     $suiteSummary = [regex]::Match($suiteOutput, "DESKMATE_TEST_SUMMARY TOTAL=(\d+) PASSED=(\d+) FAILED=(\d+)")
-    if ($suiteSummary.Success) {
+    if ($timedOut) {
+        Write-Host "   [FATAL ERROR IN SCRIPT] $($tf.Name) exceeded 120 seconds." -ForegroundColor Red
+        $deltaTotal = 1
+        $deltaPass = 0
+        $deltaFail = 1
+    } elseif ($suiteSummary.Success) {
         $deltaTotal = [int]$suiteSummary.Groups[1].Value
         $deltaPass = [int]$suiteSummary.Groups[2].Value
         $deltaFail = [int]$suiteSummary.Groups[3].Value
