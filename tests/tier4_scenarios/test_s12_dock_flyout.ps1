@@ -90,6 +90,8 @@ Describe "Tier 4 Scenario: S12 Dock Badge And Flyout" {
         $dockCardType.GetField("hits", $flags).SetValue($card, $hits)
         $dockCardType.GetField("collapseIndex", $flags).SetValue($card, -1)
         $dockCardType.GetField("scale", $flags).SetValue($card, [single]1)
+        $arriveField = $dockCardType.GetField("arrive", $flags)
+        $arriveField.SetValue($card, [Activator]::CreateInstance($arriveField.FieldType, $true))
         $draw = $dockCardType.GetMethod("DrawWindows", $flags)
         Assert-NotNull $draw "DockCard.DrawWindows must be available for the flyout render"
 
@@ -128,8 +130,8 @@ Describe "Tier 4 Scenario: S12 Dock Badge And Flyout" {
 
             $hoverRed = 0
             $normalRed = 0
-            for ($y = 18; $y -le 40; $y++) {
-                for ($x = 112; $x -le 134; $x++) {
+            for ($y = 20; $y -le 38; $y++) {
+                for ($x = 114; $x -le 132; $x++) {
                     $hc = $closeHover.GetPixel($x, $y)
                     $nc = $normal.GetPixel($x, $y)
                     if ($hc.R -gt $hc.G + 30 -and $hc.R -gt $hc.B + 30) { $hoverRed++ }

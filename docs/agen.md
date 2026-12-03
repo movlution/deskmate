@@ -6,10 +6,10 @@ Deskmate memantau Claude Code, Codex, Antigravity, dan Copilot CLI: status sesi,
 
 ## Menghubungkan agent
 
-1. Klik kanan ikon Deskmate, pilih **Hubungkan agen**, lalu pilih agentnya. Agent yang tidak ada di komputer ditandai *tidak ditemukan*.
+1. Buka **Pengaturan › Agen Coding** (atau pilih **Atur agen** dari tur atau Island). Pilih **Hubungkan** di sebelah agen yang sudah terpasang, atau **Cara pasang** jika belum ditemukan.
 2. Buka sesi baru di agent itu. Sesi yang sudah terbuka sebelumnya tidak ikut terpantau.
 
-Klik nama yang sama sekali lagi untuk melepasnya. Sebelum mengubah berkas, Deskmate menyimpan salinannya dengan akhiran `.bak-deskmate`. Hook dan pengaturan lain di berkas itu tidak disentuh.
+Pilih **Lepas** untuk memutuskan sambungan. Sebelum mengubah berkas, Deskmate menyimpan salinannya dengan akhiran `.bak-deskmate`. Hook dan pengaturan lain di berkas itu tidak disentuh.
 
 | Agent | Yang bisa dilakukan Deskmate | Berkas yang diubah | Catatan |
 |---|---|---|---|

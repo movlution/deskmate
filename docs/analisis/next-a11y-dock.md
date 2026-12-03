@@ -16,7 +16,7 @@ Aksesibilitas masih menjadi titik terlemah dari Tepi. Karena UI yang bersifat *o
 
 ### NAK-01 · P1 · Ketiadaan Pohon UIA
 - **Area**: Aksesibilitas
-- **Bukti**: `src/A11y.cs:12-46`, `Island.cs:145-158` (OnPaint kosong).
+- **Bukti**: `src/Island/A11y.cs:12-46`, `Island.cs:145-158` (OnPaint kosong).
 - **Masalah**: Island tidak melaporkan struktur UI kepada Windows UI Automation.
 - **Dampak**: Pembaca layar tidak dapat menavigasi isi panel.
 - **Perbaikan**: Tambahkan `AccessibleObject` kustom untuk surface island.

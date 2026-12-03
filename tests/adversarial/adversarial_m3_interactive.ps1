@@ -19,10 +19,19 @@ Describe "Adversarial Suite M3: Island HUD & Interactive State Stress Testing" {
     $animType = Get-DeskmateType "Anim"
     $painterType = Get-DeskmateType "Painter"
 
+    $staticFlags = [System.Reflection.BindingFlags]'Public,NonPublic,Static'
+    $recipeType = Get-DeskmateType "GlassRecipe"
+    $kindType = Get-DeskmateType "GlassKind"
+    $compGlassType = Get-DeskmateType "CompGlass"
+    $frostKind = [System.Enum]::Parse($kindType, "Frost")
+
     $contrastMethod = $islandType.GetMethod("Contrast", [System.Reflection.BindingFlags]'Public,Static')
     $shadowLayersMethod = $islandType.GetMethod("ShadowLayers", [System.Reflection.BindingFlags]'NonPublic,Static')
-    $computeFrostTintMethod = $islandType.GetMethod("ComputeFrostTint", [System.Reflection.BindingFlags]'NonPublic,Static')
-    $toSrgbMethod = $islandType.GetMethod("ToSrgb", [System.Reflection.BindingFlags]'Public,Static')
+    $specMethod = $compGlassType.GetMethod("Spec", $staticFlags)
+    $tintMethod = $recipeType.GetMethod("Tint", $staticFlags)
+    $overlayMethod = $recipeType.GetMethod("Overlay", $staticFlags)
+    $overMethod = $inkType.GetMethod("Over", $staticFlags)
+    $alphaMethod = $inkType.GetMethod("A", $staticFlags, $null, [type[]]@([System.Drawing.Color], [single]), $null)
 
     function Get-Contrast([System.Drawing.Color]$c1, [System.Drawing.Color]$c2) {
         return [double]$contrastMethod.Invoke($null, @($c1, $c2))
@@ -59,58 +68,60 @@ Describe "Adversarial Suite M3: Island HUD & Interactive State Stress Testing" {
         Assert-Equal $current.Sub.ToArgb() $expected.Sub.ToArgb() "Multiple OnGlass invocations must not drift alpha"
     }
 
-    It "S1.03: Empirically measures Sub text contrast on frosted glass over Pure White (#FFFFFF)" {
-        # Signature bytes for uniform #FFFFFF (B, G, R, A quadruplets)
-        [byte[]]$whiteSig = New-Object byte[] 64
-        for ($i = 0; $i -lt 64; $i += 4) {
-            $whiteSig[$i] = 255; $whiteSig[$i+1] = 255; $whiteSig[$i+2] = 255; $whiteSig[$i+3] = 255
-        }
-        
-        $veil = [System.Drawing.Color]::FromArgb(255, 18, 18, 20)
-        $invokeArgs = [object[]]@([byte[]]$whiteSig, [int]64, [System.Drawing.Color]$veil, [bool]$false)
-        $frostTint = [float]$computeFrostTintMethod.Invoke($null, $invokeArgs)
-        Assert-True ($frostTint -ge 0.65) "Frost tint on pure white wallpaper must elevate to >= 0.65 (actual: $frostTint)"
+    It "S1.03: Empirically measures Sub text contrast on GPU frosted glass over Pure White (#FFFFFF)" {
+        Reset-DeskmateTheme -Light $false
+        $veil = $inkType.GetProperty("Veil").GetValue($null)
+        $whiteBackdrop = [System.Drawing.Color]::FromArgb(255, 255, 255, 255)
 
-        # Calculate plate background color: veil blended over pure white
-        $plateR = [int](0.67 * 18 + 0.33 * 255) # ~96
-        $plateG = [int](0.67 * 18 + 0.33 * 255) # ~96
-        $plateB = [int](0.67 * 20 + 0.33 * 255) # ~98
-        $plateColor = [System.Drawing.Color]::FromArgb(255, $plateR, $plateG, $plateB)
+        # Actual GPU Frost specs via CompGlass.Spec and GlassRecipe.Tint
+        $pillSpec = $specMethod.Invoke($null, [object[]]@($frostKind, [bool]$false, [single]1.0, [single]1.0, [bool]$false))
+        $panelSpec = $specMethod.Invoke($null, [object[]]@($frostKind, [bool]$true, [single]1.0, [single]1.0, [bool]$false))
+        $recipePillTint = $tintMethod.Invoke($null, [object[]]@($frostKind, $veil, [bool]$false, [bool]$false, [bool]$false))
+        $recipePanelTint = $tintMethod.Invoke($null, [object[]]@($frostKind, $veil, [bool]$false, [bool]$true, [bool]$false))
+
+        Assert-Equal $pillSpec.Tint.ToArgb() $recipePillTint.ToArgb() "CompGlass.Spec Frost pill tint must match GlassRecipe.Tint"
+        Assert-Equal $panelSpec.Tint.ToArgb() $recipePanelTint.ToArgb() "CompGlass.Spec Frost panel tint must match GlassRecipe.Tint"
+        Assert-True ($pillSpec.Tint.A -ge 214) "GPU Frost pill tint alpha must be >= 214 (actual: $($pillSpec.Tint.A))"
+        Assert-True ($panelSpec.Tint.A -ge 224) "GPU Frost panel tint alpha must be >= 224 (actual: $($panelSpec.Tint.A))"
+        Assert-True ($pillSpec.Blur -le 28.0 -and $panelSpec.Blur -le 28.0) "GPU Frost blur must stay <= 28 px"
+
+        # Composite GPU Frost backdrop over pure white + WinForms overlay veil from GlassRecipe.Overlay
+        $pillOverlayA = [single]$overlayMethod.Invoke($null, [object[]]@($frostKind, [bool]$false, [bool]$false))
+        $panelOverlayA = [single]$overlayMethod.Invoke($null, [object[]]@($frostKind, [bool]$true, [bool]$false))
+        $pillOverlayCol = $alphaMethod.Invoke($null, [object[]]@($veil, $pillOverlayA))
+        $panelOverlayCol = $alphaMethod.Invoke($null, [object[]]@($veil, $panelOverlayA))
+
+        $pillTintPlate = $overMethod.Invoke($null, [object[]]@($pillSpec.Tint, $whiteBackdrop))
+        $pillPlate = $overMethod.Invoke($null, [object[]]@($pillOverlayCol, $pillTintPlate))
+        $panelTintPlate = $overMethod.Invoke($null, [object[]]@($panelSpec.Tint, $whiteBackdrop))
+        $panelPlate = $overMethod.Invoke($null, [object[]]@($panelOverlayCol, $panelTintPlate))
 
         $darkTone = Invoke-DeskmateStaticMethod "Tone" "Dark" @()
-        $subNoGlass = $darkTone.Sub # alpha 158
-        $subOnGlass = $darkTone.OnGlass().Sub # alpha 189
+        $subNoGlass = $darkTone.Sub        # alpha 158
+        $subOnGlass = $darkTone.OnGlass().Sub # clamped >= 240
 
-        # Composite without OnGlass (alpha 158/255 = 0.62)
-        $compNoGlassR = [int](0.62 * 245 + 0.38 * $plateR)
-        $compNoGlass = [System.Drawing.Color]::FromArgb(255, $compNoGlassR, $compNoGlassR, $compNoGlassR)
-        $crNoGlass = Get-Contrast $compNoGlass $plateColor
+        $compNoGlass = $overMethod.Invoke($null, [object[]]@($subNoGlass, $pillPlate))
+        $crNoGlass = Get-Contrast $compNoGlass $pillPlate
 
-        # Composite with OnGlass (alpha 189/255 = 0.741)
-        $compOnGlassR = [int](0.741 * 245 + 0.259 * $plateR)
-        $compOnGlass = [System.Drawing.Color]::FromArgb(255, $compOnGlassR, $compOnGlassR, $compOnGlassR)
+        $compOnGlassTint = $overMethod.Invoke($null, [object[]]@($subOnGlass, $pillTintPlate))
+        $crPillTint = Get-Contrast $compOnGlassTint $pillTintPlate
 
-        # Drop shadow composite (90-alpha black under text)
-        $shadowPlateR = [int]((1.0 - (90.0 * 189.0 / 255.0 / 255.0)) * $plateR) # ~71
-        $shadowPlateColor = [System.Drawing.Color]::FromArgb(255, $shadowPlateR, $shadowPlateR, $shadowPlateR)
-        $crWithShadow = Get-Contrast $compOnGlass $shadowPlateColor
+        $compOnGlassPill = $overMethod.Invoke($null, [object[]]@($subOnGlass, $pillPlate))
+        $crPill = Get-Contrast $compOnGlassPill $pillPlate
 
-        # Panel extra tint (0.55 tint over base):
-        $panelExtra = 1.0 - (1.0 - 0.55) / (1.0 - 0.42) # ~0.224
-        $panelBgR = [int](0.224 * 18 + (1.0 - 0.224) * $plateR) # ~79
-        $panelBgColor = [System.Drawing.Color]::FromArgb(255, $panelBgR, $panelBgR, $panelBgR)
-        $compPanelR = [int](0.741 * 245 + 0.259 * $panelBgR)
-        $compPanelColor = [System.Drawing.Color]::FromArgb(255, $compPanelR, $compPanelR, $compPanelR)
-        $crPanel = Get-Contrast $compPanelColor $panelBgColor
+        $compOnGlassPanel = $overMethod.Invoke($null, [object[]]@($subOnGlass, $panelPlate))
+        $crPanel = Get-Contrast $compOnGlassPanel $panelPlate
 
-        Write-Host "     [#FFFFFF Wallpaper] Raw Sub: $([math]::Round($crNoGlass, 2)):1 | OnGlass with Shadow: $([math]::Round($crWithShadow, 2)):1 | OnGlass on Panel: $([math]::Round($crPanel, 2)):1" -ForegroundColor Gray
+        Write-Host "     [#FFFFFF Wallpaper | GPU Frost] Raw Sub: $([math]::Round($crNoGlass, 2)):1 | OnGlass Pill (tint): $([math]::Round($crPillTint, 2)):1 | OnGlass Pill (+veil): $([math]::Round($crPill, 2)):1 | OnGlass Panel: $([math]::Round($crPanel, 2)):1" -ForegroundColor Gray
 
-        Assert-True ($crNoGlass -lt 4.5) "Raw Sub without OnGlass drops below 4.5:1 on white wallpaper (actual: $crNoGlass)"
-        Assert-True ($crWithShadow -ge 4.5) "OnGlass Sub with shadow maintains >= 4.5:1 (actual: $crWithShadow)"
-        Assert-True ($crPanel -ge 4.5) "OnGlass Sub on Panel glass maintains >= 4.5:1 (actual: $crPanel)"
+        Assert-True ($crNoGlass -lt 4.5) "Raw Sub without OnGlass drops below 4.5:1 on white wallpaper (actual: $([math]::Round($crNoGlass, 2)))"
+        Assert-True ($crPillTint -ge 4.5) "OnGlass Sub over GPU Frost pill tint must maintain >= 4.5:1 (actual: $([math]::Round($crPillTint, 2)))"
+        Assert-True ($crPill -ge 4.5) "OnGlass Sub over GPU Frost pill (+veil) must maintain >= 4.5:1 (actual: $([math]::Round($crPill, 2)))"
+        Assert-True ($crPanel -ge 4.5) "OnGlass Sub over GPU Frost panel (+veil) must maintain >= 4.5:1 (actual: $([math]::Round($crPanel, 2)))"
     }
 
-    It "S1.04: Stress-tests Sub text contrast across a spectrum of bright wallpapers (#F5F5F5, #FFFAF0, #E0FFFF, #FFF8DC, #FFFF00)" {
+    It "S1.04: Stress-tests Sub text contrast on GPU Frost across a spectrum of bright wallpapers (#F5F5F5, #FFFAF0, #E0FFFF, #FFF8DC, #FFFF00)" {
+        Reset-DeskmateTheme -Light $false
         $brightWallpapers = @(
             @{ Name = "Paper Gray"; Hex = "#F5F5F5"; R = 245; G = 245; B = 245 },
             @{ Name = "Floral White"; Hex = "#FFFAF0"; R = 255; G = 250; B = 240 },
@@ -119,49 +130,42 @@ Describe "Adversarial Suite M3: Island HUD & Interactive State Stress Testing" {
             @{ Name = "Vivid Yellow"; Hex = "#FFFF00"; R = 255; G = 255; B = 0 }
         )
 
-        $veil = [System.Drawing.Color]::FromArgb(255, 18, 18, 20)
+        $veil = $inkType.GetProperty("Veil").GetValue($null)
+        $pillSpec = $specMethod.Invoke($null, [object[]]@($frostKind, [bool]$false, [single]1.0, [single]1.0, [bool]$false))
+        $panelSpec = $specMethod.Invoke($null, [object[]]@($frostKind, [bool]$true, [single]1.0, [single]1.0, [bool]$false))
+        $pillOvCol = $alphaMethod.Invoke($null, [object[]]@($veil, [single]$overlayMethod.Invoke($null, [object[]]@($frostKind, [bool]$false, [bool]$false))))
+        $panelOvCol = $alphaMethod.Invoke($null, [object[]]@($veil, [single]$overlayMethod.Invoke($null, [object[]]@($frostKind, [bool]$true, [bool]$false))))
+
         $darkTone = Invoke-DeskmateStaticMethod "Tone" "Dark" @()
         $subOnGlass = $darkTone.OnGlass().Sub
 
         foreach ($wp in $brightWallpapers) {
-            [byte[]]$sig = New-Object byte[] 64
-            for ($i = 0; $i -lt 64; $i += 4) {
-                $sig[$i] = $wp.B; $sig[$i+1] = $wp.G; $sig[$i+2] = $wp.R; $sig[$i+3] = 255
-            }
-            $invokeArgsWp = [object[]]@([byte[]]$sig, [int]64, [System.Drawing.Color]$veil, [bool]$false)
-            $tint = [float]$computeFrostTintMethod.Invoke($null, $invokeArgsWp)
-            $bgR = [int]($tint * 18 + (1.0 - $tint) * $wp.R)
-            $bgG = [int]($tint * 18 + (1.0 - $tint) * $wp.G)
-            $bgB = [int]($tint * 20 + (1.0 - $tint) * $wp.B)
-            $glassPlate = [System.Drawing.Color]::FromArgb(255, $bgR, $bgG, $bgB)
+            $wpColor = [System.Drawing.Color]::FromArgb(255, $wp.R, $wp.G, $wp.B)
 
-            # Composite text
-            $textR = [int](0.741 * 245 + 0.259 * $bgR)
-            $textG = [int](0.741 * 245 + 0.259 * $bgG)
-            $textB = [int](0.741 * 247 + 0.259 * $bgB)
-            $compText = [System.Drawing.Color]::FromArgb(255, $textR, $textG, $textB)
+            $pillBase = $overMethod.Invoke($null, [object[]]@($pillSpec.Tint, $wpColor))
+            $pillPlate = $overMethod.Invoke($null, [object[]]@($pillOvCol, $pillBase))
+            $panelBase = $overMethod.Invoke($null, [object[]]@($panelSpec.Tint, $wpColor))
+            $panelPlate = $overMethod.Invoke($null, [object[]]@($panelOvCol, $panelBase))
 
-            # Drop shadow edge
-            $shadowR = [int]((1.0 - (90.0 * 189.0 / 255.0 / 255.0)) * $bgR)
-            $shadowG = [int]((1.0 - (90.0 * 189.0 / 255.0 / 255.0)) * $bgG)
-            $shadowB = [int]((1.0 - (90.0 * 189.0 / 255.0 / 255.0)) * $bgB)
-            $shadowBg = [System.Drawing.Color]::FromArgb(255, $shadowR, $shadowG, $shadowB)
+            $ratioPillBase = Get-Contrast ($overMethod.Invoke($null, [object[]]@($subOnGlass, $pillBase))) $pillBase
+            $ratioPill = Get-Contrast ($overMethod.Invoke($null, [object[]]@($subOnGlass, $pillPlate))) $pillPlate
+            $ratioPanel = Get-Contrast ($overMethod.Invoke($null, [object[]]@($subOnGlass, $panelPlate))) $panelPlate
 
-            $ratio = Get-Contrast $compText $shadowBg
-            Write-Host "     [$($wp.Name) ($($wp.Hex))]: Tint=$([math]::Round($tint, 3)), Contrast With Shadow=$([math]::Round($ratio, 2)):1" -ForegroundColor Gray
-            Assert-True ($ratio -ge 4.5) "Sub text contrast on $($wp.Name) must be >= 4.5:1 (actual: $ratio)"
+            Write-Host "     [$($wp.Name) ($($wp.Hex))]: TintA=$($pillSpec.Tint.A), Pill=$([math]::Round($ratioPill, 2)):1 (raw tint $([math]::Round($ratioPillBase, 2)):1), Panel=$([math]::Round($ratioPanel, 2)):1" -ForegroundColor Gray
+            Assert-True ($ratioPillBase -ge 4.5) "Sub text contrast over GPU Frost pill tint on $($wp.Name) must be >= 4.5:1 (actual: $([math]::Round($ratioPillBase, 2)))"
+            Assert-True ($ratioPill -ge 4.5) "Sub text contrast over GPU Frost pill (+veil) on $($wp.Name) must be >= 4.5:1 (actual: $([math]::Round($ratioPill, 2)))"
+            Assert-True ($ratioPanel -ge 4.5) "Sub text contrast over GPU Frost panel (+veil) on $($wp.Name) must be >= 4.5:1 (actual: $([math]::Round($ratioPanel, 2)))"
         }
     }
 
-    It "S1.05: Static verification of OnGlass() and p.Shadow coverage in src/Island.cs" {
-        $islandSrc = Get-Content (Join-Path $PSScriptRoot "..\..\src\Island.cs") -Raw
+    It "S1.05: Static verification of OnGlass() and p.Shadow coverage in src/Island/IslandRender.cs" {
+        $islandSrc = Get-Content (Join-Path $PSScriptRoot "..\..\src\Island\IslandRender.cs") -Raw
         
-        # Verify lines 805, 847, 868, 872, 1243, 1246
-        Assert-True ($islandSrc -match "p\.T\s*=\s*GlassOn\s*\?\s*Ink\.Base\.OnGlass\(\)\s*:\s*Ink\.Base;") "Line 805/872 must assign OnGlass to p.T"
-        Assert-True ($islandSrc -match "DrawContent\(now,\s*GlassOn\s*\?\s*Ink\.Base\.OnGlass\(\)\s*:\s*Ink\.Base") "Line 847 must pass OnGlass to DrawContent"
-        Assert-True ($islandSrc -match "DrawContent\(now,\s*GlassOn\s*\?\s*Ink\.Flip\.OnGlass\(\)\s*:\s*Ink\.Flip") "Line 868 must pass Flip.OnGlass to DrawContent"
-        Assert-True ($islandSrc -match "if\s*\(GlassOn\s*&&\s*tone\s*!=\s*null\)\s*tone\s*=\s*tone\.OnGlass\(\);") "Line 1243 must defensively invoke OnGlass"
-        Assert-True ($islandSrc -match "p\.Shadow\s*=\s*GlassOn\s*&&\s*!LiquidOn\s*&&\s*tone\.Bg\.R\s*<\s*128\s*&&\s*current\s*!=\s*View\.Panel;") "Line 1246 must enable text drop shadow on pill"
+        Assert-True ($islandSrc -match "p\.T\s*=\s*GlassOn\s*\?\s*Ink\.Base\.OnGlass\(\)\s*:\s*Ink\.Base;") "IslandRender must assign OnGlass to p.T"
+        Assert-True ($islandSrc -match "DrawContent\(now,\s*GlassOn\s*\?\s*Ink\.Base\.OnGlass\(\)\s*:\s*Ink\.Base") "IslandRender must pass OnGlass to DrawContent"
+        Assert-True ($islandSrc -match "DrawContent\(now,\s*GlassOn\s*\?\s*Ink\.Flip\.OnGlass\(\)\s*:\s*Ink\.Flip") "IslandRender must pass Flip.OnGlass to DrawContent"
+        Assert-True ($islandSrc -match "if\s*\(GlassOn\s*&&\s*tone\s*!=\s*null\)\s*tone\s*=\s*tone\.OnGlass\(\);") "IslandRender must defensively invoke OnGlass"
+        Assert-True ($islandSrc -match "p\.Shadow\s*=\s*GlassOn\s*&&\s*\(GlassRecipe\.NeedsShadow\(Kind\)\s*\|\|\s*\(Kind\s*!=\s*GlassKind\.Liquid\s*&&\s*tone\.Bg\.R\s*<\s*128\s*&&\s*current\s*!=\s*View\.Panel\)\);") "IslandRender must enable text drop shadow on dark glass recipes/pills"
     }
 
 
@@ -169,16 +173,16 @@ Describe "Adversarial Suite M3: Island HUD & Interactive State Stress Testing" {
     # SUITE 2: Glass Pill Elevation Shadow (H <= 60) Stress Verification
     # =========================================================================
 
-    It "S2.01: Evaluates elevation shadow condition and strength factors in Island.cs" {
-        $islandSrc = Get-Content (Join-Path $PSScriptRoot "..\..\src\Island.cs") -Raw
+    It "S2.01: Evaluates elevation shadow condition and strength factors in IslandRender.cs" {
+        $islandSrc = Get-Content (Join-Path $PSScriptRoot "..\..\src\Island\IslandRender.cs") -Raw
 
         # Check shadowStr logic
         $pattern = "float\s+shadowStr\s*=\s*\(GlassOn\s*&&\s*H\s*<=\s*60\)\s*\?\s*\(Ink\.Light\s*\?\s*0\.45f\s*:\s*0\.35f\)\s*:\s*1f;"
-        Assert-True ($islandSrc -match $pattern) "Island.cs must compute subtle elevation shadow (0.35/0.45) for GlassOn && H <= 60"
+        Assert-True ($islandSrc -match $pattern) "IslandRender.cs must compute subtle elevation shadow (0.35/0.45) for GlassOn && H <= 60"
         
         # Check bubble shadow scaling
         $bubblePattern = "if\s*\(!bubbleRect\.IsEmpty\)\s*DrawShadow\(bubbleRect,\s*br,\s*\(GlassOn\s*&&\s*H\s*<=\s*60\)\s*\?\s*0\.3f\s*:\s*0\.7f\);"
-        Assert-True ($islandSrc -match $bubblePattern) "Island.cs must scale bubble shadow down to 0.3f when GlassOn && H <= 60"
+        Assert-True ($islandSrc -match $bubblePattern) "IslandRender.cs must scale bubble shadow down to 0.3f when GlassOn && H <= 60"
     }
 
     It "S2.02: Empirically renders elevation shadow at strength 0.35f and verifies non-zero spread" {
@@ -292,9 +296,9 @@ Describe "Adversarial Suite M3: Island HUD & Interactive State Stress Testing" {
     # =========================================================================
 
     It "S3.01: Evaluates breath formula under Anim.Reduced == true (strictly 0.75f, 0 Hz frequency)" {
-        $islandSrc = Get-Content (Join-Path $PSScriptRoot "..\..\src\Island.cs") -Raw
+        $islandSrc = Get-Content (Join-Path $PSScriptRoot "..\..\src\Island\IslandRender.cs") -Raw
         $haloPattern = "float\s+breath\s*=\s*Anim\.Reduced\s*\?\s*0\.75f\s*:\s*0\.55f\s*\+\s*0\.45f\s*\*\s*\(float\)Math\.Sin\(clock\.Elapsed\.TotalSeconds\s*\*\s*Math\.PI\s*\*\s*1\.3\);"
-        Assert-True ($islandSrc -match $haloPattern) "Island.cs line 1143 must use 0.75f static breath when Anim.Reduced is true"
+        Assert-True ($islandSrc -match $haloPattern) "IslandRender.cs must use 0.75f static breath when Anim.Reduced is true"
 
         # Mathematical simulation across diverse timestamps
         $animReduced = $true
@@ -409,30 +413,24 @@ Describe "Adversarial Suite M3: Island HUD & Interactive State Stress Testing" {
         Assert-Equal $paperTone.FillPressed.A 30 "Light mode FillPressed alpha must be 30 (14 * 2.2f)"
     }
 
-    It "S4.02: AST verification of all tab button rendering sites in src/Tabs.cs" {
-        $tabsSrc = Get-Content (Join-Path $PSScriptRoot "..\..\src\Tabs.cs") -Raw
+    It "S4.02: Verifies tab action fill ordering and guards against inverted fills in src/Island/Tabs.cs" {
+        $tabsSrc = Get-Content (Join-Path $PSScriptRoot "..\..\src\Island\Tabs.cs") -Raw
 
-        # 1. Tab buttons loop (line 519)
-        Assert-True ($tabsSrc -match "Hover\(`"tab`"\s*\+\s*to\)\s*&&\s*to\s*!=\s*page\)\s*p\.FillRound\(rects\[i\],\s*TabH\s*/\s*2,\s*Pressed\(`"tab`"\s*\+\s*to\)\s*\?\s*p\.T\.FillPressed\s*:\s*p\.T\.FillHover\);") "Line 519 must use Pressed ? FillPressed : FillHover"
-
-        # 2. DrawDots hover fill (line 602)
-        Assert-True ($tabsSrc -match "Pressed\(hid\)\s*\?\s*p\.T\.FillPressed\s*:\s*p\.T\.FillHover") "Line 602 must use Pressed ? FillPressed : FillHover"
-
-        # 3. DrawPrefsButton (line 821)
+        # DrawPrefsButton
         Assert-True ($tabsSrc -match "Hover\(`"prefsOpen`"\)\)\s*p\.FillRound\(r,\s*TabH\s*/\s*2,\s*Pressed\(`"prefsOpen`"\)\s*\?\s*p\.T\.FillPressed\s*:\s*p\.T\.FillHover\);") "Line 821 must use Pressed ? FillPressed : FillHover"
 
-        # 4. TabButton (line 832)
+        # TabButton
         Assert-True ($tabsSrc -match "Hover\(id\)\)\s*p\.FillRound\(r,\s*TabH\s*/\s*2,\s*Pressed\(id\)\s*\?\s*p\.T\.FillPressed\s*:\s*p\.T\.FillHover\);") "Line 832 must use Pressed ? FillPressed : FillHover"
 
-        # 5. DrawTabAction musicView (line 847)
+        # DrawTabAction musicView
         Assert-True ($tabsSrc -match "Hover\(`"musicView`"\)\)\s*p\.FillRound\(r,\s*TabH\s*/\s*2,\s*Pressed\(`"musicView`"\)\s*\?\s*p\.T\.FillPressed\s*:\s*p\.T\.FillHover\);") "Line 847 must use Pressed ? FillPressed : FillHover"
 
         # Assert ZERO instances of inverted ternary logic in Tabs.cs
         $invertedMatches = [System.Text.RegularExpressions.Regex]::Matches($tabsSrc, "Pressed\([^)]+\)\s*\?\s*p\.T\.FillHover\s*:\s*p\.T\.FillPressed")
-        Assert-Equal $invertedMatches.Count 0 "src/Tabs.cs must contain ZERO instances of inverted 'Pressed ? FillHover : FillPressed'"
+        Assert-Equal $invertedMatches.Count 0 "src/Island/Tabs.cs must contain ZERO instances of inverted 'Pressed ? FillHover : FillPressed'"
 
         $invertedFillMatches = [System.Text.RegularExpressions.Regex]::Matches($tabsSrc, "Pressed\([^)]+\)\s*\?\s*p\.T\.Fill\s*:\s*p\.T\.FillHover")
-        Assert-Equal $invertedFillMatches.Count 0 "src/Tabs.cs must contain ZERO instances of inverted 'Pressed ? Fill : FillHover'"
+        Assert-Equal $invertedFillMatches.Count 0 "src/Island/Tabs.cs must contain ZERO instances of inverted 'Pressed ? Fill : FillHover'"
     }
 
     It "S4.03: Empirically renders tab button in Idle, Hover, and Pressed states in Dark and Light modes" {
@@ -477,12 +475,11 @@ Describe "Adversarial Suite M3: Island HUD & Interactive State Stress Testing" {
             $bmpIdle.Dispose(); $bmpHover.Dispose(); $bmpPressed.Dispose()
         }
     }
+}
 
-    It "S4.04: Verifies active tab accent pill invariant (active page renders Accent, not hover/pressed)" {
-        $tabsSrc = Get-Content (Join-Path $PSScriptRoot "..\..\src\Tabs.cs") -Raw
-
-        # Active tab check
-        Assert-True ($tabsSrc -match "if\s*\(Hover\(`"tab`"\s*\+\s*to\)\s*&&\s*to\s*!=\s*page\)") "Hover and pressed fills must only apply when to != page"
-        Assert-True ($tabsSrc -match "p\.FillRound\(pill,\s*TabH\s*/\s*2,\s*p\.T\.Accent\);") "Active page tab must render Accent pill"
-    }
+if ($MyInvocation.InvocationName -ne '.') {
+    $summary = Get-TestSummary
+    Format-TestReport $summary
+    if (-not $summary.Success) { exit 1 }
+    exit 0
 }

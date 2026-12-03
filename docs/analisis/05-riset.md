@@ -4,7 +4,7 @@
 
 ## Ringkasan eksekutif
 
-Tepi punya **kedalaman fitur di atas rata-rata** untuk kategori dynamic island Windows (19 aktivitas, 11 halaman panel, Dock pengganti taskbar, dikte/transkrip rapat, izin agent dari island, companion Android), tetapi **hampir tidak punya jejak permintaan publik**: `odlaver/tepi` berisi **0 issue** dan **0 issue** di `tepi-android`; saluran umpan balik satu-satunya adalah Google Form privat (`src/Feedback.cs:14`). Sebaliknya: 24 rilis dalam ±16 hari oleh 1 kontributor ([releases](https://github.com/odlaver/tepi/releases)), 8 star, 3 fork, 0 watcher, **550 unduhan aset GitHub** Windows dan **366 APK**.
+Tepi punya **kedalaman fitur di atas rata-rata** untuk kategori dynamic island Windows (19 aktivitas, 11 halaman panel, Dock pengganti taskbar, dikte/transkrip rapat, izin agent dari island, companion Android), tetapi **hampir tidak punya jejak permintaan publik**: `odlaver/tepi` berisi **0 issue** dan **0 issue** di `tepi-android`; saluran umpan balik satu-satunya adalah Google Form privat (`src/App/Feedback.cs:14`). Sebaliknya: 24 rilis dalam ±16 hari oleh 1 kontributor ([releases](https://github.com/odlaver/tepi/releases)), 8 star, 3 fork, 0 watcher, **550 unduhan aset GitHub** Windows dan **366 APK**.
 
 Pasar justru sedang panas dan padat: penjual/pembanding mencatat **34 aplikasi notch Windows** yang dicek 1 Nov 2026 ([NotchPixel](https://notchpixel.com/guides/notch-apps-for-windows)), mod Windhawk gratis dipakai **64.180 pengguna**, dan dua pesaing Indonesia menyalip dari sisi distribusi: **Nusa** (repo 15 Okt, rilis 22 Okt) ±65,8 rb unduhan/99 star, serta **ReyLand** (repo 27 Okt, dua hari setelah Tepi) ±11,7 rb unduhan/71 star dengan **44 issue mayoritas dari pengguna Indonesia nyata** ([ReyLand](https://github.com/techreyy/ReyLand/issues)). ReyLand memasang lewat Microsoft Store dan memasarkan lewat TikTok/Instagram; Nusa menang dari kecepatan rilis dan situs sederhana.
 
@@ -16,7 +16,7 @@ Peluang terbesar Tepi **bukan menambah fitur**, melainkan (1) distribusi & keper
 |---|---|---|
 | Kedalaman fitur vs pesaing Windows | 5 | 19 aktivitas + 11 halaman ([situs](https://odlaver.github.io/tepi/)); dikte/transkrip, izin agent, Dock — tak ada pesaing Windows yang menyamai paket ini |
 | Diferensiasi ceruk Indonesia/Islam | 4 | Kemenag, Kulia, ID-first, QRIS; ReyLand/Nusa menyalin sebagian dalam hitungan hari |
-| Bukti permintaan publik | 1 | 0 issue di kedua repo Tepi; feedback ke Google Form privat (`src/Feedback.cs:14`) |
+| Bukti permintaan publik | 1 | 0 issue di kedua repo Tepi; feedback ke Google Form privat (`src/App/Feedback.cs:14`) |
 | Kematangan komunitas | 1 | 8 star, 3 fork, 0 watcher, 0 diskusi (Discussions mati), 2 PR terbuka tanpa review |
 | Kepercayaan distribusi | 2 | exe unsigned + SmartScreen ([README:57-58](README.md)); tanpa Microsoft Store/winget; pesaing pakai Store/penandatanganan |
 | Multi-monitor & ARM | 1 | hanya kunci setelan `monitor` tunggal (`docs/pengaturan.md:80`); build `/platform:x64` |
@@ -97,7 +97,7 @@ Peluang terbesar Tepi **bukan menambah fitur**, melainkan (1) distribusi & keper
 
 ### [P1] RIS-02 — Papan permintaan publik + kanal beta
 - **Area**: Komunitas/riset.
-- **Bukti**: 0 issue Tepi vs ReyLand 44, BrimDeck 63, DynamicWin 88, boring.notch 940; feedback Tepi hanya Google Form privat (`src/Feedback.cs:14`); 2 PR terbuka tanpa komentar ([#1](https://github.com/odlaver/tepi/pull/1), [#2](https://github.com/odlaver/tepi/pull/2)).
+- **Bukti**: 0 issue Tepi vs ReyLand 44, BrimDeck 63, DynamicWin 88, boring.notch 940; feedback Tepi hanya Google Form privat (`src/App/Feedback.cs:14`); 2 PR terbuka tanpa komentar ([#1](https://github.com/odlaver/tepi/pull/1), [#2](https://github.com/odlaver/tepi/pull/2)).
 - **Masalah**: permintaan nyata tidak terlihat, tidak bisa divote, dan pengguna baru tidak punya "bukti sosial" bahwa aplikasi hidup.
 - **Dampak**: fitur dibangun tanpa prioritas pasar; SEO/komunitas nol; kontributor luar tak punya pintu masuk.
 - **Perbaikan**: aktifkan Discussions + template issue bug/fitur; tombol "Kirim saran" tetap, tapi tawarkan "lihat & vote di GitHub" plus kode tiket; changelog RSS; label `beta` + setelan `update.channel`.
@@ -172,7 +172,7 @@ Peluang terbesar Tepi **bukan menambah fitur**, melainkan (1) distribusi & keper
 | ID | Severity | Temuan | Bukti |
 |---|---|---|---|
 | RIS-11 | P2 | Kategori sangat padat: 34 app Windows dicek pesaing, mayoritas gratis/OSS, harga $0,99–$12 sekali bayar; Windhawk 64.180 pengguna | [guide](https://notchpixel.com/guides/notch-apps-for-windows) |
-| RIS-12 | P1 | Tidak ada jalur umpan balik publik; permintaan tidak bisa divote dan tidak muncul di mesin pencari | 0 issue; `src/Feedback.cs:14` |
+| RIS-12 | P1 | Tidak ada jalur umpan balik publik; permintaan tidak bisa divote dan tidak muncul di mesin pencari | 0 issue; `src/App/Feedback.cs:14` |
 | RIS-13 | P2 | Skala adopsi kecil: 550 unduhan Windows, 366 APK, 8 star | [releases](https://github.com/odlaver/tepi) |
 | RIS-14 | P1 | Bus factor 1: 282 commit/1 kontributor, 24 rilis/±16 hari; ritme ini tidak berkelanjutan jangka panjang | `gh api contributors` |
 | RIS-15 | P2 | Tidak ada CONTRIBUTING/template issue; 2 PR fitur besar terbuka tanpa review | PR [#1](https://github.com/odlaver/tepi/pull/1)/[#2](https://github.com/odlaver/tepi/pull/2) |
@@ -197,7 +197,7 @@ Peluang terbesar Tepi **bukan menambah fitur**, melainkan (1) distribusi & keper
 ## Pertanyaan terbuka / yang perlu diverifikasi
 
 - **Jumlah pengguna aktif nyata** tidak bisa diukur dari unduhan aset GitHub (self-update ikut terhitung, tidak ada telemetri). Perlu survei opt-in atau metrik update-check agregat.
-- **Isi Google Form** (`src/Feedback.cs:14`) tidak dapat diakses publik; tema keluhan nyata Tepi belum diketahui. Perlu izin pemilik data.
+- **Isi Google Form** (`src/App/Feedback.cs:14`) tidak dapat diakses publik; tema keluhan nyata Tepi belum diketahui. Perlu izin pemilik data.
 - **Ketersediaan winget/Store** Tepi belum diverifikasi; tidak ditemukan paket dalam riset ini.
 - **Multi-monitor Tepi**: hanya ada kunci `monitor` tunggal di dokumentasi; perilaku aktual (mis. pindah otomatis) perlu dikonfirmasi tim 03/04.
 - **Klaim performa situs** (0,2% CPU, 13 MB, 5 Nov 2026) belum diukur independen; sediakan halaman metode seperti NotchPixel `/footprint`.

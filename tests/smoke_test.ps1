@@ -225,7 +225,7 @@ Describe "Smoke Test Suite: Process & CLI Argument Execution" {
         Assert-NotNull $binPath "Deskmate.exe binary path resolved"
 
         $pinfo = New-Object System.Diagnostics.ProcessStartInfo
-        $pinfo.FileName = $binPath
+        $pinfo.FileName = (Get-DeskmateExecutable $binPath)
         $pinfo.Arguments = "--notify"
         $pinfo.UseShellExecute = $false
         $pinfo.CreateNoWindow = $true
@@ -233,10 +233,15 @@ Describe "Smoke Test Suite: Process & CLI Argument Execution" {
         $pinfo.RedirectStandardError = $true
 
         $proc = [System.Diagnostics.Process]::Start($pinfo)
-        [void]$proc.WaitForExit(5000)
+        try {
+            if (-not $proc.WaitForExit(5000)) {
+                $proc.Kill($true)
+                throw "Deskmate.exe --notify did not exit within 5 seconds."
+            }
 
-        Assert-True $proc.HasExited "Process must exit within 5 seconds"
-        # Code 2 indicates missing mandatory arguments in Plugin.cs:63-83
-        Assert-Equal $proc.ExitCode 2 "Deskmate.exe --notify without parameters must exit with code 2"
+            Assert-Equal $proc.ExitCode 2 "Deskmate.exe --notify without parameters must exit with code 2"
+        } finally {
+            $proc.Dispose()
+        }
     }
 }

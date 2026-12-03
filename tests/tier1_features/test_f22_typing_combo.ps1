@@ -77,7 +77,7 @@ Describe "Feature 22: Gamified Typing Combo & Menu Integration" {
         $prevEn = $enProp.GetValue($null)
         try {
             $enProp.SetValue($null, $true)
-            $tMenu = Invoke-DeskmateStaticMethod "Lang" "T" @("Combo Ketikan")
+            $tMenu = Invoke-DeskmateStaticMethod "Lang" "T" @("Combo ketikan")
             $tGod = Invoke-DeskmateStaticMethod "Lang" "T" @("Dewa Ketik!")
             Assert-Equal $tMenu "Typing Combo" "Combo Ketikan must translate to Typing Combo in English"
             Assert-Equal $tGod "Typing God!" "Dewa Ketik! must translate to Typing God! in English"
@@ -92,7 +92,7 @@ Describe "Feature 22: Gamified Typing Combo & Menu Integration" {
         Assert-NotNull $prefsType "PrefsWindow type must exist"
         $glyphFor = $prefsType.GetMethod("GlyphFor", [System.Reflection.BindingFlags]'NonPublic,Public,Static')
         Assert-NotNull $glyphFor "GlyphFor method must exist"
-        $gCombo = [char]$glyphFor.Invoke($null, @("Combo Ketikan"))
+        $gCombo = [char]$glyphFor.Invoke($null, @("Combo ketikan"))
         Assert-Equal ([int]$gCombo) 0xE7FC "Combo Ketikan must use game controller glyph 0xE7FC"
     }
 

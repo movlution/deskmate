@@ -35,6 +35,7 @@ Indeks panduan dan catatan teknis. Semua dokumen ditulis dalam bahasa Indonesia.
 | [`analisis/03-fungsi.md`](analisis/03-fungsi.md) | Audit cakupan fitur. |
 | [`analisis/04-teknis.md`](analisis/04-teknis.md) | Arsitektur, engineering, dan rilis C#. |
 | [`analisis/05-riset.md`](analisis/05-riset.md) | Riset pembanding dan referensi. |
+| [`analisis/06-analisis-deskmate-2026-12-01.md`](analisis/06-analisis-deskmate-2026-12-01.md) | Analisis menyeluruh Deskmate 2.26.0: arsitektur, uji, performa, keamanan, dan rilis. |
 | [`analisis-uiux-fungsi.md`](analisis-uiux-fungsi.md) | Analisis UI/UX dan fungsi gabungan. |
 | [`uiux-improvements-2026-11-16.md`](uiux-improvements-2026-11-16.md) | Catatan perbaikan UI/UX terbaru. |
 
@@ -42,28 +43,35 @@ Indeks panduan dan catatan teknis. Semua dokumen ditulis dalam bahasa Indonesia.
 
 | Dokumen | Isi |
 |---|---|
-| [`rilis-2.22.0.md`](rilis-2.22.0.md) | Catatan rilis 2.22.0. |
-| [`rilis-2.21.3.md`](rilis-2.21.3.md) | Catatan rilis 2.21.3. |
-| [`rilis-2.21.2.md`](rilis-2.21.2.md) | Catatan rilis 2.21.2. |
-| [`rilis-2.21.1.md`](rilis-2.21.1.md) | Catatan rilis 2.21.1. |
-| [`rilis-2.21.0.md`](rilis-2.21.0.md) | Catatan rilis 2.21.0. |
-| [`rilis-2.20.1.md`](rilis-2.20.1.md) | Catatan rilis 2.20.1. |
-| [`rilis-2.20.0.md`](rilis-2.20.0.md) | Catatan rilis 2.20.0. |
-| [`rilis-2.19.1.md`](rilis-2.19.1.md) | Catatan rilis 2.19.1. |
-| [`rilis-2.19.0.md`](rilis-2.19.0.md) | Catatan rilis 2.19.0. |
-| [`rilis-2.18.0.md`](rilis-2.18.0.md) | Catatan rilis 2.18.0. |
-| [`rilis-2.17.1.md`](rilis-2.17.1.md) | Catatan rilis 2.17.1. |
-| [`rilis-2.17.0.md`](rilis-2.17.0.md) | Catatan rilis 2.17.0. |
-| [`rilis-2.16.0.md`](rilis-2.16.0.md) | Catatan rilis 2.16.0. |
-| [`rilis-2.15.0.md`](rilis-2.15.0.md) | Catatan rilis 2.15.0. |
-| [`rilis-2.14.2.md`](rilis-2.14.2.md) | Catatan rilis 2.14.2. |
-| [`rilis-2.14.1.md`](rilis-2.14.1.md) | Catatan rilis 2.14.1. |
-| [`rilis-2.14.0.md`](rilis-2.14.0.md) | Catatan rilis 2.14.0. |
-| [`rilis-2.13.1.md`](rilis-2.13.1.md) | Catatan rilis 2.13.1. |
-| [`rilis-2.13.0.md`](rilis-2.13.0.md) | Catatan rilis 2.13.0. |
-| [`rilis-2.12.0.md`](rilis-2.12.0.md) | Catatan rilis 2.12.0. |
-| [`rilis-2.11.1.md`](rilis-2.11.1.md) | Catatan rilis 2.11.1. |
-| [`rilis-2.11.0.md`](rilis-2.11.0.md) | Catatan rilis 2.11.0. |
-| [`rilis-2.10.0.md`](rilis-2.10.0.md) | Catatan rilis 2.10.0. |
-| [`rilis-2.9.0.md`](rilis-2.9.0.md) | Catatan rilis 2.9.0. |
-| [`rilis-2.8.0.md`](rilis-2.8.0.md) | Catatan rilis 2.8.0. |
+| [`rilis-2.26.2.md`](rilis/rilis-2.26.2.md) | Catatan rilis 2.26.2. |
+| [`rilis-2.26.1.md`](rilis/rilis-2.26.1.md) | Catatan rilis 2.26.1. |
+| [`rilis-2.26.0.md`](rilis/rilis-2.26.0.md) | Catatan rilis 2.26.0. |
+| [`rilis-2.25.0.md`](rilis/rilis-2.25.0.md) | Catatan rilis 2.25.0. |
+| [`rilis-2.24.0.md`](rilis/rilis-2.24.0.md) | Catatan rilis 2.24.0. |
+| [`rilis-2.23.1.md`](rilis/rilis-2.23.1.md) | Catatan rilis 2.23.1. |
+| [`rilis-2.23.0.md`](rilis/rilis-2.23.0.md) | Catatan rilis 2.23.0. |
+| [`rilis-2.22.0.md`](rilis/rilis-2.22.0.md) | Catatan rilis 2.22.0. |
+| [`rilis-2.21.3.md`](rilis/rilis-2.21.3.md) | Catatan rilis 2.21.3. |
+| [`rilis-2.21.2.md`](rilis/rilis-2.21.2.md) | Catatan rilis 2.21.2. |
+| [`rilis-2.21.1.md`](rilis/rilis-2.21.1.md) | Catatan rilis 2.21.1. |
+| [`rilis-2.21.0.md`](rilis/rilis-2.21.0.md) | Catatan rilis 2.21.0. |
+| [`rilis-2.20.1.md`](rilis/rilis-2.20.1.md) | Catatan rilis 2.20.1. |
+| [`rilis-2.20.0.md`](rilis/rilis-2.20.0.md) | Catatan rilis 2.20.0. |
+| [`rilis-2.19.1.md`](rilis/rilis-2.19.1.md) | Catatan rilis 2.19.1. |
+| [`rilis-2.19.0.md`](rilis/rilis-2.19.0.md) | Catatan rilis 2.19.0. |
+| [`rilis-2.18.0.md`](rilis/rilis-2.18.0.md) | Catatan rilis 2.18.0. |
+| [`rilis-2.17.1.md`](rilis/rilis-2.17.1.md) | Catatan rilis 2.17.1. |
+| [`rilis-2.17.0.md`](rilis/rilis-2.17.0.md) | Catatan rilis 2.17.0. |
+| [`rilis-2.16.0.md`](rilis/rilis-2.16.0.md) | Catatan rilis 2.16.0. |
+| [`rilis-2.15.0.md`](rilis/rilis-2.15.0.md) | Catatan rilis 2.15.0. |
+| [`rilis-2.14.2.md`](rilis/rilis-2.14.2.md) | Catatan rilis 2.14.2. |
+| [`rilis-2.14.1.md`](rilis/rilis-2.14.1.md) | Catatan rilis 2.14.1. |
+| [`rilis-2.14.0.md`](rilis/rilis-2.14.0.md) | Catatan rilis 2.14.0. |
+| [`rilis-2.13.1.md`](rilis/rilis-2.13.1.md) | Catatan rilis 2.13.1. |
+| [`rilis-2.13.0.md`](rilis/rilis-2.13.0.md) | Catatan rilis 2.13.0. |
+| [`rilis-2.12.0.md`](rilis/rilis-2.12.0.md) | Catatan rilis 2.12.0. |
+| [`rilis-2.11.1.md`](rilis/rilis-2.11.1.md) | Catatan rilis 2.11.1. |
+| [`rilis-2.11.0.md`](rilis/rilis-2.11.0.md) | Catatan rilis 2.11.0. |
+| [`rilis-2.10.0.md`](rilis/rilis-2.10.0.md) | Catatan rilis 2.10.0. |
+| [`rilis-2.9.0.md`](rilis/rilis-2.9.0.md) | Catatan rilis 2.9.0. |
+| [`rilis-2.8.0.md`](rilis/rilis-2.8.0.md) | Catatan rilis 2.8.0. |

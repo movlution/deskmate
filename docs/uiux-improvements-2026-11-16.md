@@ -22,8 +22,8 @@ Audit terarah pada kontrol bersama, panduan awal, dan aset identitas aplikasi. M
 
 - `assets/brand/deskmate-master.png`: hasil image generation asli, alpha transparan.
 - `assets/brand/deskmate-{size}.png`: 16, 20, 24, 32, 40, 48, 64, 128, 256px.
-- `src/Deskmate.ico`: ICO multi-resolution untuk executable dan resource aplikasi.
-- `src/Deskmate.png`: preview README 256px.
+- `src/Resources/Deskmate.ico`: ICO multi-resolution untuk executable dan resource aplikasi.
+- `src/Resources/Deskmate.png`: preview README 256px.
 - Aset lama disimpan sebagai `assets/brand/deskmate-previous.*`.
 - `assets/brand/build-icon.ps1`: konversi deterministik dengan System.Drawing.
 

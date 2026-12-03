@@ -20,7 +20,7 @@
 .swarm/
 .swarm-worktrees/
 
-# Visual harness output (tests/render_surfaces.ps1)
+# Visual harness output (tests/render/render_surfaces.ps1)
 /tests/out/
 
 # OS junk
@@ -35,3 +35,10 @@ Desktop.ini
 # Generated Dock icon sources (assets/dock/render_icons.ps1)
 /assets/dock/svg/
 /assets/dock/preview.html
+
+# .NET SDK build artifacts
+/bin/
+/obj/
+/promo/*.mp4
+/promo/*.wav
+/promo/events.json

@@ -55,6 +55,7 @@ Describe "Tier 4 Scenario: S11 Notification Pipeline" {
             $painterType.GetField("HalfPx", $flags).SetValue($painter, [single]0.5)
             $islandType.GetField("p", $flags).SetValue($island, $painter)
             $islandType.GetField("notifBurst", $flags).SetValue($island, 3)
+            $islandType.GetField("notifRoll", $flags).SetValue($island, [Activator]::CreateInstance((Get-DeskmateType "Roller"), @([double]0.25, $false)))
 
             $item = [Activator]::CreateInstance($notifType)
             $item.AppId = "scenario.app"
@@ -124,7 +125,9 @@ Describe "Tier 4 Scenario: S11 Notification Pipeline" {
             $islandType.GetField("bubble", $flags).SetValue($island, [Activator]::CreateInstance($springType, @([single]0, [single]300, [single]34, [single]0.01)))
             $islandType.GetField("homeScroll", $flags).SetValue($island, [Activator]::CreateInstance($springType, @([single]0, [single]300, [single]34, [single]0.2)))
             $islandType.GetField("notifScroll", $flags).SetValue($island, [Activator]::CreateInstance($springType, @([single]120, [single]300, [single]34, [single]0.2)))
-            $islandType.GetField("toastTimer", $flags).SetValue($island, (New-Object System.Windows.Forms.Timer))
+            $islandType.GetField("toastTimer", $flags).SetValue($island, [Activator]::CreateInstance((Get-DeskmateType "Timer"), $true))
+            $islandType.GetField("tabs", $flags).SetValue($island, [int[]]@(0, 1, 2, 3, 4, 5, 6, 7))
+            $islandType.GetField("notifRoll", $flags).SetValue($island, [Activator]::CreateInstance((Get-DeskmateType "Roller"), @([double]0.25, $false)))
 
             $item = [Activator]::CreateInstance($notifType)
             $item.Id = [uint32]42
@@ -180,7 +183,7 @@ Describe "Tier 4 Scenario: S11 Notification Pipeline" {
             $title = ("Outside notification title " * 6).Trim()
             $detail = "The application is alive; the notify command must not fail on a long title."
             $psi = New-Object System.Diagnostics.ProcessStartInfo
-            $psi.FileName = [string]$global:DeskmateAssemblyPath
+            $psi.FileName = (Get-DeskmateExecutable $global:DeskmateAssemblyPath)
             $psi.Arguments = '--notify "' + $title + '" "' + $detail + '"'
             $psi.UseShellExecute = $false
             $psi.CreateNoWindow = $true

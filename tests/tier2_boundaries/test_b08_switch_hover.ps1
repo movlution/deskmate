@@ -87,7 +87,13 @@ Describe "Tier 2 Boundary Suite: Feature 8 - KitSwitch Dynamics & Boundaries" {
                 $ctrl = $pair[0]
                 $flags = [Reflection.BindingFlags]'Instance,NonPublic'
                 Assert-Equal ($ctrl.GetType().GetField($pair[1], $flags).GetValue($ctrl)) 1 "Thumb at destination"
-                Assert-False ($ctrl.GetType().GetField("anim", $flags).GetValue($ctrl).Enabled) "No pending animation"
+                $animField = $ctrl.GetType().GetField("anim", $flags)
+                if ($animField) {
+                    Assert-False ($animField.GetValue($ctrl).Enabled) "No pending animation"
+                } else {
+                    $pulse = $ctrl.GetType().GetField("pulse", $flags).GetValue($ctrl)
+                    Assert-False ($pulse -and $pulse.Running) "No pending animation"
+                }
             }
         } finally {
             $sw.Dispose()

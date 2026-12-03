@@ -1,5 +1,5 @@
 # run_feature_checks.ps1
-# Compiles and runs passive feature checks that need an isolated STA process.
+# Compiles and runs passive feature checks against .NET 10 LTS in an isolated STA process.
 # Usage: .\tests\run_feature_checks.ps1
 
 [CmdletBinding()]
@@ -8,24 +8,46 @@ param()
 $ErrorActionPreference = "Stop"
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $buildCmd = Join-Path $projectRoot "build.cmd"
-$powershell = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
-if (-not (Test-Path -LiteralPath $powershell)) { $powershell = "powershell.exe" }
+$pwsh = (Get-Command pwsh -ErrorAction SilentlyContinue).Source
+if (-not $pwsh) { $pwsh = (Get-Process -Id $PID).Path }
 
 $checks = @(
-    @{ Name = "Task note images"; Source = Join-Path $PSScriptRoot "task_note_images_check.cs"; Type = "TaskNoteImagesCheck" },
-    @{ Name = "Notification emoji"; Source = Join-Path $PSScriptRoot "notification_emoji_check.cs"; Type = "NotificationEmojiCheck" },
-    @{ Name = "Pet link multiplayer"; Source = Join-Path $PSScriptRoot "pet_link_check.cs"; Type = "PetLinkCheck" },
-    @{ Name = "Ingatan memory"; Source = Join-Path $PSScriptRoot "ingat_check.cs"; Type = "IngatCheck" },
-    @{ Name = "Load guard"; Source = Join-Path $PSScriptRoot "guard_check.cs"; Type = "GuardCheck" },
-    @{ Name = "Dock window motion"; Source = Join-Path $PSScriptRoot "dock_window_motion_check.cs"; Type = "DockWindowMotionCheck" },
-    @{ Name = "Update release resolution"; Source = Join-Path $PSScriptRoot "update_release_check.cs"; Type = "UpdateReleaseCheck" },
-    @{ Name = "Convert options"; Source = Join-Path $PSScriptRoot "convert_check.cs"; Type = "ConvertCheck" },
-    @{ Name = "Weather retry backoff"; Source = Join-Path $PSScriptRoot "weather_retry_check.cs"; Type = "WeatherRetryCheck" },
-    @{ Name = "Coding agent hooks & security"; Source = Join-Path $PSScriptRoot "agent_hooks_check.cs"; Type = "AgentHooksCheck" }
+    @{ Name = "Task note images"; Source = Join-Path $PSScriptRoot "checks\task_note_images_check.cs"; Type = "TaskNoteImagesCheck" },
+    @{ Name = "Notification emoji"; Source = Join-Path $PSScriptRoot "checks\notification_emoji_check.cs"; Type = "NotificationEmojiCheck" },
+    @{ Name = "Pet link multiplayer"; Source = Join-Path $PSScriptRoot "checks\pet_link_check.cs"; Type = "PetLinkCheck" },
+    @{ Name = "Ingatan memory"; Source = Join-Path $PSScriptRoot "checks\ingat_check.cs"; Type = "IngatCheck" },
+    @{ Name = "Load guard"; Source = Join-Path $PSScriptRoot "checks\guard_check.cs"; Type = "GuardCheck" },
+    @{ Name = "Dock window motion"; Source = Join-Path $PSScriptRoot "checks\dock_window_motion_check.cs"; Type = "DockWindowMotionCheck" },
+    @{ Name = "Update release resolution"; Source = Join-Path $PSScriptRoot "checks\update_release_check.cs"; Type = "UpdateReleaseCheck" },
+    @{ Name = "Convert options"; Source = Join-Path $PSScriptRoot "checks\convert_check.cs"; Type = "ConvertCheck" },
+    @{ Name = "Weather retry backoff"; Source = Join-Path $PSScriptRoot "checks\weather_retry_check.cs"; Type = "WeatherRetryCheck" },
+    @{ Name = "Lyrics multi-source"; Source = Join-Path $PSScriptRoot "checks\lyrics_check.cs"; Type = "LyricsCheck" },
+    @{ Name = "Coding agent hooks & security"; Source = Join-Path $PSScriptRoot "checks\agent_hooks_check.cs"; Type = "AgentHooksCheck" },
+    @{ Name = "Milestones"; Source = Join-Path $PSScriptRoot "checks\milestone_check.cs"; Type = "MilestoneCheck" },
+    @{ Name = "Island hit frame"; Source = Join-Path $PSScriptRoot "checks\island_hit_frame_check.cs"; Type = "IslandHitFrameCheck" },
+    @{ Name = "Island backdrop"; Source = Join-Path $PSScriptRoot "checks\island_backdrop_check.cs"; Type = "IslandBackdropCheck" },
+    @{ Name = "Dock card arrival"; Source = Join-Path $PSScriptRoot "checks\dock_arrival_check.cs"; Type = "DockArrivalCheck" },
+    @{ Name = "Zoom text stability"; Source = Join-Path $PSScriptRoot "checks\zoom_text_check.cs"; Type = "ZoomTextCheck" },
+    @{ Name = "Island hit shape"; Source = Join-Path $PSScriptRoot "checks\island_hit_shape_check.cs"; Type = "IslandHitShapeCheck" },
+    @{ Name = "Notch menu & text stability"; Source = Join-Path $PSScriptRoot "checks\notch_menu_text_check.cs"; Type = "NotchMenuTextCheck" },
+    @{ Name = "Tools tab"; Source = Join-Path $PSScriptRoot "checks\tools_tab_check.cs"; Type = "ToolsTabCheck" },
+    @{ Name = "Notification banners"; Source = Join-Path $PSScriptRoot "checks\notif_banners_check.cs"; Type = "NotifBannersCheck" },
+    @{ Name = "Notification queue"; Source = Join-Path $PSScriptRoot "checks\notif_pending_check.cs"; Type = "NotifPendingCheck" },
+    @{ Name = "Dock flush bottom"; Source = Join-Path $PSScriptRoot "checks\dock_flush_check.cs"; Type = "DockFlushCheck" },
+    @{ Name = "Dock reserve"; Source = Join-Path $PSScriptRoot "checks\dock_reserve_check.cs"; Type = "DockReserveCheck" },
+    @{ Name = "Dock compact & height"; Source = Join-Path $PSScriptRoot "checks\dock_compact_check.cs"; Type = "DockCompactCheck" },
+    @{ Name = "Dock shell filter"; Source = Join-Path $PSScriptRoot "checks\dock_shell_filter_check.cs"; Type = "DockShellFilterCheck" },
+    @{ Name = "Start search"; Source = Join-Path $PSScriptRoot "checks\start_search_check.cs"; Type = "Island+StartSearchCheck" },
+    @{ Name = "Unreadable data protection"; Source = Join-Path $PSScriptRoot "checks\unreadable_data_check.cs"; Type = "UnreadableDataCheck" },
+    @{ Name = "P0 security & UX hardening"; Source = Join-Path $PSScriptRoot "checks\p0_hardening_check.cs"; Type = "Island+P0HardeningCheck" },
+    @{ Name = "P1 privacy & hardening"; Source = Join-Path $PSScriptRoot "checks\p1_hardening_check.cs"; Type = "Island+P1HardeningCheck" },
+    @{ Name = "P2 perf & hygiene"; Source = Join-Path $PSScriptRoot "checks\p2_perf_hygiene_check.cs"; Type = "Island+P2PerfHygieneCheck" },
+    @{ Name = "Lang.en completeness"; Source = Join-Path $PSScriptRoot "checks\lang_en_check.cs"; Type = "LangEnCheck" }
 )
 
 $temporary = New-Object System.Collections.Generic.List[string]
 $previousDir = $env:DESKMATE_DIR
+$previousRoot = $env:DESKMATE_ROOT
 $failure = $null
 
 function Invoke-Captured([string]$file, [string]$arguments) {
@@ -49,18 +71,21 @@ try {
     foreach ($check in $checks) {
         if (-not (Test-Path -LiteralPath $check.Source)) { throw "Check source not found: $($check.Source)" }
         $stamp = [Guid]::NewGuid().ToString("N")
-        $exe = Join-Path $env:TEMP ("Deskmate-feature-$stamp.exe")
+        $outDir = Join-Path $env:TEMP ("Deskmate-feature-$stamp")
+        $exe = Join-Path $outDir "Deskmate.exe"
+        $dll = Join-Path $outDir "Deskmate.dll"
         $data = Join-Path $env:TEMP ("Sentinel\feature-$stamp")
         $runner = Join-Path $env:TEMP ("Deskmate-feature-$stamp.ps1")
-        $temporary.Add($exe)
+        $temporary.Add($outDir)
         $temporary.Add($data)
         $temporary.Add($runner)
+        New-Item -ItemType Directory -Path $outDir -Force | Out-Null
         New-Item -ItemType Directory -Path $data -Force | Out-Null
 
         Write-Host "[BUILD] $($check.Name)" -ForegroundColor Cyan
         $buildArgs = '/c ""{0}" "{1}" "{2}""' -f $buildCmd, $exe, $check.Source
         $build = Invoke-Captured "cmd.exe" $buildArgs
-        if ($build.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $exe)) {
+        if ($build.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $dll)) {
             throw "Build failed for $($check.Name)`n$($build.Output)"
         }
         if ($build.Output -match 'warning CS|error CS') {
@@ -86,8 +111,9 @@ try {
 
         Write-Host "[CHECK] $($check.Name)" -ForegroundColor Cyan
         $env:DESKMATE_DIR = $data
-        $runArgs = '-NoProfile -STA -ExecutionPolicy Bypass -File "{0}" "{1}" "{2}"' -f $runner, $exe, $check.Type
-        $run = Invoke-Captured $powershell $runArgs
+        $env:DESKMATE_ROOT = $projectRoot
+        $runArgs = '-NoProfile -STA -ExecutionPolicy Bypass -File "{0}" "{1}" "{2}"' -f $runner, $dll, $check.Type
+        $run = Invoke-Captured $pwsh $runArgs
         if ($run.ExitCode -ne 0) { throw "$($check.Name) failed`n$($run.Output)" }
         Write-Host "[PASS] $($run.Output)" -ForegroundColor Green
     }
@@ -95,6 +121,7 @@ try {
     $failure = $_
 } finally {
     $env:DESKMATE_DIR = $previousDir
+    $env:DESKMATE_ROOT = $previousRoot
     foreach ($path in $temporary) { Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction SilentlyContinue }
 }
 

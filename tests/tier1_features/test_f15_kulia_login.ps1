@@ -33,7 +33,7 @@ Describe "Feature 15: KuliaLogin Tokenization & Modernization" {
 
     It "Verifies KuliaLogin does not use ad-hoc Color.FromArgb for background and text" {
         $projectRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-        $kuliaPath = Join-Path $projectRoot "src\Kulia.cs"
+        $kuliaPath = Join-Path $projectRoot "src\Sources\Kulia.cs"
         if (Test-Path $kuliaPath) {
             $content = Get-Content $kuliaPath -Raw
             # In M2, ad-hoc Color.FromArgb(245, 245, 245) and (10, 10, 10) should be replaced with KitInk tokens

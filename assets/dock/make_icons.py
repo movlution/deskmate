@@ -1,7 +1,7 @@
 """Dock icon generator for Deskmate.
 
 Writes one SVG per Dock system button (dock-<id>.svg, 128 viewBox) into ./svg, plus preview.html.
-render_icons.ps1 rasterises them with headless Edge into the atlas build.cmd embeds (src/DockIcons.png).
+render_icons.ps1 rasterises them with headless Edge into the atlas build.cmd embeds (src/Resources/DockIcons.png).
 
 The tiles share the Settings art language (assets/settings/make_art.py): a gradient squircle,
 one bold ivory motif, at most one calm accent. Dock icons are drawn small (about 24-40 px), so

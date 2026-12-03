@@ -4,10 +4,10 @@ Illustrated category art for the Settings window, drawn as SVG and packed into t
 
 | File | Cells | Used by |
 |---|---|---|
-| `src/SettingsIcons.png` | 7 × 2, 128 px | category tiles: hub cards, page hero, breadcrumb, side rail, prev/next footer |
-| `src/SettingsScenes.png` | 2 × 7, 400 × 160 px | banner scenes on hub hero/wide cards and on every page hero |
+| `src/Resources/SettingsIcons.png` | 7 × 2, 128 px | category tiles: hub cards, page hero, breadcrumb, side rail, prev/next footer |
+| `src/Resources/SettingsScenes.png` | 2 × 7, 400 × 160 px | banner scenes on hub hero/wide cards and on every page hero |
 
-Cell order is `IDS` in `make_art.py`, mirrored by `src/SettingsArt.cs`. The Deskmate (about) page keeps the app icon.
+Cell order is `IDS` in `make_art.py`, mirrored by `src/Prefs/SettingsArt.cs`. The Deskmate (about) page keeps the app icon.
 
 ## Style
 

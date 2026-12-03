@@ -37,10 +37,17 @@ Describe "Multi-Display Dock & Subsystem Integration Suite" {
         )
         $s = [System.Runtime.Serialization.FormatterServices]::GetUninitializedObject([System.Windows.Forms.Screen])
         $nonPublicFlags = [System.Reflection.BindingFlags]'NonPublic,Instance'
-        [System.Windows.Forms.Screen].GetField("bounds", $nonPublicFlags).SetValue($s, [System.Drawing.Rectangle]::new($X, $Y, $Width, $Height))
-        [System.Windows.Forms.Screen].GetField("workingArea", $nonPublicFlags).SetValue($s, [System.Drawing.Rectangle]::new($X, $Y, $Width, $WorkHeight))
-        [System.Windows.Forms.Screen].GetField("primary", $nonPublicFlags).SetValue($s, $Primary)
-        [System.Windows.Forms.Screen].GetField("deviceName", $nonPublicFlags).SetValue($s, $DeviceName)
+        $screenType = [System.Windows.Forms.Screen]
+        $setScreen = {
+            param([string]$a, [string]$b, $val)
+            $f = $screenType.GetField($a, $nonPublicFlags)
+            if (-not $f) { $f = $screenType.GetField($b, $nonPublicFlags) }
+            $f.SetValue($s, $val)
+        }
+        & $setScreen "_bounds" "bounds" ([System.Drawing.Rectangle]::new($X, $Y, $Width, $Height))
+        & $setScreen "_workingArea" "workingArea" ([System.Drawing.Rectangle]::new($X, $Y, $Width, $WorkHeight))
+        & $setScreen "_primary" "primary" $Primary
+        & $setScreen "_deviceName" "deviceName" $DeviceName
         return $s
     }
 
@@ -202,6 +209,11 @@ Describe "Multi-Display Dock & Subsystem Integration Suite" {
         It "3.1 Instantiates primary DockWindow (X=0) with isolated coordinates" {
             $isle = New-TestIsland
             $sPrimary = New-MockScreen "\\.\DISPLAY1" 0 0 1920 1080 1040 $true
+            # DockWindow prefers a live screen with the same device name over the mock, so on a machine
+            # whose DISPLAY1 is not 1920 wide (a 1024x768 CI runner) the live bounds win.
+            $live = [System.Windows.Forms.Screen]::AllScreens | Where-Object { $_.DeviceName -ieq "\\.\DISPLAY1" } | Select-Object -First 1
+            $expectedLeft = if ($live) { $live.Bounds.Left } else { 0 }
+            $expectedWidth = if ($live) { $live.Bounds.Width } else { 1920 }
             $dw = [Activator]::CreateInstance($dwType, $flags, $null, @($isle, $sPrimary, $true), $null)
             try {
                 $h = $dw.Handle # Triggers handle creation and layout
@@ -209,13 +221,13 @@ Describe "Multi-Display Dock & Subsystem Integration Suite" {
                 $area = $dwType.GetField("area", $flags).GetValue($dw)
                 $origin = $dwType.GetMethod("WindowOrigin", $flags).Invoke($dw, $null)
 
-                Assert-Equal $mon.Left 0 "Primary dock mon.Left must be 0"
-                Assert-Equal $mon.Width 1920 "Primary dock mon.Width must be 1920"
-                Assert-Equal $area.Left 0 "Primary dock area.Left must be 0"
-                Assert-Equal $area.Width 1920 "Primary dock area.Width must be 1920"
+                Assert-Equal $mon.Left $expectedLeft "Primary dock mon.Left must follow DISPLAY1"
+                Assert-Equal $mon.Width $expectedWidth "Primary dock mon.Width must follow DISPLAY1"
+                Assert-Equal $area.Left $expectedLeft "Primary dock area.Left must follow DISPLAY1"
+                Assert-Equal $area.Width $expectedWidth "Primary dock area.Width must follow DISPLAY1"
                 # WindowOrigin X starts at mon.Left (adjusted by -40000 if Dry mode is active)
                 $isDry = [bool]$dwType.GetField("Dry", $flags).GetValue($null)
-                $expectedOriginX = if ($isDry) { 0 - 40000 } else { 0 }
+                $expectedOriginX = if ($isDry) { $expectedLeft - 40000 } else { $expectedLeft }
                 Assert-Equal $origin.X $expectedOriginX "Primary dock WindowOrigin.X must match"
             }
             finally {

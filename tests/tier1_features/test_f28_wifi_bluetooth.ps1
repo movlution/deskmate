@@ -1,4 +1,4 @@
-# test_f28_wifi_bluetooth.ps1
+﻿# test_f28_wifi_bluetooth.ps1
 # Tier 1 Feature Tests for Feature 28: Wi-Fi & Bluetooth Quick Settings
 # Opaque-box verification against compiled Deskmate.exe with proper resource cleanup.
 
@@ -25,12 +25,20 @@ Describe "Tier 1 Feature Suite: Feature 28 - Wi-Fi & Bluetooth Quick Settings" {
         $cs = @"
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using System.Threading;
 public static class F28BtHelper {
     public static readonly ManualResetEvent Done = new ManualResetEvent(false);
     public static string LastCode = "";
     public static int LastCount = -1;
     public static bool LastScanning = false;
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetCurrentPackageFullName(ref uint packageFullNameLength, IntPtr packageFullName);
+    public static bool IsPackaged() {
+        uint len = 0;
+        int rc = GetCurrentPackageFullName(ref len, IntPtr.Zero);
+        return rc == 0 || rc == 122; // ERROR_SUCCESS or ERROR_INSUFFICIENT_BUFFER
+    }
     public static void Reset() {
         Done.Reset();
         LastCode = "";
@@ -64,6 +72,14 @@ public static class F28BtHelper {
         return $count
     }
 
+    # Live radio checks need a Wi-Fi adapter and the WLAN service; hosted CI runners have neither
+    function Test-LiveWifi {
+        $svc = Get-Service -Name WlanSvc -ErrorAction SilentlyContinue
+        if (-not $svc -or $svc.Status -ne 'Running') { return $false }
+        $wlan = @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object { $_.PhysicalMediaType -match '802\.11' })
+        return $wlan.Count -gt 0
+    }
+
     function Get-HitIds($qs) {
         $hitsList = $qsType.GetField("hits", $flags).GetValue($qs)
         $ids = @()
@@ -86,16 +102,115 @@ public static class F28BtHelper {
 
         $scanWait = $wifiType.GetMethod("ScanAndWait", [System.Reflection.BindingFlags]'Public,Static')
         $scanSt = $scanWait.Invoke($null, @(4000))
-        Assert-Equal "Ok" $scanSt.ToString() "Wifi.ScanAndWait(4000) should return Ok on live machine"
 
         $listMethod = $wifiType.GetMethods([System.Reflection.BindingFlags]'Public,Static') |
             Where-Object { $_.Name -eq "List" -and $_.GetParameters().Length -eq 1 } |
             Select-Object -First 1
         Assert-NotNull $listMethod "Wifi.List(out ScanStatus) must exist"
 
+        if ($scanSt.ToString() -eq "AccessDenied" -and [F28BtHelper]::IsPackaged()) {
+            # Windows denies WlanScan/WlanGetAvailableNetworkList to packaged MSIX hosts (e.g. Store pwsh.exe)
+            # without wiFiControl capability; Deskmate itself runs unpackaged, so verify in an unpackaged .NET 10 host.
+            $asmPath = $global:DeskmateAssemblyPath
+            $cfgPath = [IO.Path]::ChangeExtension($asmPath, ".runtimeconfig.json")
+            if (-not (Test-Path -LiteralPath $cfgPath)) {
+                $altDll = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) "bin\Release\net10.0-windows10.0.19041.0\Deskmate.dll"
+                if (Test-Path -LiteralPath $altDll) {
+                    $asmPath = (Resolve-Path -LiteralPath $altDll).Path
+                    $cfgPath = [IO.Path]::ChangeExtension($asmPath, ".runtimeconfig.json")
+                }
+            }
+            $depsPath = [IO.Path]::ChangeExtension($asmPath, ".deps.json")
+            Assert-True (Test-Path -LiteralPath $cfgPath) "Unpackaged .NET 10 runtimeconfig.json must exist at $cfgPath"
+
+            $net10Dir = Get-ChildItem (Join-Path $env:ProgramFiles "dotnet\shared\Microsoft.NETCore.App") -Directory |
+                Where-Object { $_.Name -like "10.*" } | Sort-Object Name -Descending | Select-Object -First 1
+            Assert-NotNull $net10Dir ".NET 10 shared runtime must be installed to run unpackaged Wifi probe"
+
+            $probeDir = Join-Path ([IO.Path]::GetTempPath()) ("Deskmate\f28-wifi-probe-" + [Guid]::NewGuid().ToString("N").Substring(0, 8))
+            New-Item -ItemType Directory -Force -Path $probeDir | Out-Null
+            try {
+                $probeSrc = @"
+using System;
+using System.Collections;
+using System.Reflection;
+
+public static class Program {
+    public static int Main(string[] args) {
+        var asm = Assembly.LoadFrom(args[0]);
+        var flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
+        var wifi = asm.GetType("Deskmate.Wifi");
+        var scanSt = wifi.GetMethod("ScanAndWait", BindingFlags.Public | BindingFlags.Static).Invoke(null, new object[] { 4000 });
+        Console.WriteLine("SCAN=" + scanSt);
+        MethodInfo listMethod = null;
+        foreach (var m in wifi.GetMethods(BindingFlags.Public | BindingFlags.Static)) {
+            if (m.Name == "List" && m.GetParameters().Length == 1) { listMethod = m; break; }
+        }
+        var outArgs = new object[] { null };
+        var nets = (IList)listMethod.Invoke(null, outArgs);
+        Console.WriteLine("LIST=" + outArgs[0]);
+        Console.WriteLine("COUNT=" + nets.Count);
+        var connField = wifi.GetNestedType("Net", flags).GetField("Connected");
+        bool any = false, first = false;
+        for (int i = 0; i < nets.Count; i++) {
+            bool c = (bool)connField.GetValue(nets[i]);
+            if (c) any = true;
+            if (i == 0) first = c;
+        }
+        Console.WriteLine("ANY=" + any);
+        Console.WriteLine("FIRST=" + first);
+        return 0;
+    }
+}
+"@
+                $probeDll = Join-Path $probeDir "probe.dll"
+                $refs = [Microsoft.CodeAnalysis.MetadataReference[]]@(
+                    @("System.Private.CoreLib.dll", "System.Runtime.dll", "System.Console.dll") |
+                        ForEach-Object { [Microsoft.CodeAnalysis.MetadataReference]::CreateFromFile((Join-Path $net10Dir.FullName $_)) }
+                )
+                $trees = [Microsoft.CodeAnalysis.SyntaxTree[]]@([Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText($probeSrc))
+                $opts = New-Object Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions([Microsoft.CodeAnalysis.OutputKind]::ConsoleApplication)
+                $comp = [Microsoft.CodeAnalysis.CSharp.CSharpCompilation]::Create(
+                    "f28_wifi_probe",
+                    $trees,
+                    $refs,
+                    $opts)
+                $fs = [IO.File]::Create($probeDll)
+                try { $emit = $comp.Emit($fs) } finally { $fs.Dispose() }
+                Assert-True $emit.Success ("Probe compile failed: " + ($emit.Diagnostics | Out-String))
+
+                $lines = & dotnet exec --runtimeconfig $cfgPath --depsfile $depsPath $probeDll $asmPath 2>&1
+                Assert-Equal $LASTEXITCODE 0 ("Unpackaged Wifi probe failed (exit $LASTEXITCODE): " + ($lines -join "`n"))
+
+                $kv = @{}
+                foreach ($line in $lines) {
+                    if ("$line" -match '^([A-Z]+)=(.+)$') { $kv[$matches[1]] = $matches[2].Trim() }
+                }
+                Assert-Equal $kv["SCAN"] "Ok" "Wifi.ScanAndWait(4000) in unpackaged .NET 10 host should return Ok"
+                Assert-Equal $kv["LIST"] "Ok" "Wifi.List out status in unpackaged .NET 10 host must be Ok"
+                $cnt = [int]$kv["COUNT"]
+                Assert-True ($cnt -ge 1) "Wifi.List should return at least 1 nearby network (got $cnt)"
+                if ($kv["ANY"] -eq "True") {
+                    Assert-Equal $kv["FIRST"] "True" "Connected network must be sorted first in Wifi.List"
+                }
+            }
+            finally {
+                Remove-Item -LiteralPath $probeDir -Recurse -Force -ErrorAction SilentlyContinue
+            }
+            return
+        }
+
+        if (-not (Test-LiveWifi)) {
+            # No adapter: the scan must still end in a clean status instead of throwing
+            Assert-True (@("NoAdapter", "Failed", "RadioOff") -contains $scanSt.ToString()) "Without Wi-Fi hardware ScanAndWait must report NoAdapter, Failed or RadioOff (got $scanSt)"
+            return
+        }
+
+        Assert-Equal $scanSt.ToString() "Ok" "Wifi.ScanAndWait(4000) should return Ok on live machine"
+
         $outArgs = [object[]]@($null)
         $nets = $listMethod.Invoke($null, $outArgs)
-        Assert-Equal "Ok" $outArgs[0].ToString() "Wifi.List out status must be Ok"
+        Assert-Equal $outArgs[0].ToString() "Ok" "Wifi.List out status must be Ok"
         Assert-True ($nets.Count -ge 1) "Wifi.List should return at least 1 nearby network (got $($nets.Count))"
 
         $hasConnected = $false
@@ -127,7 +242,9 @@ public static class F28BtHelper {
         $hasBt = $radioType.GetField("HasBluetooth", $flags).GetValue($rs)
         Assert-True ($hasWifi -is [bool]) "HasWifi must be boolean"
         Assert-True ($hasBt -is [bool]) "HasBluetooth must be boolean"
-        Assert-True $hasWifi "Live machine should report HasWifi = true"
+        if (Test-LiveWifi) {
+            Assert-True $hasWifi "Live machine should report HasWifi = true"
+        }
     }
 
     It "3. BtScanner StartScan/StopScan/Dispose lifecycle reports status cleanly without throwing" {
@@ -334,7 +451,7 @@ public static class F28BtHelper {
             "Bluetooth mati" = "Bluetooth is off"
             "Tidak ada adaptor Wi-Fi" = "No Wi-Fi adapter"
             "Tidak ada adaptor Bluetooth" = "No Bluetooth adapter"
-            "Pengaturan Lokasi" = "Location settings"
+            "Pengaturan lokasi" = "Location settings"
             "Tidak ada perangkat ditemukan" = "No devices found"
             "Tersedia" = "Available"
             "Menyandingkan…" = "Pairing…"

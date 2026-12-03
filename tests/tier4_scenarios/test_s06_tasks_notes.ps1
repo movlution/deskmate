@@ -106,6 +106,91 @@ Describe "Tier 4 Scenario: S06 Task And Note Lifecycle" {
         }
     }
 
+    It "offers local tasks before optional integrations while leaving Schedule's integration action in place" {
+        $isle = [Activator]::CreateInstance((Get-DeskmateType "Island"), $true)
+        $work = $null
+        $bmp = New-Object Drawing.Bitmap 560, 320
+        $g = [Drawing.Graphics]::FromImage($bmp)
+        try {
+            $t = $isle.GetType()
+            $painter = Read-DeclaredField $isle "p"
+            $painter.G = $g
+            $t.GetField("hitsOn", $flags).SetValue($isle, $true)
+            $t.GetField("page", $flags).SetValue($isle, $t.GetField("PageClass", $flags).GetValue($null))
+            $hitList = $t.GetField("hits", $flags).GetValue($isle)
+            [void](Invoke-Declared $isle "DrawTasksPage" @([single]560, [single]252, [DateTime]::Now))
+            Assert-Equal (($hitList | ForEach-Object { $_.Id }) -join "|") "openLocalTasks|linkTasks" "Off-state Tasks renders local then external actions in keyboard order"
+            $local = $hitList[0]
+            $label = $t.GetMethod("Label", $flags, $null, [type[]]@([string]), $null)
+            Assert-Equal ($label.Invoke($isle, @($local.Id))) "Buka tugas lokal" "The first hit has a localized accessible name"
+            Assert-Equal ($label.Invoke($isle, @($hitList[1].Id))) "Buka integrasi" "The secondary hit is named for integrations"
+            Assert-True ($local.Rect.Right -lt $hitList[1].Rect.Left) "Both actions have separate hit regions"
+
+            $hitList.Clear()
+            $t.GetField("classSeg", $flags).SetValue($isle, 2)
+            [void](Invoke-Declared $isle "DrawSchedulePage" @([single]560, [single]252, [DateTime]::Now))
+            Assert-Equal (($hitList | ForEach-Object { $_.Id }) -join "|") "linkSchedule" "Off-state Schedule still offers only integrations"
+
+            [void](Invoke-Declared $isle "EnsureWorkData" @())
+            $work = [Activator]::CreateInstance((Get-DeskmateType "WorkWindow"), $flags, $null, @($isle), $null)
+            $work.StartPosition = "Manual"
+            $work.Location = New-Object Drawing.Point(-32000, -32000)
+            $work.ShowInTaskbar = $false
+            $t.GetField("workWin", $flags).SetValue($isle, $work)
+            $work.Show()
+            $work.SelectTab(1)
+            $local.Act.Invoke()
+            Assert-Equal ($t.GetField("workWin", $flags).GetValue($isle)) $work "The CTA reuses the existing local Work window"
+            Assert-Equal ($work.GetType().GetProperty("CurrentTab", $flags).GetValue($work, $null)) 0 "The CTA brings up Tasks instead of the last-used Notes tab"
+        }
+        finally {
+            if ($work) { $work.Dispose() }
+            if ($painter) { $painter.G = $null }
+            $isle.Dispose()
+            $g.Dispose()
+            $bmp.Dispose()
+        }
+    }
+
+    It "keeps a quick note until its destination confirms a successful save" {
+        $noteType = Get-DeskmateType "NoteBox"
+        $targets = New-EmptyList ([string])
+        $targets.Add("rak")
+        $targets.Add("todoist")
+        $draft = "  Keep this draft exactly  "
+        $attempts = New-Object 'System.Collections.Generic.List[object]'
+        $handler = {
+            param($text, $target, $complete)
+            $attempts.Add(@{ Text = $text; Target = $target; Complete = $complete })
+        }.GetNewClosure()
+        $submit = [System.Management.Automation.LanguagePrimitives]::ConvertTo(
+            $handler, [Action[string,string,Action[bool]]])
+        $note = [Activator]::CreateInstance($noteType, $flags, $null, @($targets, "todoist", $submit, $draft), $null)
+        try {
+            $null = $note.Handle
+            [void](Invoke-Declared $note "Commit" @())
+            Assert-Equal $attempts.Count 1 "The first submit starts one save"
+            Assert-Equal $attempts[0].Target "todoist"
+            Assert-True ([string]::Equals($attempts[0].Text, $draft, [StringComparison]::Ordinal)) "The pending save receives the exact draft"
+            Assert-False $note.IsDisposed "Enqueueing must not close the note"
+            Assert-True ([string]::Equals($note.Draft, $draft, [StringComparison]::Ordinal)) "The draft survives while pending"
+
+            [void](Invoke-Declared $note "Commit" @())
+            Assert-Equal $attempts.Count 1 "A second submit cannot enqueue another save while pending"
+            $attempts[0].Complete.Invoke($false)
+            Assert-False $note.IsDisposed "Failure must not close the note"
+            Assert-True ([string]::Equals($note.Draft, $draft, [StringComparison]::Ordinal)) "Failure keeps the exact text"
+
+            [void](Invoke-Declared $note "Commit" @())
+            Assert-Equal $attempts.Count 2 "Failure allows an explicit retry"
+            Assert-True ([string]::Equals($attempts[1].Text, $draft, [StringComparison]::Ordinal)) "Retry receives the same draft"
+            $attempts[1].Complete.Invoke($true)
+            Assert-Equal $note.Draft "" "Only success clears the draft"
+            Assert-True $note.IsDisposed "Success closes the note"
+        }
+        finally { $note.Dispose() }
+    }
+
     It "keeps an imported note image addressable and replaces a deleted cache file with the offline placeholder" {
         $imagesType = Get-DeskmateType "TaskNoteImages"
         $bytes = New-TestPngBytes

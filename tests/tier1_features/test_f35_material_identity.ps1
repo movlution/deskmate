@@ -12,8 +12,6 @@ Describe "Feature 35: Material Identity Across Every Surface" {
     $recipe = Get-DeskmateType "GlassRecipe"
     $kindType = Get-DeskmateType "GlassKind"
     $compGlass = Get-DeskmateType "CompGlass"
-    $wall = Get-DeskmateType "WallBackdrop"
-    $jobType = Get-DeskmateType "FrostJob"
 
     $clear = [System.Enum]::Parse($kindType, "Clear")
     $liquid = [System.Enum]::Parse($kindType, "Liquid")
@@ -24,7 +22,6 @@ Describe "Feature 35: Material Identity Across Every Surface" {
     $blur = $recipe.GetMethod("Blur", $flags)
     $saturation = $recipe.GetMethod("Saturation", $flags)
     $tintBase = $recipe.GetMethod("TintBase", $flags)
-    $wallOpacity = $recipe.GetMethod("WallOpacity", $flags)
     $needsShadow = $recipe.GetMethod("NeedsShadow", $flags)
     $rimTop = $recipe.GetMethod("RimTop", $flags)
     $innerLight = $recipe.GetMethod("InnerLight", $flags)
@@ -37,7 +34,6 @@ Describe "Feature 35: Material Identity Across Every Surface" {
         Assert-NotNull $blur "Blur must exist"
         Assert-NotNull $saturation "Saturation must exist"
         Assert-NotNull $tintBase "TintBase must exist"
-        Assert-NotNull $wallOpacity "WallOpacity must exist"
         Assert-NotNull $needsShadow "NeedsShadow must exist"
     }
 
@@ -126,51 +122,13 @@ Describe "Feature 35: Material Identity Across Every Surface" {
         }
     }
 
-    It "invalidates a Frost bake when only the material changes" {
-        $job = [Activator]::CreateInstance($jobType, $true)
-        $job.W = 100; $job.H = 80; $job.Left = 10; $job.Top = 20
-        $job.Bg = [System.Drawing.Color]::FromArgb(255, 88, 94, 102)
-        $job.Light = $false; $job.Kind = $frost; $job.Panel = $true
-        $job.Extra = [single]0.22; $job.Sheen = 40
-        $copy = [Activator]::CreateInstance($jobType, $true)
-        foreach ($f in $jobType.GetFields([System.Reflection.BindingFlags]'Public,NonPublic,Instance')) {
-            $f.SetValue($copy, $f.GetValue($job))
+    It "keeps GPU blur bounded to <= 28 px and confirms heavy CPU software-frost is removed" {
+        Assert-Null (Get-DeskmateType "WallBackdrop") "CPU WallBackdrop must be removed"
+        Assert-Null (Get-DeskmateType "FrostJob") "CPU FrostJob must be removed"
+        foreach ($kind in @($clear, $liquid, $frost)) {
+            $b = $blur.Invoke($null, [object[]]@($kind, [bool]$true, [bool]$true, [single]2.0))
+            Assert-True ($b -le 28.0) "GPU blur for $kind at 2x DPI must stay <= 28 px (actual: $b)"
         }
-        Assert-True ($job.SameBase($copy)) "An unchanged Frost bake must be reusable"
-        $copy.Kind = $liquid
-        Assert-False ($job.SameBase($copy)) "Changing the material must invalidate the bake base"
-    }
-
-    It "orders Clear, Liquid, and Frost wallpaper opacity and proves Fade uses it" {
-        $clearOp = $wallOpacity.Invoke($null, [object[]]@($clear, [bool]$true, [bool]$false))
-        $liquidOp = $wallOpacity.Invoke($null, [object[]]@($liquid, [bool]$true, [bool]$false))
-        $frostOp = $wallOpacity.Invoke($null, [object[]]@($frost, [bool]$true, [bool]$false))
-        Assert-True ($clearOp -lt $liquidOp) "Clear must show more desktop than Liquid ($clearOp vs $liquidOp)"
-        Assert-True ($liquidOp -lt $frostOp) "Liquid must show more desktop than Frost ($liquidOp vs $frostOp)"
-        Assert-InRange ([double]$frostOp) 0.90 0.96 "Frost must stay nearly opaque"
-
-        $fade = $wall.GetMethod("Fade", [type[]]@([System.Drawing.Bitmap], [single]))
-        $setActive = $wall.GetMethod("SetActive", $flags)
-        $clearWall = $wall.GetMethod("Clear", $flags)
-        Assert-NotNull $fade "The material-specific Fade overload must exist"
-        try {
-            $setActive.Invoke($null, [object[]]@($true))
-            foreach ($case in @(
-                @{ Kind = $clear; Opacity = $clearOp; Min = 160; Max = 185 },
-                @{ Kind = $frost; Opacity = $frostOp; Min = 230; Max = 245 }
-            )) {
-                $plate = New-Object System.Drawing.Bitmap 4, 4, ([System.Drawing.Imaging.PixelFormat]::Format32bppPArgb)
-                try {
-                    $pg = [System.Drawing.Graphics]::FromImage($plate)
-                    try { $pg.Clear([System.Drawing.Color]::FromArgb(255, 32, 80, 160)) } finally { $pg.Dispose() }
-                    $fade.Invoke($null, [object[]]@([System.Drawing.Bitmap]$plate, [single]$case.Opacity))
-                    $alpha = $plate.GetPixel(1, 1).A
-                    Assert-InRange ([double]$alpha) ([double]$case.Min) ([double]$case.Max) "Wall fade must follow $($case.Kind) opacity (alpha: $alpha)"
-                }
-                finally { $plate.Dispose() }
-            }
-        }
-        finally { $clearWall.Invoke($null, @()) }
     }
 
     It "gives each material its own chrome and legibility rule" {
@@ -193,20 +151,17 @@ Describe "Feature 35: Material Identity Across Every Surface" {
         Assert-False ($needsShadow.Invoke($null, [object[]]@($frost))) "Frost must not need the Clear shadow"
     }
 
-    It "wires the recipe into software Frost, shadows, and every GPU surface" {
+    It "wires the recipe into shadows and every GPU surface without CPU frost threads" {
         $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-        $glassSrc = Get-Content (Join-Path $root "src\Glass.cs") -Raw
-        $dockFrostSrc = Get-Content (Join-Path $root "src\DockFrost.cs") -Raw
-        $dockPaintSrc = Get-Content (Join-Path $root "src\DockPaint.cs") -Raw
-        $dockCardSrc = Get-Content (Join-Path $root "src\DockCard.cs") -Raw
-        $dockSheetSrc = Get-Content (Join-Path $root "src\DockSheet.cs") -Raw
-        $painterSrc = Get-Content (Join-Path $root "src\Painter.cs") -Raw
-        Assert-True ($glassSrc -match 'GlassRecipe\.FrostExtra') "Island Frost must add the shared frosting layer"
-        Assert-True ($dockFrostSrc -match 'GlassRecipe\.FrostTint') "Software dock Frost must use the neutral shared tint"
-        Assert-True ($dockFrostSrc -match 'GlassRecipe\.FrostExtra') "Software dock Frost must add the shared frosting layer"
+        $glassSrc = Get-Content (Join-Path $root "src\Glass\Glass.cs") -Raw
+        $dockFrostSrc = Get-Content (Join-Path $root "src\Dock\DockFrost.cs") -Raw
+        $dockPaintSrc = Get-Content (Join-Path $root "src\Dock\DockPaint.cs") -Raw
+        $dockCardSrc = Get-Content (Join-Path $root "src\Dock\DockCard.cs") -Raw
+        $dockSheetSrc = Get-Content (Join-Path $root "src\Dock\DockSheet.cs") -Raw
+        $painterSrc = Get-Content (Join-Path $root "src\Kit\Painter.cs") -Raw
+        Assert-False ($glassSrc -match 'StretchBlt|FrostLoop') "Island must not run CPU screen capture or FrostLoop"
+        Assert-False ($dockFrostSrc -match 'StretchBlt|class DockFrost') "Dock must not run CPU screen capture or DockFrost"
         Assert-True ($dockPaintSrc -match 'GlassRecipe\.Overlay') "The dock bar must take its veil from the recipe"
-        Assert-True ($dockCardSrc -match 'GlassRecipe\.PlateVeil') "Cards must take their software veil from the recipe"
-        Assert-True ($dockSheetSrc -match 'GlassRecipe\.PlateVeil') "Sheets must take their software veil from the recipe"
         Assert-True ($dockCardSrc -match 'GlassRecipe\.NeedsShadow') "Cards must enable the Clear text shadow"
         Assert-True ($dockSheetSrc -match 'GlassRecipe\.NeedsShadow') "Sheets must enable the Clear text shadow"
         Assert-True ($painterSrc -match 'ShadowOf\(c, 1f\)') "Painter must draw the primary shadow pass"

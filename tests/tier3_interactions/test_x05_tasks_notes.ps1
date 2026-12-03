@@ -90,6 +90,54 @@ Describe "Tier 3 Pairwise: Tasks x Notes" {
         finally { $editor.Dispose() }
     }
 
+    It "puts task metadata below the title only when large text crowds the row" {
+        $view = New-DeskmateControl "TaskView"
+        $priorScale = Get-DeskmateStaticField "Ink" "TextScale"
+        $priorReduced = Get-DeskmateStaticField "Anim" "Reduced"
+        try {
+            Set-DeskmateStaticField "Anim" "Reduced" $true
+            $open = New-EmptyList (Get-DeskmateType "TaskRow")
+            $done = New-EmptyList (Get-DeskmateType "TodoItem")
+            foreach ($title in @("Review the launch checklist", "Next task")) {
+                $row = [Activator]::CreateInstance((Get-DeskmateType "TaskRow"), $true)
+                $row.Item = [Activator]::CreateInstance((Get-DeskmateType "TodoItem"), $true)
+                $row.Item.Title = $title
+                $open.Add($row)
+            }
+            $open[0].Item.Notes = "Confirm the final details"
+            $open[0].Item.ListName = "Release and communications"
+            $open[0].Item.Due = [DateTime]::Today.AddHours(15)
+
+            $view.Size = [Drawing.Size]::new(520, 120)
+            Set-DeskmateStaticField "Ink" "TextScale" ([single]1)
+            $view.SetData($open, $done, $false, $true, "", "")
+            $first = $view.AccessibilityObject.GetChild(0)
+            $next = $view.AccessibilityObject.GetChild(1)
+            Assert-Equal 62 $first.Bounds.Height "The 100% title-and-detail row retains its original height"
+
+            Set-DeskmateStaticField "Ink" "TextScale" ([single]2.25)
+            $view.Width = 1200
+            $view.SetData($open, $done, $false, $true, "", "")
+            $wide = $first.Bounds.Height
+            $view.Width = 520
+            Assert-True ($first.Bounds.Height -gt $wide) "Narrowing at 225% reserves a dedicated metadata line"
+            Assert-Equal $first.Bounds.Bottom $next.Bounds.Top "The next row starts after the metadata line"
+            Assert-True ($first.Name.StartsWith($open[0].Item.Title)) "The accessible name still starts with the full title"
+
+            $view.Wheel(-240)
+            $y = $next.Bounds.Top - $view.PointToScreen([Drawing.Point]::Empty).Y + 1
+            Assert-True ($y -ge 0 -and $y -lt $view.Height) "The next row is reachable by scrolling"
+            Assert-Equal 1 (Invoke-Declared $view "RowAt" @([single]$y)) "The scrolled position hits the same row announced by accessibility"
+            $view.Width = 1200
+            Assert-Equal $wide $first.Bounds.Height "Widening restores the inline row height"
+        }
+        finally {
+            Set-DeskmateStaticField "Ink" "TextScale" $priorScale
+            Set-DeskmateStaticField "Anim" "Reduced" $priorReduced
+            $view.Dispose()
+        }
+    }
+
     It "renders the task empty state with readable theme ink and visibly different light/dark surfaces" {
         $taskRowType = Get-DeskmateType "TaskRow"
         $todoType = Get-DeskmateType "TodoItem"

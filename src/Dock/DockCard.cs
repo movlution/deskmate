@@ -1,0 +1,790 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+
+namespace Deskmate
+{
+    partial class Island
+    {
+        // Glass card above the dock: live window previews, or the tray grid.
+        // Not layered, so DWM can draw live thumbnails on it.
+        sealed class DockCard : Form
+        {
+            public const int WindowsKind = 1, TrayKind = 2;
+            public readonly int Kind;
+            public DockApp App;
+            readonly DockWindow dock;
+            readonly Island isle;
+            readonly Painter p = new Painter();
+            float scale = 1, dpiScale = 1;
+            IntPtr memDC, dib, oldBmp;
+            Bitmap canvas;
+            Graphics g;
+            int cw, ch;
+            Rectangle anchor, mon;
+            int barTop, baseY;
+            readonly Timer closeSoon = new Timer { Interval = 320 }, frames = new Timer { Interval = 15 };
+            readonly Spring open = new Spring(0, 1, 1, 0.003f);
+            DateTime lastStep = DateTime.UtcNow;
+            readonly DockArrival arrive = new DockArrival();
+            string hot, press;
+            bool over, leaving, firstAnimFrame;
+            static readonly int FrameMsg = Taskbar.RegisterWindowMessage("DeskmateSheetFrame");
+            DockPacer pacer;
+            bool framesMore;
+
+            sealed class Thumb
+            {
+                public DockWin Win;
+                public IntPtr Id;
+                public RectangleF Box, Pic, Close;
+            }
+
+            readonly List<Thumb> thumbs = new List<Thumb>();
+            List<TrayIcon> icons = new List<TrayIcon>();
+            readonly List<KeyValuePair<RectangleF, string>> hits = new List<KeyValuePair<RectangleF, string>>();
+            const float Pad = 10, ThumbH = 112, TitleH = 24, Cell = 34;
+
+            sealed class CardFlyer
+            {
+                public Bitmap Img;
+                public Rectangle Src;
+                public RectangleF From;
+                public float Vx, Vy, Spin, Delay;
+            }
+
+            readonly List<CardFlyer> cardFlyers = new List<CardFlyer>();
+            readonly List<Bitmap> cardFlyerImgs = new List<Bitmap>();
+            DateTime cardFlyUtc = DateTime.MinValue;
+            const double CardScatterSecs = 0.42;
+            readonly Spring thumbCollapse = new Spring(0, 260, 22, 0.25f);
+            int collapseIndex = -1;
+
+            [StructLayout(LayoutKind.Sequential)] struct Margins { public int L, R, T, B; }
+
+            [StructLayout(LayoutKind.Sequential)]
+            struct ThumbProps
+            {
+                public int Flags;
+                public Native.RECT Dest, Source;
+                public byte Opacity;
+                public bool Visible, ClientOnly;
+            }
+
+            [DllImport("dwmapi.dll")] static extern int DwmExtendFrameIntoClientArea(IntPtr h, ref Margins m);
+            [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int value, int size);
+            [DllImport("dwmapi.dll")] static extern int DwmRegisterThumbnail(IntPtr dest, IntPtr src, out IntPtr id);
+            [DllImport("dwmapi.dll")] static extern int DwmUnregisterThumbnail(IntPtr id);
+            [DllImport("dwmapi.dll")] static extern int DwmUpdateThumbnailProperties(IntPtr id, ref ThumbProps props);
+            [DllImport("dwmapi.dll")] static extern int DwmQueryThumbnailSourceSize(IntPtr id, out Native.SIZE size);
+            [DllImport("gdi32.dll")] static extern bool BitBlt(IntPtr dst, int x, int y, int w, int h, IntPtr src, int sx, int sy, int rop);
+
+            public DockCard(Island isle, DockWindow dock, int kind)
+            {
+                this.isle = isle;
+                this.dock = dock;
+                Kind = kind;
+                FormBorderStyle = FormBorderStyle.None;
+                ShowInTaskbar = false;
+                StartPosition = FormStartPosition.Manual;
+                AutoScaleMode = AutoScaleMode.None;
+                Text = "Deskmate Dock";
+                Bounds = new Rectangle(-32000, -32000, 10, 10);
+                Tune(open, 420, 0.86f);
+                closeSoon.Tick += delegate { closeSoon.Stop(); if (!over) dock.CardDone(this); };
+                frames.Tick += delegate { Step(); };
+            }
+
+            protected override CreateParams CreateParams
+            {
+                get
+                {
+                    var cp = base.CreateParams;
+                    cp.Style = Native.WS_POPUP;
+                    cp.ExStyle |= Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE | Native.WS_EX_TOPMOST;
+                    return cp;
+                }
+            }
+
+            protected override bool ShowWithoutActivation { get { return true; } }
+            protected override void OnPaintBackground(PaintEventArgs e) { }
+
+            protected override void OnHandleCreated(EventArgs e)
+            {
+                base.OnHandleCreated(e);
+                // Whole client is frame: per-pixel alpha, thumbnails on top
+                var m = new Margins { L = -1, R = -1, T = -1, B = -1 };
+                DwmExtendFrameIntoClientArea(Handle, ref m);
+                int none = unchecked((int)0xFFFFFFFE), square = 1;
+                DwmSetWindowAttribute(Handle, 34, ref none, 4);
+                DwmSetWindowAttribute(Handle, 33, ref square, 4);
+                pacer = new DockPacer(Handle, FrameMsg);
+            }
+
+            protected override void WndProc(ref Message m)
+            {
+                if (m.Msg == FrameMsg && FrameMsg != 0) { OnFrame(); return; }
+                if (m.Msg == Native.WM_MOUSEACTIVATE) { m.Result = (IntPtr)Native.MA_NOACTIVATE; return; }
+                base.WndProc(ref m);
+                if (m.Msg == 0x0047 && cardBackdrop != null && Visible && !leaving)
+                    cardBackdrop.SyncOrder(Handle);
+            }
+
+            protected override void OnFormClosed(FormClosedEventArgs e)
+            {
+                closeSoon.Stop();
+                StopFrames();
+                if (pacer != null) pacer.Stop();
+                arrive.Dispose();
+                if (cardBackdrop != null) { cardBackdrop.Dispose(); cardBackdrop = null; }
+                DropThumbs();
+                Free();
+                base.OnFormClosed(e);
+            }
+
+            public bool Covers(DockApp a) { return Kind == WindowsKind && App == a; }
+
+            bool allowClose;
+            public bool Leaving { get { return leaving; } }
+
+            // Sinks and fades, then closes
+            public void Dismiss()
+            {
+                if (leaving) return;
+                closeSoon.Stop();
+                if (!Visible || Anim.Reduced || g == null || open.Value < 0.05f) { Finish(); return; }
+                arrive.End();
+                leaving = true;
+                Tune(open, Kind == TrayKind ? 900 : 2600, 0.98f);
+                open.Target = 0;
+                lastStep = DateTime.UtcNow;
+                StartFrames();
+            }
+
+            void Finish()
+            {
+                allowClose = true;
+                Close();
+                Dispose();
+            }
+
+            protected override void OnFormClosing(FormClosingEventArgs e)
+            {
+                if (!allowClose && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; return; }
+                base.OnFormClosing(e);
+            }
+
+            // Previews go quickly; the tray grid waits a little longer
+            public void CloseSoon()
+            {
+                closeSoon.Stop();
+                closeSoon.Interval = Kind == TrayKind ? 1200 : 320;
+                closeSoon.Start();
+            }
+
+            public void Keep() { closeSoon.Stop(); }
+
+            // Windows of one app; switching apps keeps the card up
+            public void ShowApp(DockApp app, Rectangle at, Rectangle monitor, int top, float sc)
+            {
+                // Thumbnails need a window to land on before the first paint
+                if (!IsHandleCreated) CreateHandle();
+                closeSoon.Stop();
+                bool same = App == app;
+                App = app;
+                anchor = at;
+                mon = monitor;
+                barTop = top;
+                dpiScale = sc;
+                if (!same) DropThumbs();
+                Refill();
+                if (!Visible && !IsDisposed) Appear();
+            }
+
+            public void ShowTray(List<TrayIcon> list, Rectangle at, Rectangle monitor, int top, float sc)
+            {
+                if (!IsHandleCreated) CreateHandle();
+                closeSoon.Stop();
+                icons = list ?? new List<TrayIcon>();
+                anchor = at;
+                mon = monitor;
+                barTop = top;
+                dpiScale = sc;
+                if (!Visible && Anim.Reduced) open.Snap(1);
+                Arrange();
+                if (!Visible) Appear();
+            }
+
+            void Appear()
+            {
+                if (Anim.Reduced) open.Snap(1);
+                else { open.Snap(0.65f); open.Target = 1; }
+                lastStep = DateTime.UtcNow;
+                Location = new Point(Location.X, baseY + Rise());
+                arrive.Begin(cw / scale, ch / scale, Kind == WindowsKind ? dock.IconOf(App) : null);
+                Render();
+                SyncCardBackdrop(Ease.Clamp01(open.Value), true);
+                Show();
+                if (cardBackdrop != null) cardBackdrop.SyncOrder(Handle);
+                arrive.Restart();
+                firstAnimFrame = !Anim.Reduced;
+                if (!Anim.Reduced) StartFrames();
+            }
+
+            // Content changed: titles, windows, icons
+            public void Refill()
+            {
+                if (IsDisposed || leaving) return;
+                if (Kind == TrayKind)
+                {
+                    icons = dock.TrayOverflow();
+                    if (icons.Count == 0) { dock.CardDone(this); return; }
+                }
+                if (Kind == WindowsKind)
+                {
+                    if (App == null || App.Wins.Count == 0) { dock.CardDone(this); return; }
+                    var keep = new List<Thumb>();
+                    foreach (var w in App.Wins)
+                    {
+                        if (keep.Count >= 6) break;
+                        var t = thumbs.Find(x => x.Win.H == w.H) ?? new Thumb { Win = w };
+                        keep.Add(t);
+                    }
+                    foreach (var t in thumbs) if (!keep.Contains(t) && t.Id != IntPtr.Zero) DwmUnregisterThumbnail(t.Id);
+                    thumbs.Clear();
+                    thumbs.AddRange(keep);
+                }
+                Arrange();
+            }
+
+            void DropThumbs()
+            {
+                foreach (var t in thumbs) if (t.Id != IntPtr.Zero) DwmUnregisterThumbnail(t.Id);
+                thumbs.Clear();
+            }
+
+            // Size from content, above the anchor, inside the monitor
+            void Arrange()
+            {
+                float w, h;
+                if (Kind == WindowsKind)
+                {
+                    float x = Pad;
+                    foreach (var t in thumbs)
+                    {
+                        if (t.Id == IntPtr.Zero && IsHandleCreated) DwmRegisterThumbnail(Handle, t.Win.H, out t.Id);
+                        Native.SIZE src = new Native.SIZE(16, 10);
+                        if (t.Id != IntPtr.Zero) DwmQueryThumbnailSourceSize(t.Id, out src);
+                        float aspect = src.CY > 0 ? src.CX / (float)src.CY : 1.6f;
+                        float pw = Math.Max(96, Math.Min(210, ThumbH * aspect)), ph = Math.Min(ThumbH, pw / Math.Max(0.2f, aspect));
+                        float bw = pw + 12;
+                        t.Box = new RectangleF(x, Pad, bw, TitleH + ThumbH + 10);
+                        t.Pic = new RectangleF(x + 6, Pad + TitleH + 4 + (ThumbH - ph) / 2, pw, ph);
+                        t.Close = new RectangleF(t.Box.Right - 26, t.Box.Y + 3, 22, 20);
+                        x += bw + 6;
+                    }
+                    w = x - 6 + Pad;
+                    h = Pad * 2 + TitleH + ThumbH + 10;
+                }
+                else
+                {
+                    int cols = Math.Max(1, Math.Min(5, icons.Count));
+                    int rows = Math.Max(1, (icons.Count + cols - 1) / cols);
+                    w = Math.Max(Pad * 2 + cols * Cell, 176);
+                    h = Pad * 2 + rows * Cell + 34;
+                }
+                int bottom = Kind == TrayKind ? barTop : Math.Min(barTop, anchor.Top);
+                scale = dpiScale;
+                if (Ink.TextScale > 1f)
+                    scale = Math.Min(dpiScale * Ink.TextScale, Math.Min(mon.Width / (w + 16), Math.Max(1, bottom - mon.Top) / (h + 22)));
+                int pw2 = (int)Math.Ceiling(w * scale), ph2 = (int)Math.Ceiling(h * scale);
+                int cx = anchor.X + anchor.Width / 2;
+                int left = Math.Max(mon.Left + (int)(8 * scale), Math.Min(mon.Right - (int)(8 * scale) - pw2, cx - pw2 / 2));
+                // Above the bar, and above a magnified icon too
+                int top = bottom - (int)(10 * scale) - ph2;
+                baseY = top;
+                if (pw2 != cw || ph2 != ch) MakeCanvas(pw2, ph2);
+                Bounds = new Rectangle(left, top + Rise(), pw2, ph2);
+                if (Visible) Render();
+            }
+
+            int Rise() { return (int)Math.Round((1 - open.Value) * 12 * scale); }
+
+            // GPU glass settings changed while the card was open
+            public void GlassChanged()
+            {
+                if (IsDisposed || !Visible || cw <= 0 || ch <= 0) return;
+                if (cardBackdrop != null) cardBackdrop.HideBackdrop();
+                Render();
+            }
+
+            // One step per vsync, as the sheets do; the timer only serves a card whose window does not exist yet
+            void StartFrames()
+            {
+                if (IsDisposed) return;
+                if (pacer == null) { frames.Start(); return; }
+                framesMore = true;
+                // The first step after idle must not carry the time spent setting up
+                if (pacer.Want()) lastStep = DateTime.UtcNow.AddSeconds(-1 / 60.0);
+            }
+
+            void StopFrames()
+            {
+                framesMore = false;
+                frames.Stop();
+            }
+
+            void OnFrame()
+            {
+                if (IsDisposed) return;
+                framesMore = true;
+                try { Step(); }
+                finally { if (pacer != null) pacer.Done(framesMore); }
+            }
+
+            void Step()
+            {
+                var now = DateTime.UtcNow;
+                float dt = (float)Math.Min(0.05, (now - lastStep).TotalSeconds);
+                if (firstAnimFrame)
+                {
+                    firstAnimFrame = false;
+                    arrive.Restart();
+                    dt = Math.Min(dt, 1f / 60f);
+                }
+                lastStep = now;
+                open.Step(dt);
+                thumbCollapse.Step(dt);
+                bool moreFly = CardFlyersMoving(now);
+                if (leaving && open.Value < 0.03f && !moreFly) { StopFrames(); Finish(); return; }
+                Location = new Point(Location.X, baseY + Rise());
+                Render();
+                if (arrive.Active && arrive.Finished) arrive.End();
+                if (open.Settled && thumbCollapse.Settled && !moreFly && !arrive.Active) StopFrames();
+            }
+
+            void MakeCanvas(int w, int h)
+            {
+                Free();
+                cw = w;
+                ch = h;
+                var bmi = new Native.BITMAPINFOHEADER { biSize = Marshal.SizeOf(typeof(Native.BITMAPINFOHEADER)), biWidth = w, biHeight = -h, biPlanes = 1, biBitCount = 32 };
+                IntPtr screen = Native.GetDC(IntPtr.Zero);
+                memDC = Native.CreateCompatibleDC(screen);
+                Native.ReleaseDC(IntPtr.Zero, screen);
+                IntPtr bits;
+                dib = Native.CreateDIBSection(memDC, ref bmi, 0, out bits, IntPtr.Zero, 0);
+                oldBmp = Native.SelectObject(memDC, dib);
+                canvas = new Bitmap(w, h, w * 4, PixelFormat.Format32bppPArgb, bits);
+                g = Graphics.FromImage(canvas);
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                g.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                p.G = g;
+            }
+
+            void Free()
+            {
+                ClearCardFlyers();
+                if (g == null) return;
+                g.Dispose();
+                canvas.Dispose();
+                Native.SelectObject(memDC, oldBmp);
+                Native.DeleteObject(dib);
+                Native.DeleteDC(memDC);
+                g = null;
+            }
+
+            void Render()
+            {
+                if (g == null || IsDisposed) return;
+                hits.Clear();
+                p.T = dock.Glass ? Ink.Base.OnGlass() : Ink.Base;
+                p.Shadow = dock.Glass && isle != null && GlassRecipe.NeedsShadow(isle.Kind);
+                p.HalfPx = 0.5f / scale;
+                float fade = Ease.Clamp01(open.Value);
+                p.Alpha = fade;
+                g.ResetTransform();
+                g.Clear(Color.Transparent);
+                g.ScaleTransform(scale, scale);
+                var r = new RectangleF(0.5f, 0.5f, cw / scale - 1, ch / scale - 1);
+                float radius = 16;
+                bool gpu = dock.Glass && CompGlass.Available;
+                GlassKind kind = isle != null ? isle.Kind : GlassKind.Frost;
+                using (var path = Ink.Round(r, radius))
+                {
+                    var st = g.Save();
+                    g.SetClip(path, CombineMode.Intersect);
+                    float veil = gpu ? GlassRecipe.Overlay(kind, true, false) * fade : 0.94f;
+                    g.FillPath(p.B(Ink.A(Ink.Veil, veil)), path);
+                    int topWash = dock.Glass ? GlassRecipe.TopWash(kind, Ink.Light) : (Ink.Light ? 0 : 22);
+                    if (topWash > 0)
+                        SkiaKit.DrawLinearGradientRect(g, new RectangleF(r.X, r.Y, r.Width, 39),
+                            new PointF(r.X, r.Y - 1), new PointF(r.X, r.Y + 39),
+                            new[] { Color.FromArgb((int)(fade * topWash), p.T.Highlight), Color.FromArgb(0, p.T.Highlight) });
+                    arrive.Sheen(g, path, cw / scale, ch / scale);
+                    g.Restore(st);
+                    int borderA = dock.Glass ? GlassRecipe.Border(kind, Ink.Light) : (Ink.Light ? 70 : 40);
+                    g.DrawPath(p.P(Color.FromArgb(borderA, arrive.Edge(p.T.Highlight)), 1f), path);
+                }
+                using (new Ink.LayoutText(true))
+                {
+                    if (Kind == WindowsKind) DrawWindows(fade);
+                    else DrawTray(fade);
+                }
+                DrawCardFlyers(DateTime.UtcNow);
+                p.Alpha = 1;
+                g.Flush(FlushIntention.Sync);
+                if (IsHandleCreated)
+                {
+                    if (Visible)
+                    {
+                        using (var wg = CreateGraphics())
+                        {
+                            IntPtr hdc = wg.GetHdc();
+                            BitBlt(hdc, 0, 0, cw, ch, memDC, 0, 0, 0x00CC0020);
+                            wg.ReleaseHdc(hdc);
+                        }
+                    }
+                    SyncCardBackdrop(fade);
+                }
+            }
+
+            CompGlass.CompBackdrop cardBackdrop;
+            readonly CompGlass.PillSpec[] cardPills = new CompGlass.PillSpec[1];
+
+            void SyncCardBackdrop(float fade, bool forceVisible = false)
+            {
+                if (!dock.Glass || !CompGlass.Available || (!Visible && !forceVisible) || fade <= 0.01f)
+                {
+                    if (cardBackdrop != null) cardBackdrop.HideBackdrop();
+                    return;
+                }
+                if (cardBackdrop == null) cardBackdrop = new CompGlass.CompBackdrop { PassInput = true };
+                GlassKind kind = isle != null ? isle.Kind : GlassKind.Frost;
+                var spec = CompGlass.Spec(kind, true, scale, fade);
+                cardPills[0] = new CompGlass.PillSpec(0.5f * scale, 0.5f * scale, cw - scale, ch - scale, 16f * scale);
+                cardBackdrop.Sync(Handle, new Rectangle(Location.X, Location.Y, cw, ch), true, spec, cardPills, 1, null, null, scale, "");
+            }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                if (g == null) return;
+                IntPtr hdc = e.Graphics.GetHdc();
+                BitBlt(hdc, 0, 0, cw, ch, memDC, 0, 0, 0x00CC0020);
+                e.Graphics.ReleaseHdc(hdc);
+            }
+
+            bool CardFlyersMoving(DateTime now)
+            {
+                if (cardFlyers.Count == 0) return false;
+                if ((now - cardFlyUtc).TotalSeconds < CardScatterSecs + 0.1) return true;
+                ClearCardFlyers();
+                return false;
+            }
+
+            void ClearCardFlyers()
+            {
+                cardFlyers.Clear();
+                foreach (var b in cardFlyerImgs) b.Dispose();
+                cardFlyerImgs.Clear();
+            }
+
+            void ShatterCardBox(RectangleF box)
+            {
+                if (Anim.Reduced || canvas == null) return;
+                var px = Rectangle.Intersect(Rectangle.Round(new RectangleF(box.X * scale, box.Y * scale, box.Width * scale, box.Height * scale)), new Rectangle(0, 0, cw, ch));
+                if (px.Width < 8 || px.Height < 8) return;
+                var img = new Bitmap(px.Width, px.Height, PixelFormat.Format32bppPArgb);
+                using (var bg = Graphics.FromImage(img))
+                {
+                    bg.CompositingMode = CompositingMode.SourceCopy;
+                    bg.DrawImage(canvas, new Rectangle(0, 0, px.Width, px.Height), px, GraphicsUnit.Pixel);
+                }
+                cardFlyerImgs.Add(img);
+                const int cols = 4, rows = 4;
+                float dw = box.Width / cols, dh = box.Height / rows;
+                float sw = (float)img.Width / cols, sh = (float)img.Height / rows;
+                for (int y = 0; y < rows; y++)
+                {
+                    for (int x = 0; x < cols; x++)
+                    {
+                        float nx = (x + 0.5f) / cols - 0.5f;
+                        float ny = (y + 0.5f) / rows - 0.5f;
+                        float hash = ((x * 11 + y * 5) % 9) / 9f - 0.5f;
+                        cardFlyers.Add(new CardFlyer
+                        {
+                            Img = img,
+                            Src = Rectangle.Round(new RectangleF(x * sw, y * sh, sw, sh)),
+                            From = new RectangleF(box.X + x * dw, box.Y + y * dh, dw, dh),
+                            Vx = nx * 180 + hash * 50,
+                            Vy = ny * 110 - 90 - Math.Abs(hash) * 45,
+                            Spin = nx * 240 + hash * 100,
+                            Delay = Math.Abs(nx) * 0.03f
+                        });
+                    }
+                }
+                cardFlyUtc = DateTime.UtcNow;
+                StartFrames();
+            }
+
+            void DrawCardFlyers(DateTime now)
+            {
+                if (cardFlyers.Count == 0) return;
+                double t0 = (now - cardFlyUtc).TotalSeconds;
+                bool alive = false;
+                var keepMode = g.InterpolationMode;
+                g.InterpolationMode = InterpolationMode.Bilinear;
+                using (var ia = new ImageAttributes())
+                {
+                    var cm = new ColorMatrix();
+                    foreach (var f in cardFlyers)
+                    {
+                        float t = (float)((t0 - f.Delay) / CardScatterSecs);
+                        if (t >= 1) continue;
+                        alive = true;
+                        t = Math.Max(0, t);
+                        float x = f.From.X + f.Vx * t * (float)CardScatterSecs;
+                        float y = f.From.Y + (f.Vy * t + 360 * t * t) * (float)CardScatterSecs;
+                        float alpha = (1 - t) * (1 - t);
+                        cm.Matrix33 = alpha;
+                        ia.SetColorMatrix(cm);
+                        var dst = new RectangleF(x, y, f.From.Width, f.From.Height);
+                        var st = g.Save();
+                        g.TranslateTransform(dst.X + dst.Width / 2, dst.Y + dst.Height / 2);
+                        g.RotateTransform(f.Spin * t);
+                        var pts = new[] { new PointF(-dst.Width / 2, -dst.Height / 2), new PointF(dst.Width / 2, -dst.Height / 2), new PointF(-dst.Width / 2, dst.Height / 2) };
+                        g.DrawImage(f.Img, pts, f.Src, GraphicsUnit.Pixel, ia);
+                        g.Restore(st);
+                    }
+                }
+                g.InterpolationMode = keepMode;
+                if (!alive) ClearCardFlyers();
+            }
+
+            void DrawWindows(float fade)
+            {
+                for (int i = 0; i < thumbs.Count; i++)
+                {
+                    var t = thumbs[i];
+                    float dx = collapseIndex >= 0 && i >= collapseIndex ? thumbCollapse.Value : 0;
+                    var box = new RectangleF(t.Box.X + dx, t.Box.Y, t.Box.Width, t.Box.Height);
+                    var pic = new RectangleF(t.Pic.X + dx, t.Pic.Y, t.Pic.Width, t.Pic.Height);
+                    var close = new RectangleF(t.Close.X + dx, t.Close.Y, t.Close.Width, t.Close.Height);
+                    float dy;
+                    float e = arrive.Reveal(i, out dy);
+                    float ea = e < 1f ? 0.5f + 0.5f * e : 1f;
+                    int dyPx = (int)Math.Round(dy * scale);
+                    float keepAlpha = p.Alpha;
+                    GraphicsState rs = null;
+                    if (e < 1f)
+                    {
+                        rs = g.Save();
+                        p.Alpha = keepAlpha * ea;
+                        // Same whole-pixel step as the live thumbnail, so the title never drifts from it
+                        g.TranslateTransform(0, scale > 0 ? dyPx / scale : dy);
+                    }
+                    string id = "w" + t.Win.H.ToInt64();
+                    bool on = hot == id || hot == "x" + id;
+                    if (on) p.FillRound(box, 11, press == id ? p.T.FillPressed : p.T.FillHover);
+                    hits.Add(new KeyValuePair<RectangleF, string>(box, id));
+                    float tx = box.X + 8, ty = box.Y + TitleH / 2 + 2;
+                    // The app's icon before the title, as the taskbar shows it
+                    var mark = dock.IconOf(App);
+                    if (mark != null) { g.DrawImage(mark, new RectangleF(tx, ty - 8, 16, 16)); tx += 22; }
+                    p.Text(t.Win.Title, Ink.Semi(11.5f), p.T.Text, tx, ty, box.Right - tx - (on ? 32 : 8), StringAlignment.Near);
+                    if (on)
+                    {
+                        hits.Add(new KeyValuePair<RectangleF, string>(close, "x" + id));
+                        if (hot == "x" + id) p.FillRound(close, 6, p.T.Negative);
+                        p.Icon('\uE711', 9.5f, hot == "x" + id ? (p.T.IsDark ? p.T.Bg : Ink.Sheen(255)) : p.T.Sub, close.X + close.Width / 2, close.Y + close.Height / 2);
+                    }
+                    // Seen only when Windows has no live picture of the window
+                    p.FillRound(pic, 8, p.T.Fill);
+                    if (mark != null) g.DrawImage(mark, new RectangleF(pic.X + pic.Width / 2 - 20, pic.Y + pic.Height / 2 - 20, 40, 40));
+                    if (rs != null) { g.Restore(rs); p.Alpha = keepAlpha; }
+                    if (t.Id == IntPtr.Zero) continue;
+                    // DWM paints the live window over this spot
+                    var d = pic;
+                    var props = new ThumbProps
+                    {
+                        Flags = 0x1 | 0x4 | 0x8 | 0x10,
+                        Dest = new Native.RECT { Left = (int)(d.X * scale), Top = (int)(d.Y * scale) + dyPx, Right = (int)(d.Right * scale), Bottom = (int)(d.Bottom * scale) + dyPx },
+                        Opacity = (byte)(255 * fade * ea),
+                        Visible = true,
+                        ClientOnly = false
+                    };
+                    DwmUpdateThumbnailProperties(t.Id, ref props);
+                }
+            }
+
+            void DrawTray(float fade)
+            {
+                int cols = Math.Max(1, Math.Min(5, icons.Count));
+                float x0 = (cw / scale - cols * Cell) / 2;
+                string tip = "";
+                ImageAttributes ia = null;
+                ColorMatrix cm = null;
+                if (fade < 0.995f || arrive.Active)
+                {
+                    ia = new ImageAttributes();
+                    cm = new ColorMatrix { Matrix00 = 1, Matrix11 = 1, Matrix22 = 1, Matrix33 = fade, Matrix44 = 1 };
+                }
+                try
+                {
+                    for (int i = 0; i < icons.Count; i++)
+                    {
+                        var ic = icons[i];
+                        var cell = new RectangleF(x0 + (i % cols) * Cell, Pad + (i / cols) * Cell, Cell, Cell);
+                        string id = "t" + i;
+                        hits.Add(new KeyValuePair<RectangleF, string>(cell, id));
+                        ic.Spot = ToScreen(cell);
+                        if (hot == id) { p.FillRound(Inset(cell, 2), 8, press == id ? p.T.FillPressed : p.T.FillHover); tip = FirstLine(ic.Tip); }
+                        var bmp = dock.TrayPicture(ic);
+                        if (bmp != null)
+                        {
+                            float dy;
+                            float e = arrive.Reveal(i, out dy);
+                            float ea = e < 1f ? 0.5f + 0.5f * e : 1f;
+                            var dst = new RectangleF(cell.X + (Cell - 16) / 2, cell.Y + (Cell - 16) / 2 + dy, 16, 16);
+                            if (ia != null)
+                            {
+                                cm.Matrix33 = fade * ea;
+                                ia.SetColorMatrix(cm);
+                                g.DrawImage(bmp, Rectangle.Round(dst), 0, 0, bmp.Width, bmp.Height, GraphicsUnit.Pixel, ia);
+                            }
+                            else g.DrawImage(bmp, dst);
+                        }
+                    }
+                }
+                finally { if (ia != null) ia.Dispose(); }
+                // Footer: the hovered icon's name, and where Windows sorts them
+                float fy = ch / scale - Pad - 13;
+                var gear = new RectangleF(cw / scale - Pad - 26, fy - 12, 26, 24);
+                hits.Add(new KeyValuePair<RectangleF, string>(gear, "gear"));
+                if (hot == "gear") p.FillRound(gear, 7, p.T.FillHover);
+                p.Icon('\uE713', 12f, hot == "gear" ? p.T.Text : p.T.Sub, gear.X + gear.Width / 2, gear.Y + gear.Height / 2);
+                p.Text(tip.Length > 0 ? tip : Lang.T("Ikon lain di tray"), Ink.Small(11f), p.T.Sub, Pad + 2, fy, gear.X - Pad - 6, StringAlignment.Near);
+            }
+
+            static RectangleF Inset(RectangleF r, float d) { return new RectangleF(r.X + d, r.Y + d, r.Width - d * 2, r.Height - d * 2); }
+
+            static string FirstLine(string s)
+            {
+                int n = s.IndexOfAny(new[] { '\r', '\n' });
+                return (n >= 0 ? s.Substring(0, n) : s).Trim();
+            }
+
+            Rectangle ToScreen(RectangleF r)
+            {
+                var o = Location;
+                return new Rectangle(o.X + (int)(r.X * scale), o.Y + (int)(r.Y * scale), (int)(r.Width * scale), (int)(r.Height * scale));
+            }
+
+            string HitAt(Point pt)
+            {
+                var d = new PointF(pt.X / scale, pt.Y / scale);
+                for (int i = hits.Count - 1; i >= 0; i--) if (hits[i].Key.Contains(d)) return hits[i].Value;
+                return null;
+            }
+
+            protected override void OnMouseEnter(EventArgs e)
+            {
+                base.OnMouseEnter(e);
+                if (leaving) return;
+                over = true;
+                closeSoon.Stop();
+                dock.HoldOpen(true);
+            }
+
+            protected override void OnMouseLeave(EventArgs e)
+            {
+                base.OnMouseLeave(e);
+                if (leaving) return;
+                over = false;
+                hot = null;
+                press = null;
+                dock.HoldOpen(false);
+                if (Kind == WindowsKind) CloseSoon();
+                Render();
+            }
+
+            protected override void OnMouseMove(MouseEventArgs e)
+            {
+                base.OnMouseMove(e);
+                if (leaving) return;
+                string id = HitAt(e.Location);
+                if (id == hot) return;
+                hot = id;
+                Render();
+            }
+
+            protected override void OnMouseDown(MouseEventArgs e)
+            {
+                base.OnMouseDown(e);
+                if (leaving) return;
+                press = HitAt(e.Location);
+                var ic = TrayAt(press);
+                if (ic != null) dock.TrayDown(ic, e.Button);
+                Render();
+            }
+
+            protected override void OnMouseUp(MouseEventArgs e)
+            {
+                base.OnMouseUp(e);
+                if (leaving) return;
+                string id = HitAt(e.Location);
+                string was = press;
+                press = null;
+                if (id == null || id != was) { Render(); return; }
+                var ic = TrayAt(id);
+                if (ic != null) { dock.TrayUp(ic, e.Button); if (e.Button == MouseButtons.Left) dock.CardDone(this); return; }
+                if (id == "gear") { dock.CardDone(this); OpenSettings(); return; }
+                var t = thumbs.Find(x => id.EndsWith("w" + x.Win.H.ToInt64(), StringComparison.Ordinal));
+                if (t == null) return;
+                if (id.StartsWith("x", StringComparison.Ordinal) || e.Button == MouseButtons.Middle)
+                {
+                    if (!dock.CloseWindow(t.Win.H)) return;
+                    int idx = thumbs.IndexOf(t);
+                    var closedBox = t.Box;
+                    if (!dock.WindowMotionEnabled)
+                    {
+                        ShatterCardBox(closedBox);
+                        if (App != null) App.GulpUtc = DateTime.UtcNow;
+                    }
+                    if (thumbs.Count > 1 && idx >= 0)
+                    {
+                        if (t.Id != IntPtr.Zero) DwmUnregisterThumbnail(t.Id);
+                        thumbs.RemoveAt(idx);
+                        collapseIndex = idx;
+                        thumbCollapse.Snap(closedBox.Width + 6);
+                        thumbCollapse.Target = 0;
+                        Arrange();
+                        StartFrames();
+                    }
+                    else dock.CardDone(this);
+                    return;
+                }
+                if (e.Button == MouseButtons.Left) { dock.FocusWindow(App, t.Win.H); dock.CardDone(this); }
+            }
+
+            TrayIcon TrayAt(string id)
+            {
+                int i;
+                if (Kind != TrayKind || id == null || id.Length < 2 || id[0] != 't' || !int.TryParse(id.Substring(1), out i)) return null;
+                return i < icons.Count ? icons[i] : null;
+            }
+
+            static void OpenSettings()
+            {
+                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:taskbar") { UseShellExecute = true }); }
+                catch (Exception ex) { Log.Write("dock tray settings: " + ex.Message); }
+            }
+        }
+    }
+}

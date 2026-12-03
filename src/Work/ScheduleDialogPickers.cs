@@ -1,0 +1,284 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Globalization;
+using System.Threading;
+using System.Windows.Forms;
+
+namespace Deskmate
+{
+    partial class Island
+    {
+        sealed partial class GoogleEventDialog
+        {
+            sealed class CalendarPopupControl : Control
+            {
+                DateTime shownMonth;
+                readonly DateTime selected;
+                readonly float s;
+                readonly Action<DateTime> onPick;
+                readonly Font fTitle, fDay, fNum;
+                int hotCell = -1; // 0..41 days, -2 prev, -3 next, -4 today
+
+                const float Pad = 12f, CellW = 32f, CellH = 28f;
+
+                public CalendarPopupControl(DateTime initial, float uiScale, Action<DateTime> onPick)
+                {
+                    s = uiScale > 0 ? uiScale : 1f;
+                    selected = initial.Date;
+                    shownMonth = new DateTime(selected.Year, selected.Month, 1);
+                    this.onPick = onPick;
+                    SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+                    fTitle = Ink.MakeUiFont(13f * s, FontStyle.Bold, GraphicsUnit.Pixel);
+                    fDay = Ink.MakeUiFont(11f * s, FontStyle.Regular, GraphicsUnit.Pixel);
+                    fNum = Ink.MakeUiFont(12f * s, FontStyle.Regular, GraphicsUnit.Pixel);
+                    Size = new Size((int)Math.Ceiling((Pad * 2 + 7 * CellW) * s), (int)Math.Ceiling(266f * s));
+                }
+
+                RectangleF PrevRect() { return new RectangleF(Pad * s, 8 * s, 28 * s, 28 * s); }
+                RectangleF NextRect() { return new RectangleF(Width - Pad * s - 28 * s, 8 * s, 28 * s, 28 * s); }
+                RectangleF TodayRect() { return new RectangleF((Width - 88 * s) / 2f, 234 * s, 88 * s, 24 * s); }
+
+                DateTime GridStart()
+                {
+                    var dayOne = CultureInfo.CurrentCulture.DateTimeFormat.FirstDayOfWeek;
+                    int lead = ((int)shownMonth.DayOfWeek - (int)dayOne + 7) % 7;
+                    return shownMonth.AddDays(-lead);
+                }
+
+                RectangleF DayRect(int idx)
+                {
+                    int r = idx / 7, c = idx % 7;
+                    return new RectangleF((Pad + c * CellW) * s, (62f + r * CellH) * s, CellW * s, CellH * s);
+                }
+
+                int HitCell(Point pt)
+                {
+                    if (PrevRect().Contains(pt)) return -2;
+                    if (NextRect().Contains(pt)) return -3;
+                    if (TodayRect().Contains(pt)) return -4;
+                    for (int i = 0; i < 42; i++)
+                        if (DayRect(i).Contains(pt)) return i;
+                    return -1;
+                }
+
+                protected override void OnMouseMove(MouseEventArgs e)
+                {
+                    base.OnMouseMove(e);
+                    int h = HitCell(e.Location);
+                    if (h != hotCell) { hotCell = h; Invalidate(); }
+                }
+
+                protected override void OnMouseLeave(EventArgs e)
+                {
+                    base.OnMouseLeave(e);
+                    if (hotCell != -1) { hotCell = -1; Invalidate(); }
+                }
+
+                protected override void OnMouseWheel(MouseEventArgs e)
+                {
+                    base.OnMouseWheel(e);
+                    shownMonth = shownMonth.AddMonths(e.Delta > 0 ? -1 : 1);
+                    Invalidate();
+                }
+
+                protected override void OnMouseClick(MouseEventArgs e)
+                {
+                    base.OnMouseClick(e);
+                    if (e.Button != MouseButtons.Left) return;
+                    int h = HitCell(e.Location);
+                    if (h == -2) { shownMonth = shownMonth.AddMonths(-1); Invalidate(); return; }
+                    if (h == -3) { shownMonth = shownMonth.AddMonths(1); Invalidate(); return; }
+                    if (h == -4) { onPick(DateTime.Today); return; }
+                    if (h >= 0 && h < 42) { onPick(GridStart().AddDays(h)); }
+                }
+
+                protected override void OnPaint(PaintEventArgs e)
+                {
+                    var g = e.Graphics;
+                    KitInk.Smooth(g);
+                    g.Clear(KitInk.Window);
+                    var ci = Fmt.Id;
+                    var prev = PrevRect();
+                    var next = NextRect();
+                    if (hotCell == -2) SkiaKit.DrawSquircleBox(g, prev, 7 * s, KitInk.Hover);
+                    if (hotCell == -3) SkiaKit.DrawSquircleBox(g, next, 7 * s, KitInk.Hover);
+                    KitInk.Draw(g, "‹", fTitle, KitInk.Text, prev, ContentAlignment.MiddleCenter);
+                    KitInk.Draw(g, "›", fTitle, KitInk.Text, next, ContentAlignment.MiddleCenter);
+                    var titleRect = new RectangleF(prev.Right + 4 * s, 8 * s, next.Left - prev.Right - 8 * s, 28 * s);
+                    KitInk.Draw(g, shownMonth.ToString("MMMM yyyy", ci), fTitle, KitInk.Text, titleRect, ContentAlignment.MiddleCenter);
+
+                    var dayOne = CultureInfo.CurrentCulture.DateTimeFormat.FirstDayOfWeek;
+                    for (int c = 0; c < 7; c++)
+                    {
+                        var dow = (DayOfWeek)(((int)dayOne + c) % 7);
+                        var hr = new RectangleF((Pad + c * CellW) * s, 40 * s, CellW * s, 20 * s);
+                        KitInk.Draw(g, ci.DateTimeFormat.GetShortestDayName(dow), fDay, KitInk.Sub, hr, ContentAlignment.MiddleCenter);
+                    }
+
+                    var today = DateTime.Today;
+                    var day = GridStart();
+                    float circleD = 26 * s;
+                    for (int i = 0; i < 42; i++, day = day.AddDays(1))
+                    {
+                        var cell = DayRect(i);
+                        var pill = new RectangleF(cell.X + (cell.Width - circleD) / 2f, cell.Y + (cell.Height - circleD) / 2f, circleD, circleD);
+                        bool isSel = day == selected;
+                        bool isToday = day == today;
+                        bool inMonth = day.Month == shownMonth.Month;
+                        if (isSel || hotCell == i || isToday)
+                            SkiaKit.DrawEllipseBox(g, pill, isSel ? KitInk.Accent : hotCell == i ? KitInk.Hover : Color.Empty,
+                                isToday && !isSel ? KitInk.Accent : Color.Empty, 1.4f);
+                        Color fg = isSel ? KitInk.OnAccent : isToday ? KitInk.Accent : inMonth ? KitInk.Text : KitInk.Faint;
+                        KitInk.Draw(g, day.Day.ToString(CultureInfo.InvariantCulture), fNum, fg, pill, ContentAlignment.MiddleCenter);
+                    }
+
+                    var tr = TodayRect();
+                    SkiaKit.DrawSquircleBox(g, tr, tr.Height / 2f, hotCell == -4 ? KitInk.Hover : KitInk.Group, KitInk.Line, 1f);
+                    KitInk.Draw(g, Lang.T("Hari ini"), fDay, KitInk.Accent, tr, ContentAlignment.MiddleCenter);
+
+                    SkiaKit.DrawSquircleBox(g, new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f), 0f, Color.Empty, KitInk.Line, 1f);
+                }
+
+                protected override void Dispose(bool disposing)
+                {
+                    if (disposing)
+                    {
+                        fTitle.Dispose();
+                        fDay.Dispose();
+                        fNum.Dispose();
+                    }
+                    base.Dispose(disposing);
+                }
+            }
+
+            sealed class TimePopupControl : Control
+            {
+                readonly int selectedMinutes;
+                readonly int minHighlightAfter;
+                readonly string headerTitle;
+                readonly float s;
+                readonly Action<int> onPick;
+                readonly Font fHead, fCell;
+                readonly string quarterLabel;
+                bool fineQuarter;
+                int hotIndex = -1; // 0..47 slots, -2 quarter toggle, -3 23:59
+
+                const float Pad = 10f, CellW = 58f, CellH = 23f, Gap = 3f;
+
+                public TimePopupControl(int currentMinutes, int minHighlightAfter, string headerTitle, float uiScale, Action<int> onPick)
+                {
+                    s = uiScale > 0 ? uiScale : 1f;
+                    selectedMinutes = currentMinutes;
+                    fineQuarter = (currentMinutes % 30) == 15;
+                    this.minHighlightAfter = minHighlightAfter;
+                    this.headerTitle = headerTitle;
+                    this.onPick = onPick;
+                    SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+                    fHead = Ink.MakeUiFont(12f * s, FontStyle.Bold, GraphicsUnit.Pixel);
+                    fCell = Ink.MakeUiFont(11.5f * s, FontStyle.Regular, GraphicsUnit.Pixel);
+                    // Same separator as the cell labels: Fmt.Clock is "H.mm" without am/pm
+                    string sample = Fmt.Clock(DateTime.Today.AddMinutes(15));
+                    string sep = sample.Substring(sample.Length - 3, 1);
+                    quarterLabel = sep + "15 / " + sep + "45";
+                    float w = (Pad * 2 + 4 * CellW + 3 * Gap) * s;
+                    float gridH = (12 * CellH + 11 * Gap) * s;
+                    float footH = minHighlightAfter >= 0 ? 32f * s : 8f * s;
+                    Size = new Size((int)Math.Ceiling(w), (int)Math.Ceiling(38f * s + gridH + footH));
+                }
+
+                RectangleF QuarterRect() { return new RectangleF(Width - Pad * s - 64 * s, 8 * s, 64 * s, 22 * s); }
+                RectangleF EndDayRect() { return new RectangleF(Pad * s, 38 * s + (12 * CellH + 11 * Gap) * s + 5 * s, Width - 2 * Pad * s, 22 * s); }
+
+                RectangleF CellRect(int idx)
+                {
+                    int r = idx / 4, c = idx % 4;
+                    return new RectangleF((Pad + c * (CellW + Gap)) * s, (38f + r * (CellH + Gap)) * s, CellW * s, CellH * s);
+                }
+
+                int SlotMinutes(int idx) { return idx * 30 + (fineQuarter ? 15 : 0); }
+
+                int HitItem(Point pt)
+                {
+                    if (QuarterRect().Contains(pt)) return -2;
+                    if (minHighlightAfter >= 0 && EndDayRect().Contains(pt)) return -3;
+                    for (int i = 0; i < 48; i++)
+                        if (CellRect(i).Contains(pt)) return i;
+                    return -1;
+                }
+
+                protected override void OnMouseMove(MouseEventArgs e)
+                {
+                    base.OnMouseMove(e);
+                    int h = HitItem(e.Location);
+                    if (h != hotIndex) { hotIndex = h; Invalidate(); }
+                }
+
+                protected override void OnMouseLeave(EventArgs e)
+                {
+                    base.OnMouseLeave(e);
+                    if (hotIndex != -1) { hotIndex = -1; Invalidate(); }
+                }
+
+                protected override void OnMouseClick(MouseEventArgs e)
+                {
+                    base.OnMouseClick(e);
+                    if (e.Button != MouseButtons.Left) return;
+                    int h = HitItem(e.Location);
+                    if (h == -2) { fineQuarter = !fineQuarter; Invalidate(); return; }
+                    if (h == -3) { onPick(23 * 60 + 59); return; }
+                    if (h >= 0 && h < 48) { onPick(SlotMinutes(h)); }
+                }
+
+                protected override void OnPaint(PaintEventArgs e)
+                {
+                    var g = e.Graphics;
+                    KitInk.Smooth(g);
+                    g.Clear(KitInk.Window);
+                    var qr = QuarterRect();
+                    KitInk.Draw(g, headerTitle, fHead, KitInk.Text, new RectangleF(Pad * s, 8 * s, qr.Left - Pad * s - 4 * s, 22 * s), ContentAlignment.MiddleLeft);
+
+                    SkiaKit.DrawSquircleBox(g, qr, qr.Height / 2f, fineQuarter ? KitInk.Accent : (hotIndex == -2 ? KitInk.Hover : KitInk.Group),
+                        !fineQuarter ? KitInk.Line : Color.Empty, 1f);
+                    KitInk.Draw(g, quarterLabel, fCell, fineQuarter ? KitInk.OnAccent : KitInk.Sub, qr, ContentAlignment.MiddleCenter);
+
+                    var midnight = DateTime.Today;
+                    for (int i = 0; i < 48; i++)
+                    {
+                        int mins = SlotMinutes(i);
+                        var r = CellRect(i);
+                        bool isSel = mins == selectedMinutes;
+                        bool isHot = hotIndex == i;
+                        bool dimmed = minHighlightAfter >= 0 && mins <= minHighlightAfter;
+                        Color bg = isSel ? KitInk.Accent : isHot ? KitInk.Hover : dimmed ? KitInk.Window : KitInk.Group;
+                        Color fg = isSel ? KitInk.OnAccent : dimmed && !isHot ? KitInk.Faint : KitInk.Text;
+                        SkiaKit.DrawSquircleBox(g, r, 6 * s, bg, !isSel && !dimmed ? KitInk.Line : Color.Empty, 1f);
+                        string lbl = Fmt.Hm(midnight.AddMinutes(mins));
+                        KitInk.Draw(g, lbl, fCell, fg, r, ContentAlignment.MiddleCenter);
+                    }
+
+                    if (minHighlightAfter >= 0)
+                    {
+                        var er = EndDayRect();
+                        bool selEnd = selectedMinutes == 23 * 60 + 59;
+                        SkiaKit.DrawSquircleBox(g, er, 6 * s, selEnd ? KitInk.Accent : hotIndex == -3 ? KitInk.Hover : KitInk.Group, !selEnd ? KitInk.Line : Color.Empty, 1f);
+                        KitInk.Draw(g, Fmt.Hm(midnight.AddMinutes(23 * 60 + 59)), fCell, selEnd ? KitInk.OnAccent : KitInk.Sub, er, ContentAlignment.MiddleCenter);
+                    }
+
+                    SkiaKit.DrawSquircleBox(g, new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f), 0f, Color.Empty, KitInk.Line, 1f);
+                }
+
+                protected override void Dispose(bool disposing)
+                {
+                    if (disposing)
+                    {
+                        fHead.Dispose();
+                        fCell.Dispose();
+                    }
+                    base.Dispose(disposing);
+                }
+            }
+        }
+    }
+}

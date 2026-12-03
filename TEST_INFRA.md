@@ -1,38 +1,38 @@
 # Deskmate End-to-End (E2E) Test Infrastructure Specification
 
 **Document Version**: 1.0.0  
-**Target Application**: Deskmate (`Deskmate.exe`)
-**Target Platform**: Windows 10/11 x64, .NET Framework 4.8  
+**Target Application**: Deskmate (`Deskmate.exe` / `bin\Release\net10.0-windows10.0.19041.0\Deskmate.dll`)  
+**Target Platform**: Windows 10/11 x64, .NET 10 LTS (`net10.0-windows10.0.19041.0`) + SkiaSharp
 **Author**: Test Infrastructure Architect & Test Writer  
-**Milestone**: TM1 — Test Infrastructure & Harness Foundation  
+**Milestone**: TM1 - Test Infrastructure & Harness Foundation
 **Status**: ACTIVE (Tier 1–4 implemented)
 
-> **Coverage note (18 Nov 2026):** Tier 1–4 now contain the active suites. Tier 3 has 26 pairwise interactions across `test_x01`–`test_x06`; Tier 4 has 13 real-world scenarios (S01–S13) in `tests/tier4_scenarios/` with 19 tests. Feature 4 now covers both the Liquid recipe and the Clear material (thin veil plus chroma-preserving software pass), including a wallpaper-derived tint (not the photo detail) for `wall.sync` so the island cannot sample an open window behind it; Feature 21 also covers Discord Electron toast activation arguments, and the multi-display dock suite covers the timed taskbar peek. The per-feature allocations below remain coverage targets. A verified run on 18 Nov 2026 passed smoke 19/19, Tier 1 236/236, Tier 2 112/112, Tier 3 26/26, and Tier 4 19/19 (393/393 tier tests). Passive feature checks for task-note images and notification emoji live in `tests/run_feature_checks.ps1`.
+> **Coverage note:** Tier 1-4 contain 84 active suites across `tests/tier1_features/` (41), `tests/tier2_boundaries/` (22), `tests/tier3_interactions/` (8), and `tests/tier4_scenarios/` (13, S01-S13), alongside `tests/smoke_test.ps1`, 31 compiled regression check files in `tests/checks/` (including `unreadable_data_check.cs`, `p0_hardening_check.cs`, `p1_hardening_check.cs`, and `p2_perf_hygiene_check.cs`, run via `tests/run_feature_checks.ps1`), `tests/adversarial/` (4), `tests/stress/` (5), and `tests/render/` (`render_prefs.ps1`, `render_uiux.ps1`, `render_surfaces.ps1`). Features 3 and 4 cover GPU-first glass via `Windows.UI.Composition` (`CompGlass`, blur radius capped at `<= 28 px`) with a lightweight tinted fallback without CPU screen readback or software blur, covering `Clear`, `Liquid`, `Frost`, and `Calm` recipes in `GlassRecipe` and a wallpaper-derived tint through `Ink.Veil` for `wall.sync` (keeping GPU glass active); Feature 21 also covers Discord Electron toast activation arguments, and the multi-display dock suite covers the timed taskbar peek. The per-feature allocations below remain coverage targets.
 
 ---
 
 ## 1. Test Philosophy & Design Principles
 
 ### 1.1 Opaque-Box, Requirement-Driven Verification
-The Deskmate E2E Test Suite operates strictly from an **opaque-box** perspective. Tests treat the compiled target binary (`Deskmate.exe`) as a black box with observable interfaces. Tests are authored strictly against documented requirements from `ORIGINAL_REQUEST.md`, architectural specifications in `PROJECT.md`, and design token guidelines in `docs/analisis/`.
+The Deskmate E2E Test Suite operates strictly from an **opaque-box** perspective. Tests treat the compiled target binary (`Deskmate.exe`) as a black box with observable interfaces. Tests are authored strictly against documented design contracts in `DESIGN.md`, product documentation in `docs/`, and engineering/design analyses in `docs/analisis/`.
 
 Key principles:
 1. **Zero Source Code Mutation for Testing**: Production source files (`src/*.cs`) are never altered to accommodate test fixtures or bypass production logic.
 2. **Binary Verification**: All assertions run against the executable produced by `build.cmd`.
-3. **No Facade Tests**: Every test exercises real code paths, mathematical computations, design token registries, or rendered GDI+ surfaces. Hardcoding expectations without authoritative derivations or creating dummy passes is strictly forbidden.
+3. **No Facade Tests**: Every test exercises real code paths, mathematical computations, design token registries, or rendered `SkiaKit`/WinForms surfaces. Hardcoding expectations without authoritative derivations or creating dummy passes is strictly forbidden.
 4. **Authoritative Expected Outputs**: Expected values are derived from mathematical formulas (WCAG 2.1 relative luminance and contrast), documented design token values, or system invariants.
 
 ### 1.2 Zero External Dependencies
 To ensure complete portability, frictionless continuous integration, and seamless local reproduction on standard developer machines, the test infrastructure requires **zero third-party dependencies**:
 - **No external frameworks**: No Pester, NUnit, xUnit, or MSTest installation required.
 - **No external package managers**: No NuGet, npm, pip, or Chocolatey packages.
-- **Native Windows Tooling**: Powered entirely by native Windows PowerShell 5.1+ (or PowerShell 7+ on Windows) and the .NET Framework 4.8 CLR already bundled with the Windows operating system.
+- **Native Windows Tooling**: Powered entirely by PowerShell 7+ (`pwsh`) on Windows and the .NET 10 LTS desktop runtime.
 
 ### 1.3 Determinism and State Isolation
 Deskmate's design tokens and theme engine rely on static singletons (`Ink.Base`, `Ink.Flip`, `Ink.Light`, `KitInk`). To prevent cross-test contamination and non-deterministic cascading failures:
 - Every test suite and test case must operate within an isolated context.
 - Before and after each test execution, the environment is restored using `Reset-DeskmateTheme`.
-- In-memory bitmap rendering resources, GDI+ handles, and control instances are cleanly disposed via `.Dispose()`.
+- In-memory bitmap rendering resources, Skia surfaces, WinForms handles, and control instances are cleanly disposed via `.Dispose()`.
 - The runner sets `DESKMATE_DIR` before the loader is loaded and gives every suite a separate temporary data directory and PowerShell process. This is required because `Settings.Dir` is static and `DESKMATE_TEST_BINARY` cannot replace an assembly already loaded in the same process.
 - `DESKMATE_DOCK_DRY=1` reduces Dock planning side effects; it does **not** make `.Show()`, shell hooks, CLI toast, or external process tests passive. Review a suite's effects before running it on an active desktop.
 
@@ -40,42 +40,42 @@ Deskmate's design tokens and theme engine rely on static singletons (`Ink.Base`,
 
 ## 2. Comprehensive Feature Inventory
 
-The following table provides the authoritative inventory of all 26 features under test, mapped from `PROJECT.md`, including their target milestone, impacted source files, and test coverage allocation across Tiers 1 through 4.
+The following table provides the authoritative inventory of the 26 baseline milestone features (M1-M4) under test, including their target milestone, impacted source files/symbols, and test coverage allocation across Tiers 1 through 4.
 
 | # | Feature Name | Description | Source Files | Milestone | Test Modality | Target Tiers | Min. Tests |
 |---|--------------|-------------|--------------|-----------|---------------|--------------|------------|
-| 1 | Font Family Typo Corrections | Correct font family names in `Ink.cs` (`Display Semib` $\to$ `Display Semibold`, `Small Semibol` $\to$ `Small Semibold`) to guarantee valid GDI+ font weight resolution. | `src/Ink.cs:207,213` | M1 | Token Registry & GDI+ Font Resolution | T1, T2, T3, T4 | 12 |
-| 2 | Light Mode Accent Preset Calibration | Calibrate all 7 preset accents (Biru, Hijau, Kuning, Oranye, Merah muda, Ungu, Navy) in light mode to achieve $\ge 3.5:1$ non-text contrast against `#F5F5F5`. | `src/Ink.cs:72-88`, `src/Prefs.cs:40-48` | M1 | Mathematical Reflection | T1, T2, T3, T4 | 14 |
-| 3 | Frost Glass Adaptive Contrast Guard | Implement adaptive luminance contrast guard in `Glass.cs` for Frost material to prevent white text dropping below $4.5:1$ on pure white/high-luminance wallpapers. | `src/Glass.cs:326-327` | M1 | Mathematical Reflection & Image Processing | T1, T2, T3, T4 | 12 |
-| 4 | Liquid Glass Color Space Blending | Fix linear luminance blending into non-linear sRGB bytes in `Glass.cs` to maintain target luminance ($\ge 0.62$) and $\ge 4.5:1$ contrast on dark wallpapers in light mode. | `src/Glass.cs:419-421` | M1 | Mathematical Reflection & Image Processing | T1, T2, T3, T4 | 12 |
-| 5 | Custom Palette Contrast Floor | Enforce minimum contrast threshold in `Colors.DerivePalette` preventing user-selected low-contrast combinations (`text >= 7:1`, `sub >= 4.5:1`, `faint >= 3:1`). | `src/Colors.cs:69-95` | M1 | Mathematical Reflection | T1, T2, T3, T4 | 14 |
-| 6 | Elevate `KitInk.Faint` Light Contrast | Increase `KitInk.Faint` light-mode mix from 0.57 to 0.65 in `src/Kit.cs:28` to ensure $\ge 4.5:1$ contrast across `Side`, `Group`, `Hover`, and `Line` surfaces. | `src/Kit.cs:28` | M2 | Token Registry & Mathematical Contrast | T1, T2, T3, T4 | 12 |
-| 7 | `KitButton` Interactive States & Focus Ring | Implement pressed visual state in `KitButton.OnPaint` and replace text-colored focus stroke with a distinct, contrasting focus ring ($\ge 3:1$). | `src/Kit.cs:175-225` | M2 | Headless Offscreen Rendering | T1, T2, T3, T4 | 12 |
-| 8 | `KitSwitch` Hover State & Dynamics | Add `OnMouseEnter`/`OnMouseLeave` hover feedback and visual transition on `KitSwitch` track and knob. | `src/Kit.cs:270-320` | M2 | Headless Offscreen Rendering | T1, T2, T3, T4 | 11 |
-| 9 | `KitSlider` Disabled Thumb Contrast | Update `KitSlider.OnPaint` so disabled thumb renders using `KitInk.Disabled` instead of active `KitInk.Text`. | `src/Kit.cs:420-475` | M2 | Headless Offscreen Rendering | T1, T2, T3, T4 | 11 |
-| 10 | `KitRow.MarkGlyph` Contrast Fix | Replace hardcoded `Brushes.Black` in `Kit.cs:587` with `KitInk.Text` and contrasting dot fill for dark/light theme compatibility. | `src/Kit.cs:587` | M2 | Token Registry & Offscreen Rendering | T1, T2, T3, T4 | 11 |
-| 11 | `MenuLook` Submenu & Disabled Contrast | Adjust `Sub` mix in `src/Menus.cs:97` to $\ge 0.62$ to elevate light-mode submenu arrows and disabled items above WCAG AA $\ge 4.5:1$. | `src/Menus.cs:97` | M2 | Token Registry & Mathematical Contrast | T1, T2, T3, T4 | 11 |
-| 12 | Eliminate Hardcoded Semantic Red | Replace hardcoded `Color.IndianRed` (`TaskEditor.cs:103,125`, `WorkWindow.cs:673`) and `Color.FromArgb(224,96,84)` (`WorkWindow.cs:601`) with `Ink.Base.Negative`. | `src/TaskEditor.cs`, `src/WorkWindow.cs` | M2 | Token Registry & Reflection | T1, T2, T3, T4 | 11 |
-| 13 | Centralized Dialog Theme Propagation | Introduce static `KitWindow.BroadcastThemeChange()` and call in `ApplyThemeMode` to update all active open dialogs without reload. | `src/Kit.cs`, `src/Prefs.cs` | M2 | Reflection & Headless Form Lifecycle | T1, T2, T3, T4 | 11 |
-| 14 | `KitAsk` Universal Title & Localization | Ensure `KitAsk` title is parameter-driven rather than hardcoded `"Tugas dan catatan"`, and wrap dialog action buttons in `Lang.T`. | `src/Kit.cs:690-745` | M2 | Reflection & String Invariant Verification | T1, T2, T3, T4 | 11 |
-| 15 | `KuliaLogin` Tokenization & Modernization | Refactor `KuliaLogin` to inherit from `KitWindow`, adopt `KitButton`, and replace ad-hoc background/text colors with `KitInk` tokens. | `src/Kulia.cs:25-95` | M2 | Reflection & Type Hierarchy Analysis | T1, T2, T3, T4 | 11 |
-| 16 | `ColorPicker` Loupe Token Alignment | Align loupe magnification window in `ColorPicker.cs` with theme tokens (replace hardcoded dark background and raw point font). | `src/ColorPicker.cs:140-210` | M2 | Token Registry & Offscreen Rendering | T1, T2, T3, T4 | 11 |
-| 17 | Island `OnGlass()` Contrast Enforcement | Pass `tone.OnGlass()` during glass rendering in `Island.cs:846, 1244` ensuring secondary text maintains $\ge 4.5:1$ contrast on bright glass. | `src/Island.cs:846, 1244` | M3 | Mathematical Reflection & Token Registry | T1, T2, T3, T4 | 12 |
-| 18 | Island Pill Elevation Shadow on Glass | Render subtle elevation shadow on glass pill ($H \le 60$) in `Island.cs:816` to maintain depth and visual separation over light wallpapers. | `src/Island.cs:816` | M3 | Offscreen Rendering & Pixel Sampling | T1, T2, T3, T4 | 11 |
-| 19 | Island Approval Halo Reduced Motion | Guard halo breathing pulse animation in `Island.cs:1142` with system `Anim.Reduced` motion preference. | `src/Island.cs:1142` | M3 | Reflection & Invariant State Check | T1, T2, T3, T4 | 11 |
-| 20 | Tabs Inverted Hover/Pressed Fill Fix | Correct inverted ternary state rendering in `src/Tabs.cs:519, 821, 832, 847` to `Pressed ? FillPressed : FillHover`. | `src/Tabs.cs:519, 821, 832, 847` | M3 | Headless Offscreen Rendering & Pixel Sampling | T1, T2, T3, T4 | 11 |
-| 21 | Toast Notification Meta Text Collision | Fix width measurement and layout clipping in `src/Views.cs:755` so long application names do not overlap with notification title. | `src/Views.cs:755` | M3 | Offscreen Rendering & Layout Geometry | T1, T2, T3, T4 | 11 |
-| 22 | Standardize Empty State Component | Consolidate `Panel.Empty` (`src/Panel.cs:13-20`) into shared `Parts.EmptyState` (`src/Parts.cs:374`). | `src/Panel.cs`, `src/Parts.cs` | M3 | Type Analysis & Rendering Invariants | T1, T2, T3, T4 | 11 |
-| 23 | Typography & Radius Scale Consolidation | Replace ad-hoc font sizes with the 7 type scale roles and consolidate arbitrary corner radii to `RadiusShell/Module/Control`. | `src/Ink.cs`, `src/Parts.cs`, `src/Views.cs` | M3 | Token Registry & Geometry Invariants | T1, T2, T3, T4 | 12 |
-| 24 | Dock Hardcoded Colors Tokenization | Replace `BadgeRed`, `BadgeRedSoft`, and white rim lights in `DockPaint.cs` & `DockCard.cs` with `p.T.Negative`, `p.T.Highlight`, and `p.T.Text`. | `src/DockPaint.cs`, `src/DockCard.cs` | M4 | Token Registry & Pixel Sampling | T1, T2, T3, T4 | 12 |
-| 25 | Dock Module Interactive States | Add pressed state feedback and visual click depth to buttons in `DockCal.cs` and related dock popouts. | `src/DockCal.cs:110-160` | M4 | Headless Offscreen Rendering | T1, T2, T3, T4 | 11 |
-| 26 | Mini Indicator Visual Salience | Increase notification dot radius from 1.7px to $\ge 2.5$px and thicken status track in `src/Mini.cs` for reliable visual perception. | `src/Mini.cs:65-120` | M4 | Token Registry & Offscreen Pixel Geometry | T1, T2, T3, T4 | 11 |
+| 1 | Font Family Typo Corrections | Correct font family names in `Ink.cs` (`Display Semib` $\to$ `Display Semibold`, `Small Semibol` $\to$ `Small Semibold`) to guarantee valid font weight resolution (`Inter` & Windows system fonts). | `src/Kit/Ink.cs` (`Ink.Init`, typography scale) | M1 | Token Registry & Font Resolution | T1, T2, T3, T4 | 12 |
+| 2 | Light Mode Accent Preset Calibration | Calibrate all 7 preset accents (Biru, Hijau, Kuning, Oranye, Merah muda, Ungu, Navy) in light mode to achieve $\ge 3.5:1$ non-text contrast against `#F5F5F5`. | `src/Kit/Ink.cs` (`Ink.LightAccents`, `Ink.DarkAccents`), `src/Prefs/Prefs.cs` | M1 | Mathematical Reflection | T1, T2, T3, T4 | 14 |
+| 3 | Frost Glass Adaptive Contrast Guard | Ensure Frost material maintains $\ge 4.5:1$ readable text contrast over bright and dark wallpapers via GPU `Windows.UI.Composition` (`CompGlass`, blur $\le 28\text{ px}$), `GlassRecipe.FrostTint`/`TintAlpha`, and lightweight tinted fallback without CPU readback. | `src/Glass/GlassKind.cs` (`GlassRecipe`), `src/Glass/CompGlass.cs` (`CompGlass`), `src/Glass/Glass.cs` (`Island.FillSurface`, `Island.SyncIslandBackdrop`) | M1 | Mathematical Reflection & Image Processing | T1, T2, T3, T4 | 12 |
+| 4 | Liquid & Clear Glass GPU Recipe | Render Liquid and Clear glass via GPU `Windows.UI.Composition` (`CompGlass`, blur $\le 28\text{ px}$) with vivid saturation, `GlassRecipe.TintBase`, `wall.sync` tint via `Ink.Veil`, and lightweight tinted fallback without CPU readback, maintaining $\ge 4.5:1$ text contrast in light and dark modes. | `src/Glass/GlassKind.cs` (`GlassRecipe`), `src/Glass/CompGlass.cs` (`CompGlass.Spec`, `CompBackdrop.Sync`), `src/Glass/Glass.cs` (`Island.FillSurface`) | M1 | Mathematical Reflection & Image Processing | T1, T2, T3, T4 | 12 |
+| 5 | Custom Palette Contrast Floor | Enforce minimum contrast threshold in `Island.DerivePalette` preventing user-selected low-contrast combinations (`text >= 7:1`, `sub >= 4.5:1`, `faint >= 3:1`). | `src/Island/Colors.cs` (`Island.DerivePalette`) | M1 | Mathematical Reflection | T1, T2, T3, T4 | 14 |
+| 6 | Elevate `KitInk.Faint` Light Contrast | Increase `KitInk.Faint` light-mode contrast in `Kit.cs` to ensure $\ge 4.5:1$ contrast across `Side`, `Group`, `Hover`, and `Line` surfaces. | `src/Kit/Kit.cs` (`KitInk.Faint`) | M2 | Token Registry & Mathematical Contrast | T1, T2, T3, T4 | 12 |
+| 7 | `KitButton` Interactive States & Focus Ring | Implement pressed visual state in `KitButton.OnPaint` and replace text-colored focus stroke with a distinct, contrasting focus ring ($\ge 3:1$). | `src/Kit/KitButtons.cs` (`KitButton.OnPaint`) | M2 | Headless Offscreen Rendering | T1, T2, T3, T4 | 12 |
+| 8 | `KitSwitch` Hover State & Dynamics | Add `OnMouseEnter`/`OnMouseLeave` hover feedback and visual transition on `KitSwitch` track and knob. | `src/Kit/Kit.cs` (`KitSwitch.OnMouseEnter`, `KitSwitch.OnMouseLeave`) | M2 | Headless Offscreen Rendering | T1, T2, T3, T4 | 11 |
+| 9 | `KitSlider` Disabled Thumb Contrast | Update `KitSlider.OnPaint` so disabled thumb renders using `KitInk.Disabled` instead of active `KitInk.Text`. | `src/Kit/KitPickers.cs` (`KitSlider.OnPaint`) | M2 | Headless Offscreen Rendering | T1, T2, T3, T4 | 11 |
+| 10 | `KitRow.MarkGlyph` Contrast Fix | Replace hardcoded `Brushes.Black` in `KitRow` with `KitInk.Text` and contrasting dot fill for dark/light theme compatibility. | `src/Kit/KitButtons.cs` (`KitRow.MarkGlyph`) | M2 | Token Registry & Offscreen Rendering | T1, T2, T3, T4 | 11 |
+| 11 | `MenuLook` Submenu & Disabled Contrast | Adjust `Sub` mix in `MenuLook` to $\ge 0.62$ to elevate light-mode submenu arrows and disabled items above WCAG AA $\ge 4.5:1$. | `src/Kit/Menus.cs` (`MenuLook`) | M2 | Token Registry & Mathematical Contrast | T1, T2, T3, T4 | 11 |
+| 12 | Eliminate Hardcoded Semantic Red | Replace hardcoded `Color.IndianRed` and ad-hoc red literals in `TaskEditor` and `WorkWindow` with `Ink.Base.Negative`. | `src/Work/TaskEditor.cs`, `src/Work/WorkWindow.cs` (`Ink.Base.Negative`) | M2 | Token Registry & Reflection | T1, T2, T3, T4 | 11 |
+| 13 | Centralized Dialog Theme Propagation | Introduce static `KitWindow.BroadcastThemeChange()` and call in `ApplyThemeMode` to update all active open dialogs without reload. | `src/Kit/KitWindow.cs` (`KitWindow.BroadcastThemeChange`), `src/Prefs/Prefs.cs` | M2 | Reflection & Headless Form Lifecycle | T1, T2, T3, T4 | 11 |
+| 14 | `KitAsk` Universal Title & Localization | Ensure `KitAsk` title is parameter-driven rather than hardcoded `"Tugas dan catatan"`, and wrap dialog action buttons in `Lang.T`. | `src/Kit/KitWindow.cs` (`KitAsk`) | M2 | Reflection & String Invariant Verification | T1, T2, T3, T4 | 11 |
+| 15 | `KuliaLogin` Tokenization & Modernization | Refactor `KuliaLogin` to inherit from `KitWindow`, adopt `KitButton`, and replace ad-hoc background/text colors with `KitInk` tokens. | `src/Sources/Kulia.cs` (`KuliaLogin`) | M2 | Reflection & Type Hierarchy Analysis | T1, T2, T3, T4 | 11 |
+| 16 | `ColorPicker` Loupe Token Alignment | Align loupe magnification window in `ColorPicker.cs` with theme tokens (replace hardcoded dark background and raw point font). | `src/System/ColorPicker.cs` (`PickerOverlay`, `Loupe`) | M2 | Token Registry & Offscreen Rendering | T1, T2, T3, T4 | 11 |
+| 17 | Island `OnGlass()` Contrast Enforcement | Pass `tone.OnGlass()` during glass rendering in `Island.Render` and `Island.DrawContent`, ensuring secondary text maintains $\ge 4.5:1$ contrast on bright glass. | `src/Island/IslandRender.cs` (`Island.Render`, `Island.DrawContent`), `src/Kit/Ink.cs` (`Tone.OnGlass`) | M3 | Mathematical Reflection & Token Registry | T1, T2, T3, T4 | 12 |
+| 18 | Island Pill Elevation Shadow on Glass | Render subtle elevation shadow on glass pill ($H \le 60$) in `Island.Render` / `Island.DrawShadow` to maintain depth and visual separation over light wallpapers. | `src/Island/IslandRender.cs` (`Island.Render`, `Island.DrawShadow`, `Island.ShadowLayers`) | M3 | Offscreen Rendering & Pixel Sampling | T1, T2, T3, T4 | 11 |
+| 19 | Island Approval Halo Reduced Motion | Guard halo breathing pulse animation in `Island.DrawGlow` with system `Anim.Reduced` motion preference. | `src/Island/IslandRender.cs` (`Island.DrawGlow`) | M3 | Reflection & Invariant State Check | T1, T2, T3, T4 | 11 |
+| 20 | Tabs Inverted Hover/Pressed Fill Fix | Correct inverted ternary state rendering in `src/Island/Tabs.cs` to `Pressed ? FillPressed : FillHover`. | `src/Island/Tabs.cs` (tab pill `FillPressed` / `FillHover` states) | M3 | Headless Offscreen Rendering & Pixel Sampling | T1, T2, T3, T4 | 11 |
+| 21 | Toast Notification Meta Text Collision | Fix width measurement and layout clipping in `Island.DrawNotif` / `Island.DrawNotifBody` so long application names do not overlap with notification title. | `src/Island/Views.cs` (`Island.DrawNotif`, `Island.DrawNotifBody`) | M3 | Offscreen Rendering & Layout Geometry | T1, T2, T3, T4 | 11 |
+| 22 | Standardize Empty State Component | Consolidate `Island.Empty` (`src/Island/Panel.cs`) into shared `Island.EmptyState` (`src/Island/Parts.cs`). | `src/Island/Panel.cs` (`Island.Empty`), `src/Island/Parts.cs` (`Island.EmptyState`) | M3 | Type Analysis & Rendering Invariants | T1, T2, T3, T4 | 11 |
+| 23 | Typography & Radius Scale Consolidation | Replace ad-hoc font sizes with the 7 type scale roles and consolidate arbitrary corner radii to `RadiusShell/Module/Control`. | `src/Kit/Ink.cs`, `src/Island/Parts.cs`, `src/Island/Views.cs` | M3 | Token Registry & Geometry Invariants | T1, T2, T3, T4 | 12 |
+| 24 | Dock Hardcoded Colors Tokenization | Replace `BadgeRed`, `BadgeRedSoft`, and white rim lights in `DockPaint.cs` & `DockCard.cs` with `p.T.Negative`, `p.T.Highlight`, and `p.T.Text`. | `src/Dock/DockPaint.cs`, `src/Dock/DockCard.cs` | M4 | Token Registry & Pixel Sampling | T1, T2, T3, T4 | 12 |
+| 25 | Dock Module Interactive States | Add pressed state feedback and visual click depth to buttons in `CalendarSheet` (`DockCal.cs`) and related dock popouts. | `src/Dock/DockCal.cs` (`CalendarSheet`) | M4 | Headless Offscreen Rendering | T1, T2, T3, T4 | 11 |
+| 26 | Mini Indicator Visual Salience | Increase notification dot radius from 1.7px to $\ge 2.5$px and thicken status track in `Island.DrawMini` / `Island.DrawMiniBody` for reliable visual perception. | `src/Island/Mini.cs` (`Island.DrawMini`, `Island.DrawMiniBody`) | M4 | Token Registry & Offscreen Pixel Geometry | T1, T2, T3, T4 | 11 |
 
 ---
 
 ## 3. Test Architecture: The 4 Testing Modalities
 
-Testing a custom GDI+ owner-drawn WinForms application in an opaque-box manner requires four complementary testing modalities. Each modality targets a specific architectural layer of `Deskmate.exe`.
+Testing a custom owner-drawn WinForms + `SkiaKit` application in an opaque-box manner requires four complementary testing modalities. Each modality targets a specific architectural layer of `Deskmate.exe`.
 
 ```
 +-----------------------------------------------------------------------------------+
@@ -128,9 +128,9 @@ Testing a custom GDI+ owner-drawn WinForms application in an opaque-box manner r
 - **Execution Mechanism**:
   1. Instantiation of WinForms controls via reflection (`[Activator]::CreateInstance([Type])`).
   2. Configuration of control dimensions and states (`Size`, `Text`, `Enabled`, `Checked`).
-  3. Direct offscreen rendering into a memory-backed GDI+ `System.Drawing.Bitmap` using `Control.DrawToBitmap(Bitmap, Rectangle)`.
+  3. Direct offscreen rendering into a memory-backed `System.Drawing.Bitmap` using `Control.DrawToBitmap(Bitmap, Rectangle)` (with `SkiaKit` vector/surface output composited cleanly onto the bitmap).
   4. Pixel-level inspection via `Bitmap.GetPixel(x, y)` to sample rendered borders, backgrounds, glyphs, and focus indicators.
-  5. Deterministic disposal of GDI+ bitmaps and control handles.
+  5. Deterministic disposal of bitmaps, `SkiaKit` resources, and control handles.
 - **Key Advantages**:
   - The offscreen operation itself does not display a window. The complete suite is headless only if it avoids `.Show()`, process/CLI activation, shell hooks, and other desktop side effects.
   - No focus stealing, window flashing, or display resolution dependencies.
@@ -209,19 +209,19 @@ Tier 4 tests model realistic, comprehensive user workloads that integrate multip
   - Derived `card.text` and `card.onAccent` satisfy standard readability minimums.
 
 ### Scenario S04: Frosted Glass HUD over Dynamic Wallpaper Transitions
-- **Description**: Simulates the floating Island HUD positioned over diverse desktop wallpapers (pure black, pure white, and vibrant saturated backgrounds).
-- **Subsystems Exercised**: `FrostJob`, `Plate`, `Glass.cs`, `Island.OnGlass()`.
+- **Description**: Simulates the floating Island HUD positioned over diverse desktop wallpapers (pure black and pure white backgrounds) under GPU-first frosted glass (`Windows.UI.Composition` / `CompGlass`, blur $\le 28\text{ px}$, with lightweight tinted fallback without CPU readback).
+- **Subsystems Exercised**: `GlassRecipe.Tint`, `GlassKind.Frost`, `CompGlass`, `Island.FillSurface`, `Tone.OnGlass()`, `Island.ShadowLayers`.
 - **Verification Criteria**:
-  - On pure white background (`#FFFFFF`), the adaptive Frost contrast guard prevents text contrast from dropping below $4.5:1$.
-  - On pure black background (`#000000`), text contrast is maintained above $4.5:1$.
+  - On pure white background (`#FFFFFF`), the Frost glass tint and `Tone.OnGlass()` keep text contrast at or above $4.5:1$.
+  - On pure black background (`#000000`), text contrast is maintained at or above $4.5:1$.
   - Glass pill elevation shadow renders with appropriate opacity ($H \le 60$) over light backgrounds.
 
-### Scenario S05: Liquid Glass Shader Rendering under Extreme Background Luminance
-- **Description**: Simulates the Liquid Glass material pass across extreme luminance gradients.
-- **Subsystems Exercised**: `LiquidPass`, `Luma`, `Linear` blending tables.
+### Scenario S05: Liquid Glass GPU Recipe under Extreme Background Luminance
+- **Description**: Simulates the GPU-first Liquid Glass material recipe across dark and light modes over extreme background luminance.
+- **Subsystems Exercised**: `CompGlass.Spec`, `GlassRecipe` (`GlassKind.Liquid`, `TintBase`, `Blur` $\le 28\text{ px}$, `Saturation`), `Ink.Over`, `Tone.OnGlass()`.
 - **Verification Criteria**:
-  - Linear luminance blending in sRGB byte space preserves target luminance ($\ge 0.62$ in light mode).
-  - Background edges maintain vivid contrast without color saturation clipping or overflow artifacts.
+  - GPU backdrop blur remains bounded at $\le 28\text{ px}$ and saturation stays vivid ($\ge 1.5$) without CPU readback or software blur.
+  - Text rendered on Liquid glass (`Tone.OnGlass()`) maintains $\ge 4.5:1$ contrast over extreme backdrops in both light and dark modes.
 
 ### Scenario S06: Task & Note Management Lifecycle with Semantic Status Badges
 - **Description**: Simulates opening the Task Editor, creating tasks, flagging items as overdue/urgent, and deleting notes.
@@ -250,7 +250,7 @@ Tier 4 tests model realistic, comprehensive user workloads that integrate multip
 
 ### Scenario S09: Color Picker Loupe Sampling & Precision Visual Display
 - **Description**: Simulates activating the screen color picker loupe to inspect pixel colors.
-- **Subsystems Exercised**: `ColorPicker`, `ColorLoupe`, token alignment.
+- **Subsystems Exercised**: `ColorPicker.cs`, `PickerOverlay`, `Loupe`, token alignment.
 - **Verification Criteria**:
   - Loupe magnification form renders using `KitInk` background and text tokens.
   - Hex readouts and coordinates use standard typography scale rather than hardcoded point fonts.
@@ -258,7 +258,7 @@ Tier 4 tests model realistic, comprehensive user workloads that integrate multip
 
 ### Scenario S10: Media Player Island HUD & Dynamic Approval Breathing Halo
 - **Description**: Simulates media playback notifications on the Island HUD with album art backdrop and approval halo pulses.
-- **Subsystems Exercised**: `Island.cs`, `Anim.Reduced`, `Tone.OnGlass()`.
+- **Subsystems Exercised**: `IslandRender.cs` (`Island.DrawGlow`, `Island.DrawContent`), `Anim.Reduced`, `Tone.OnGlass()`.
 - **Verification Criteria**:
   - When `Anim.Reduced` is enabled, halo breathing animation is cleanly suppressed to static indicator.
   - Secondary metadata (track title, artist, duration) rendered on glass passes `tone.OnGlass()` with contrast $\ge 4.5:1$.
@@ -294,31 +294,36 @@ Tier 4 tests model realistic, comprehensive user workloads that integrate multip
 ```
 tests/
 ├── run_e2e.ps1                      # Master CLI Test Runner orchestrator
+├── run_feature_checks.ps1           # Runner for compiled regression checks in checks/
 ├── smoke_test.ps1                   # Infrastructure & reflection smoke test suite
 ├── common/
 │   ├── TestHarness.ps1              # Core assertion library and test execution harness
-│   ├── DeskmateLoader.ps1               # Explicit binary loader, reflection helpers, and offscreen renderers
+│   ├── DeskmateLoader.ps1           # Explicit binary loader, reflection helpers, and offscreen renderers
 │   └── Invoke-Suite.ps1             # One-suite process wrapper and machine-readable summary
-├── tier1_features/                  # Tier 1: Feature Coverage (>= 5 tests/feat, >= 130 tests)
+├── checks/                          # 31 compiled C# regression checks (incl. unreadable_data_check.cs, p0/p1/p2 checks)
+├── adversarial/                     # 4 adversarial suites
+├── stress/                          # 5 challenger stress scripts
+├── render/                          # 3 visual surface render scripts (render_prefs.ps1, render_surfaces.ps1, render_uiux.ps1)
+├── tier1_features/                  # Tier 1: Feature Coverage (41 suites)
 │   ├── test_f01_typography.ps1
 │   ├── test_f02_accents.ps1
 │   ├── ...
-│   └── test_f26_mini_salience.ps1
-├── tier2_boundaries/                # Tier 2: Boundary & Corner Cases (>= 5 tests/feat, >= 130 tests)
+│   └── test_uiux_controls.ps1
+├── tier2_boundaries/                # Tier 2: Boundary & Corner Cases (22 suites)
 │   ├── test_b01_font_fallbacks.ps1
 │   ├── test_b02_accent_extremes.ps1
 │   ├── ...
-│   └── test_b26_mini_boundaries.ps1
-├── tier3_interactions/              # Tier 3: Cross-Feature Pairwise Interactions (>= 26 tests)
+│   └── test_b22_typing_combo_boundaries.ps1
+├── tier3_interactions/              # Tier 3: Cross-Feature Interactions (8 suites)
 │   ├── test_x01_theme_dialogs.ps1
 │   ├── test_x02_accent_glass.ps1
 │   ├── ...
-│   └── test_x26_palette_dock.ps1
-└── tier4_scenarios/                 # Tier 4: Real-World Application Workloads (>= 13 scenarios)
+│   └── test_x08_dock_full_width_layout.ps1
+└── tier4_scenarios/                 # Tier 4: Real-World Application Workloads (13 scenarios, S01-S13)
     ├── test_s01_onboarding.ps1
     ├── test_s02_theme_cycling.ps1
     ├── ...
-    └── test_s13_mini_salience.ps1
+    └── test_s13_mini_indicator.ps1
 ```
 
 ### 6.1 CLI Test Runner Usage (`run_e2e.ps1`)

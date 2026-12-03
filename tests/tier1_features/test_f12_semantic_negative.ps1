@@ -62,8 +62,8 @@ Describe "Feature 12: Eliminate Hardcoded Semantic Red" {
 
     It "Verifies TaskEditor and WorkWindow source files do not contain hardcoded IndianRed" {
         $projectRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-        $taskEditorPath = Join-Path $projectRoot "src\TaskEditor.cs"
-        $workWindowPath = Join-Path $projectRoot "src\WorkWindow.cs"
+        $taskEditorPath = Join-Path $projectRoot "src\Work\TaskEditor.cs"
+        $workWindowPath = Join-Path $projectRoot "src\Work\WorkWindow.cs"
 
         if (Test-Path $taskEditorPath) {
             $taskContent = Get-Content $taskEditorPath -Raw
