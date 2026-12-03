@@ -7,10 +7,12 @@ using System.Text;
 
 namespace Deskmate
 {
-    // Deskmate http hooks in every profile
+    // Deskmate hooks in every Claude profile
     static class HookSetup
     {
         static readonly string[] Events = { "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "Notification", "Stop", "StopFailure", "SessionEnd" };
+        const string RelayArgs = " --relay claude";
+        static readonly string RelayCommand = "'" + AgentSetup.Exe().Trim('"').Replace('\\', '/').Replace("'", "'\\''") + "'" + RelayArgs;
 
         static string Url(int port) { return "http://127.0.0.1:" + port + "/hook"; }
 
@@ -83,15 +85,14 @@ namespace Deskmate
             }
         }
 
-        // Upgrade old 130s permission timeouts and purge leftover hooks from old ports
+        // Migrate legacy curl commands and upgrade stale HTTP hooks.
         public static void Refresh(int port, string token)
         {
             if (string.IsNullOrEmpty(token)) return;
             foreach (var dir in Profiles())
             {
                 var root = Load(Path.Combine(dir, "settings.json"));
-                if (root == null || !HasOurs(root, port)) continue;
-                if (NeedsRefresh(root, port))
+                if (root != null && NeedsRefresh(root, port, token))
                 {
                     Install(port, token);
                     return;
@@ -99,15 +100,16 @@ namespace Deskmate
             }
         }
 
-        // Stop/SessionEnd use curl: silent when down
+        static bool UsesRelay(string ev) { return ev == "Stop" || ev == "StopFailure" || ev == "SessionEnd"; }
+
         static Dictionary<string, object> Handler(string ev, int port, string token)
         {
-            if (ev == "Stop" || ev == "StopFailure" || ev == "SessionEnd")
+            if (UsesRelay(ev))
                 return new Dictionary<string, object>
                 {
                     { "type", "command" },
                     { "shell", "bash" },
-                    { "command", "curl -s -m 3 -H 'Expect:' -H 'X-Deskmate-Token: " + token + "' -H 'Content-Type: application/json' --data-binary @- " + Url(port) + "; exit 0" },
+                    { "command", RelayCommand },
                     { "timeout", 5 },
                 };
             return new Dictionary<string, object>
@@ -137,8 +139,10 @@ namespace Deskmate
             return p >= 1 && p <= 65535;
         }
 
-        static bool ContainsLoopbackHookUrl(string cmd)
+        static bool IsLegacyCommand(string cmd, int? port = null)
         {
+            if (!cmd.StartsWith("curl ", StringComparison.OrdinalIgnoreCase) ||
+                !cmd.Contains("X-Deskmate-Token:", StringComparison.Ordinal)) return false;
             const string prefix = " http://127.0.0.1:";
             int i = 0;
             while ((i = cmd.IndexOf(prefix, i, StringComparison.Ordinal)) >= 0)
@@ -148,28 +152,45 @@ namespace Deskmate
                 if (end > start)
                 {
                     int after = end + 5;
-                    if ((after == cmd.Length || cmd[after] == ';' || cmd[after] == ' ' || cmd[after] == '"' || cmd[after] == '\'') &&
-                        IsLoopbackHookUrl(cmd.Substring(start, after - start)))
-                        return true;
+                    if (after == cmd.Length || cmd[after] == ';' || cmd[after] == ' ' || cmd[after] == '"' || cmd[after] == '\'')
+                    {
+                        string url = cmd.Substring(start, after - start);
+                        if (port.HasValue ? url == Url(port.Value) : IsLoopbackHookUrl(url)) return true;
+                    }
                 }
                 i = start;
             }
             return false;
         }
 
+        static bool IsRelay(string cmd)
+        {
+            if (cmd == RelayCommand) return true;
+            if (!cmd.EndsWith(RelayArgs, StringComparison.OrdinalIgnoreCase)) return false;
+            string exe = cmd.Substring(0, cmd.Length - RelayArgs.Length);
+            if (exe.Length > 1 && (exe[0] == '\'' || exe[0] == '"') && exe[^1] == exe[0])
+                exe = exe.Substring(1, exe.Length - 2);
+            else if (exe.IndexOfAny([' ', '\t', '\r', '\n', '\'', '"', ';', '&', '|', '<', '>']) >= 0)
+                return false;
+            return string.Equals(Path.GetFileName(exe), "Deskmate.exe", StringComparison.OrdinalIgnoreCase);
+        }
+
         static bool IsOurs(object handler, int port)
         {
-            return Json.Str(handler, "url") == Url(port) || Json.Str(handler, "command").Contains(" " + Url(port));
+            string cmd = Json.Str(handler, "command");
+            return IsHttpAtPort(handler, port) || IsRelay(cmd) || IsLegacyCommand(cmd, port);
         }
+
+        static bool HasTokenHeader(object handler) { return Get(Get(handler, "headers"), "X-Deskmate-Token") != null; }
+
+        static bool IsHttpAtPort(object handler, int port) { return Json.Str(handler, "url") == Url(port) && HasTokenHeader(handler); }
 
         static bool IsAnyOurs(object handler, int port)
         {
             if (IsOurs(handler, port)) return true;
             string url = Json.Str(handler, "url");
-            if (IsLoopbackHookUrl(url) && Get(Get(handler, "headers"), "X-Deskmate-Token") != null) return true;
-            string cmd = Json.Str(handler, "command");
-            if (cmd.IndexOf("X-Deskmate-Token:", StringComparison.Ordinal) >= 0 && ContainsLoopbackHookUrl(cmd)) return true;
-            return false;
+            if (IsLoopbackHookUrl(url) && HasTokenHeader(handler)) return true;
+            return IsLegacyCommand(Json.Str(handler, "command"));
         }
 
         static bool HasAnyOurs(Dictionary<string, object> root, int port)
@@ -186,7 +207,7 @@ namespace Deskmate
             return false;
         }
 
-        static bool NeedsRefresh(Dictionary<string, object> root, int port)
+        static bool NeedsRefresh(Dictionary<string, object> root, int port, string token)
         {
             var hooks = Hooks(root, false);
             foreach (var ev in Events)
@@ -196,8 +217,14 @@ namespace Deskmate
                 foreach (var gr in AsList(groups))
                     foreach (var h in AsList(Get(gr, "hooks")))
                     {
-                        if (IsAnyOurs(h, port) && !IsOurs(h, port)) return true;
-                        if (ev == "PermissionRequest" && IsOurs(h, port) && Json.Num(h, "timeout", 0) < AgentHub.HookReplyTimeoutSeconds)
+                        if (!IsAnyOurs(h, port)) continue;
+                        if (UsesRelay(ev))
+                        {
+                            if (Json.Str(h, "command") != RelayCommand) return true;
+                            continue;
+                        }
+                        if (Json.Str(h, "url") != Url(port) || Json.Str(Get(h, "headers"), "X-Deskmate-Token") != token ||
+                            (ev == "PermissionRequest" && Json.Num(h, "timeout", 0) < AgentHub.HookReplyTimeoutSeconds))
                             return true;
                     }
             }
@@ -214,7 +241,7 @@ namespace Deskmate
                 bool found = false;
                 foreach (var gr in AsList(groups))
                     foreach (var h in AsList(Get(gr, "hooks")))
-                        if (IsOurs(h, port)) found = true;
+                        if (UsesRelay(ev) ? IsOurs(h, port) : IsHttpAtPort(h, port)) found = true;
                 if (!found) return false;
             }
             return true;
@@ -228,10 +255,16 @@ namespace Deskmate
             if (!hooks.TryGetValue(ev, out groups)) return kept;
             foreach (var gr in AsList(groups))
             {
-                bool ours = false;
+                var handlers = new List<object>();
+                bool stripped = false;
                 foreach (var h in AsList(Get(gr, "hooks")))
-                    if (IsAnyOurs(h, port)) ours = true;
-                if (!ours) kept.Add(gr);
+                {
+                    if (IsAnyOurs(h, port)) stripped = true;
+                    else handlers.Add(h);
+                }
+                if (!stripped) kept.Add(gr);
+                else if (handlers.Count > 0 && gr is Dictionary<string, object> group)
+                    kept.Add(new Dictionary<string, object>(group) { ["hooks"] = handlers });
             }
             return kept;
         }

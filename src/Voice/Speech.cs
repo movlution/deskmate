@@ -232,14 +232,7 @@ namespace Deskmate
             try
             {
                 File.WriteAllBytes(tmp, wav);
-                var args = new StringBuilder();
-                args.Append("-m \"").Append(Path.Combine(LocalDir, m.File)).Append("\" -f \"").Append(tmp).Append("\"");
-                args.Append(" -l ").Append(string.IsNullOrEmpty(lang) ? "auto" : lang);
-                args.Append(" -t ").Append(Math.Max(1, Math.Min(8, Environment.ProcessorCount)));
-                // Greedy decoding: fast enough on small CPUs
-                args.Append(" -bs 1 -bo 1 -np");
-                if (!string.IsNullOrEmpty(prompt)) args.Append(" --prompt \"").Append(prompt.Replace("\"", "'")).Append("\"");
-                var psi = new ProcessStartInfo(Cli, args.ToString())
+                var psi = new ProcessStartInfo(Cli)
                 {
                     UseShellExecute = false,
                     CreateNoWindow = true,
@@ -247,7 +240,22 @@ namespace Deskmate
                     RedirectStandardError = true,
                     StandardOutputEncoding = Encoding.UTF8,
                     WorkingDirectory = LocalDir,
+                    ArgumentList =
+                    {
+                        "-m", Path.Combine(LocalDir, m.File),
+                        "-f", tmp,
+                        "-l", string.IsNullOrEmpty(lang) ? "auto" : lang,
+                        "-t", Math.Max(1, Math.Min(8, Environment.ProcessorCount)).ToString(CultureInfo.InvariantCulture),
+                        // Greedy decoding keeps small CPUs responsive.
+                        "-bs", "1", "-bo", "1",
+                        "-np",
+                    },
                 };
+                if (!string.IsNullOrEmpty(prompt))
+                {
+                    psi.ArgumentList.Add("--prompt");
+                    psi.ArgumentList.Add(prompt);
+                }
                 using (var p = Process.Start(psi))
                 {
                     p.BeginErrorReadLine();

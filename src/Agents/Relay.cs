@@ -14,7 +14,9 @@ namespace Deskmate
         public static int Run(string[] args)
         {
             string agent = args.Length > 1 ? args[1] : "agent";
-            bool reply = Array.IndexOf(args, "--reply") > 0, json = Array.IndexOf(args, "--json") > 0;
+            // Claude approvals use HTTP hooks. Its relay only forwards lifecycle notifications.
+            bool reply = agent != "claude" && Array.IndexOf(args, "--reply") > 0;
+            bool json = agent != "claude" && Array.IndexOf(args, "--json") > 0;
             int ei = Array.IndexOf(args, "--event");
             string ev = ei > 0 && ei + 1 < args.Length ? args[ei + 1] : null;
 

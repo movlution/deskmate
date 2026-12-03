@@ -59,10 +59,16 @@ namespace Deskmate
 
         public static string GeneratePin()
         {
-            var buf = new byte[6];
-            RandomNumberGenerator.Fill(buf);
+            // Rejection sampling eliminates modulo bias across the 31-character alphabet
+            int limit = 256 - (256 % PinAlphabet.Length);
             var chars = new char[6];
-            for (int i = 0; i < 6; i++) chars[i] = PinAlphabet[buf[i] % PinAlphabet.Length];
+            var buf = new byte[1];
+            int filled = 0;
+            while (filled < chars.Length)
+            {
+                RandomNumberGenerator.Fill(buf);
+                if (buf[0] < limit) chars[filled++] = PinAlphabet[buf[0] % PinAlphabet.Length];
+            }
             return new string(chars);
         }
 
@@ -357,6 +363,7 @@ namespace Deskmate
         {
             var sb = new StringBuilder();
             var buf = new byte[1];
+            bool complete = false;
             while (sb.Length < 4096)
             {
                 int n = stream.Read(buf, 0, 1);
@@ -364,19 +371,38 @@ namespace Deskmate
                 sb.Append((char)buf[0]);
                 int len = sb.Length;
                 if (len >= 4 && sb[len - 4] == '\r' && sb[len - 3] == '\n' && sb[len - 2] == '\r' && sb[len - 1] == '\n')
+                {
+                    complete = true;
                     break;
+                }
             }
+            if (!complete) return false;
             string req = sb.ToString();
             if (!req.StartsWith("GET ", StringComparison.Ordinal)) return false;
 
             string wsKey = null;
-            foreach (var line in req.Split(new[] { "\r\n" }, StringSplitOptions.RemoveEmptyEntries))
+            bool hasOrigin = false;
+            var lines = req.Split(new[] { "\r\n" }, StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 1; i < lines.Length; i++)
             {
-                if (line.StartsWith("Sec-WebSocket-Key:", StringComparison.OrdinalIgnoreCase))
+                int colon = lines[i].IndexOf(':');
+                if (colon <= 0) continue;
+                string name = lines[i].Substring(0, colon).Trim();
+                if (string.Equals(name, "Origin", StringComparison.OrdinalIgnoreCase))
                 {
-                    wsKey = line.Substring(18).Trim();
-                    break;
+                    hasOrigin = true;
                 }
+                else if (wsKey == null && string.Equals(name, "Sec-WebSocket-Key", StringComparison.OrdinalIgnoreCase))
+                {
+                    wsKey = lines[i].Substring(colon + 1).Trim();
+                }
+            }
+            // Reject browser-initiated WebSocket upgrades (CSWSH); native PetLink clients omit Origin
+            if (hasOrigin)
+            {
+                byte[] forbidden = Encoding.ASCII.GetBytes("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                try { stream.Write(forbidden, 0, forbidden.Length); stream.Flush(); } catch (Exception) { }
+                return false;
             }
             if (string.IsNullOrEmpty(wsKey)) return false;
 
@@ -573,6 +599,12 @@ namespace Deskmate
 
         public static string FindExecutable()
         {
+            string rejected;
+            return FindExecutable(out rejected);
+        }
+
+        internal static string FindExecutable(out string rejectedPath)
+        {
             var candidates = new List<string>
             {
                 ToolsPath,
@@ -582,11 +614,34 @@ namespace Deskmate
             string pathEnv = Environment.GetEnvironmentVariable("PATH") ?? "";
             foreach (var dir in pathEnv.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
             {
-                try { candidates.Add(Path.Combine(dir.Trim(), "cloudflared.exe")); } catch (Exception) { }
+                try
+                {
+                    string clean = dir.Trim().Trim('"');
+                    if (clean.Length > 0) candidates.Add(Path.Combine(clean, "cloudflared.exe"));
+                }
+                catch (Exception) { }
             }
+            return SelectSignedExecutable(candidates, out rejectedPath);
+        }
+
+        internal static string SelectSignedExecutable(IEnumerable<string> candidates, out string rejectedPath)
+        {
+            rejectedPath = null;
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var c in candidates)
             {
-                try { if (!string.IsNullOrEmpty(c) && File.Exists(c)) return c; } catch (Exception) { }
+                if (string.IsNullOrEmpty(c)) continue;
+                string full;
+                try { full = Path.GetFullPath(c); }
+                catch (Exception) { continue; }
+                if (!seen.Add(full)) continue;
+                bool exists;
+                try { exists = File.Exists(full); }
+                catch (Exception) { continue; }
+                if (!exists) continue;
+                if (IsSignedByCloudflare(full)) return full;
+                if (rejectedPath == null) rejectedPath = full;
+                Log.Write("cloudflared: rejected untrusted binary: " + full);
             }
             return null;
         }
@@ -594,10 +649,23 @@ namespace Deskmate
         public string Start(int localPort, int timeoutMs = 20000)
         {
             Stop();
-            string exe = FindExecutable();
-            if (string.IsNullOrEmpty(exe)) throw new FileNotFoundException("cloudflared.exe tidak ditemukan");
+            string rejectedPath;
+            string exe = FindExecutable(out rejectedPath);
+            if (string.IsNullOrEmpty(exe))
+            {
+                if (!string.IsNullOrEmpty(rejectedPath))
+                    throw new InvalidDataException(Lang.T("tanda tangan cloudflared.exe tidak valid"));
+                throw new FileNotFoundException("cloudflared.exe tidak ditemukan");
+            }
+            if (!IsSignedByCloudflare(exe))
+            {
+                Log.Write("cloudflared: rejected untrusted binary: " + exe);
+                throw new InvalidDataException(Lang.T("tanda tangan cloudflared.exe tidak valid"));
+            }
 
             var ready = new ManualResetEventSlim(false);
+            var readyLock = new object();
+            bool readyDisposed = false;
             string foundUrl = null;
             string lastErr = "";
 
@@ -613,36 +681,82 @@ namespace Deskmate
             };
 
             proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
-            Action<string> scan = line =>
+            DataReceivedEventHandler onData = (s, e) =>
             {
+                string line = e.Data;
                 if (string.IsNullOrEmpty(line)) return;
-                lastErr = line;
-                string u = ParseTryCloudflareUrl(line);
-                if (u != null && foundUrl == null)
+                lock (readyLock)
                 {
-                    foundUrl = u;
-                    ready.Set();
+                    if (readyDisposed) return;
+                    lastErr = line;
+                    if (foundUrl == null)
+                    {
+                        string u = ParseTryCloudflareUrl(line);
+                        if (u != null)
+                        {
+                            foundUrl = u;
+                            ready.Set();
+                        }
+                    }
                 }
             };
-            proc.ErrorDataReceived += (s, e) => scan(e.Data);
-            proc.OutputDataReceived += (s, e) => scan(e.Data);
-            proc.Exited += (s, e) => ready.Set();
+            EventHandler onExited = (s, e) =>
+            {
+                lock (readyLock)
+                {
+                    if (!readyDisposed) ready.Set();
+                }
+            };
 
-            proc.Start();
-            AttachKillOnCloseJob(proc);
-            proc.BeginErrorReadLine();
-            proc.BeginOutputReadLine();
+            bool signaled = false;
+            string resolvedUrl = null;
+            string errLine = "";
+            try
+            {
+                proc.ErrorDataReceived += onData;
+                proc.OutputDataReceived += onData;
+                proc.Exited += onExited;
 
-            bool signaled = ready.Wait(timeoutMs);
-            ready.Dispose();
+                proc.Start();
+                AttachKillOnCloseJob(proc);
+                proc.BeginErrorReadLine();
+                proc.BeginOutputReadLine();
 
-            if (!signaled || string.IsNullOrEmpty(foundUrl))
+                signaled = ready.Wait(timeoutMs);
+            }
+            catch (Exception)
             {
                 Stop();
-                throw new InvalidOperationException(string.IsNullOrEmpty(lastErr) ? "Gagal membuka Cloudflare Tunnel" : lastErr);
+                throw;
             }
-            PublicUrl = foundUrl;
-            return foundUrl;
+            finally
+            {
+                try
+                {
+                    if (proc != null)
+                    {
+                        proc.ErrorDataReceived -= onData;
+                        proc.OutputDataReceived -= onData;
+                        proc.Exited -= onExited;
+                    }
+                }
+                catch (Exception) { }
+                lock (readyLock)
+                {
+                    readyDisposed = true;
+                    resolvedUrl = foundUrl;
+                    errLine = lastErr;
+                    ready.Dispose();
+                }
+            }
+
+            if (!signaled || string.IsNullOrEmpty(resolvedUrl))
+            {
+                Stop();
+                throw new InvalidOperationException(string.IsNullOrEmpty(errLine) ? "Gagal membuka Cloudflare Tunnel" : errLine);
+            }
+            PublicUrl = resolvedUrl;
+            return resolvedUrl;
         }
 
         public static string DownloadOfficial()

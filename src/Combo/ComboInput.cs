@@ -11,7 +11,7 @@ namespace Deskmate
     {
         IntPtr ComboHookCallback(int code, IntPtr msg, IntPtr info)
         {
-            if (code >= 0 && !comboPaused && (ComboOn || sprintActive))
+            if (code >= 0 && !comboPaused && !comboSecretFocus && (ComboOn || sprintActive))
             {
                 try
                 {
@@ -109,7 +109,11 @@ namespace Deskmate
         public bool RegisterComboKeystroke(int vk)
         {
             RefreshComboPause();
-            if (comboPaused || (!ComboOn && !sprintActive)) return false;
+            if (comboPaused || comboSecretFocus || (!ComboOn && !sprintActive))
+            {
+                if (comboPaused || comboSecretFocus) comboLastKey = "";
+                return false;
+            }
             if (vk < 0 || vk >= 256) return false;
             if (comboKeyDown[vk]) return false;
             comboKeyDown[vk] = true;
@@ -126,7 +130,11 @@ namespace Deskmate
         void OnComboKeystroke(int vk)
         {
             RefreshComboPause();
-            if (comboPaused || (!ComboOn && !sprintActive) || dormant || hiddenByUser || keyboardMode) return;
+            if (comboPaused || comboSecretFocus || (!ComboOn && !sprintActive) || dormant || hiddenByUser || keyboardMode)
+            {
+                if (comboPaused || comboSecretFocus) comboLastKey = "";
+                return;
+            }
             EnsureComboStatsLoaded();
             double now = clock.Elapsed.TotalSeconds;
             double dtSinceLast = now - comboLastHitSec;

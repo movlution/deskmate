@@ -69,11 +69,12 @@ namespace Deskmate
 
         public void Start(int port)
         {
+            TcpListener started;
             try
             {
-                listener = new TcpListener(IPAddress.Any, port) { ExclusiveAddressUse = true };
-                listener.Start();
-                Port = ((IPEndPoint)listener.LocalEndpoint).Port;
+                started = new TcpListener(IPAddress.Any, port) { ExclusiveAddressUse = true };
+                started.Start();
+                Port = ((IPEndPoint)started.LocalEndpoint).Port;
             }
             catch (Exception ex)
             {
@@ -81,14 +82,24 @@ namespace Deskmate
                 Log.Write("phone listen: " + ex.Message);
                 return;
             }
-            new Thread(Prof.Wrap(Accept)) { IsBackground = true, Name = "phone" }.Start();
+            lock (sync)
+            {
+                listener = started;
+            }
+            new Thread(Prof.Wrap(() => Accept(started))) { IsBackground = true, Name = "phone" }.Start();
         }
 
         public void Stop()
         {
-            try { if (listener != null) listener.Stop(); }
+            TcpListener old;
+            lock (sync)
+            {
+                old = listener;
+                listener = null;
+                Monitor.PulseAll(sync);
+            }
+            try { if (old != null) old.Stop(); }
             catch (Exception ex) { Log.Write("phone stop: " + ex.Message); }
-            lock (sync) Monitor.PulseAll(sync);
         }
 
         // 12 characters, about 59 bits; valid five minutes
@@ -381,10 +392,9 @@ namespace Deskmate
             }
         }
 
-        void Accept()
+        void Accept(TcpListener own)
         {
             // Own listener; a restart makes another
-            var own = listener;
             while (true)
             {
                 TcpClient c;
@@ -400,11 +410,11 @@ namespace Deskmate
                     continue;
                 }
                 if (!slots.WaitOne(0)) { c.Close(); continue; }
-                new Thread(delegate () { try { Serve(c); } finally { slots.Release(); } }) { IsBackground = true, Name = "phone req" }.Start();
+                new Thread(delegate () { try { Serve(c, own); } finally { slots.Release(); } }) { IsBackground = true, Name = "phone req" }.Start();
             }
         }
 
-        void Serve(TcpClient client)
+        void Serve(TcpClient client, TcpListener own)
         {
             using (client)
             {
@@ -488,7 +498,7 @@ namespace Deskmate
                         {
                             // Long poll: until something moves
                             var until = DateTime.UtcNow.AddSeconds(25);
-                            while (version == since && DateTime.UtcNow < until && listener != null)
+                            while (version == since && DateTime.UtcNow < until && listener == own)
                                 Monitor.Wait(sync, 1000);
                             reply = "{\"v\":" + version + ",\"s\":" + state + ",\"o\":" + OffersJson() + "}";
                         }
