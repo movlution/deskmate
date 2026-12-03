@@ -53,7 +53,7 @@ namespace Deskmate
             return isle;
         }
 
-        static Bitmap RenderContentToBitmap(Island isle, float shellW, float shellH, DateTime now, Tone tone)
+        static Bitmap RenderContentToBitmap(Island isle, float shellW, float shellH, DateTime now, Tone tone, bool registerHits = false)
         {
             var canvas = (Bitmap)Field("canvas").GetValue(isle);
             int pxW = canvas.Width;
@@ -83,7 +83,7 @@ namespace Deskmate
                 painter.HalfPx = 0.5f / s;
                 painter.Alpha = 1f;
                 painter.T = tone;
-                Call(isle, "DrawContent", now, tone, false);
+                Call(isle, "DrawContent", now, tone, registerHits);
                 painter.G = null;
                 Field("g").SetValue(isle, null);
             }
@@ -742,8 +742,8 @@ namespace Deskmate
             Require(Math.Abs(expectedMode2H - afterArbitraryDrawH) < 0.01f,
                 "ControlHeight poisoned by prior off-size DrawControlPage (" + expectedMode2H + " vs " + afterArbitraryDrawH + ")");
 
-            // 2. Rising Wi-Fi sub-page must translate header & centered notice rigidly (not squeeze listH by rise)
-            var riseIsle = SetupIsland(1.25f);
+            // The header and notice must use the same offset while the panel rises.
+            using var riseIsle = SetupIsland(1.25f);
             Field("current").SetValue(riseIsle, View.Panel);
             Field("previous").SetValue(riseIsle, View.Panel);
             Field("switchedUtc").SetValue(riseIsle, now.AddSeconds(-1.0));
@@ -753,36 +753,36 @@ namespace Deskmate
             Field("pageSwitchUtc").SetValue(riseIsle, now.AddSeconds(-1.0));
             Field("prevControlMode").SetValue(riseIsle, 2);
             Field("controlMode").SetValue(riseIsle, 2);
-            Field("ctlWifiStatus").SetValue(riseIsle, Wifi.ScanStatus.NoAdapter);
+            ((RadioService)Field("radios").GetValue(riseIsle)).HasWifi = true;
+            Field("ctlWifiStatus").SetValue(riseIsle, Wifi.ScanStatus.RadioOff);
             Call(riseIsle, "GrowCanvas");
             float h2 = (float)Call(riseIsle, "ControlHeight");
             SetSpring(riseIsle, "sw", 560f, 560f);
             SetSpring(riseIsle, "sh", h2, h2);
 
             float s = (float)Field("scale").GetValue(riseIsle);
-            Field("devicesUtc").SetValue(riseIsle, now.AddSeconds(-0.04));
-            using (var rising = RenderContentToBitmap(riseIsle, 560f, h2, now, tone))
-            {
-                Field("devicesUtc").SetValue(riseIsle, now.AddSeconds(-1.0));
-                using (var settled = RenderContentToBitmap(riseIsle, 560f, h2, now, tone))
-                {
-                    float cxPx = rising.Width / 2f;
-                    float sx = cxPx - 280f * s;
-                    float sy = ((RectangleF)Field("shell").GetValue(riseIsle)).Y * s;
-                    var headRect = new Rectangle((int)(sx + 105 * s), (int)(sy + 58 * s), (int)(160 * s), (int)(40 * s));
-                    var noticeRect = new Rectangle((int)(cxPx - 180 * s), (int)(sy + 175 * s), (int)(360 * s), (int)(45 * s));
-                    float hA = BrightTextCentroidY(rising, headRect, 75);
-                    float hB = BrightTextCentroidY(settled, headRect, 75);
-                    float nA = BrightTextCentroidY(rising, noticeRect, 75);
-                    float nB = BrightTextCentroidY(settled, noticeRect, 75);
-                    Require(hA > 0 && hB > 0 && nA > 0 && nB > 0,
-                        "Expected Wi-Fi header and notice glyphs (hA=" + hA + " hB=" + hB + " nA=" + nA + " nB=" + nB + ")");
-                    Require(hA - hB > 3.0f, "Expected header to rise from offset position (" + (hA - hB).ToString("0.00") + ")");
-                    float gapDrift = Math.Abs((nA - hA) - (nB - hB));
-                    Require(gapDrift <= 1.0f,
-                        "Control sub-page squeezed notice during rise (hA=" + hA.ToString("0.00") + " hB=" + hB.ToString("0.00") + " nA=" + nA.ToString("0.00") + " nB=" + nB.ToString("0.00") + " gap rising=" + (nA - hA).ToString("0.00") + " vs settled=" + (nB - hB).ToString("0.00") + ")");
-                }
-            }
+            // Sample after the fade enables hits, while the panel still has a vertical offset.
+            Field("devicesUtc").SetValue(riseIsle, now.AddMilliseconds(-110));
+            using (RenderContentToBitmap(riseIsle, 560f, h2, now, tone, registerHits: true)) { }
+            PointF rising = WifiHeaderAndNoticeY(riseIsle);
+            Call(riseIsle, "ClearHits");
+            Field("devicesUtc").SetValue(riseIsle, now.AddSeconds(-1));
+            using (RenderContentToBitmap(riseIsle, 560f, h2, now, tone, registerHits: true)) { }
+            PointF settled = WifiHeaderAndNoticeY(riseIsle);
+            float headerShift = (rising.X - settled.X) * s;
+            float noticeShift = (rising.Y - settled.Y) * s;
+            Require(headerShift >= 1 && Math.Abs(headerShift - Math.Round(headerShift)) < 0.01,
+                "Expected the Wi-Fi header to rise from a whole-pixel offset, got " + headerShift);
+            Require(Math.Abs(headerShift - noticeShift) < 0.01,
+                "Wi-Fi notice shifted " + noticeShift + " px while its header shifted " + headerShift + " px");
+        }
+
+        static PointF WifiHeaderAndNoticeY(Island isle)
+        {
+            var back = (Hit)Call(isle, "HitById", "ctlBack");
+            var enableWifi = (Hit)Call(isle, "HitById", "ctlWifiPowerOn");
+            Require(back != null && enableWifi != null, "Expected Wi-Fi header and notice actions in the rendered frame");
+            return new PointF(back.Rect.Y, enableWifi.Rect.Y);
         }
 
         static void CheckPlacementTopCornersOpening()
@@ -1075,22 +1075,6 @@ namespace Deskmate
                     Color c = bmp.GetPixel(x, y);
                     int d = Math.Abs(c.R - bg.R) + Math.Abs(c.G - bg.G) + Math.Abs(c.B - bg.B);
                     if (d > 30) { sum += y * d; wsum += d; }
-                }
-            }
-            return wsum > 0 ? (float)(sum / wsum) : -1f;
-        }
-
-        static float BrightTextCentroidY(Bitmap bmp, Rectangle r, int minLuma)
-        {
-            r = Rectangle.Intersect(r, new Rectangle(0, 0, bmp.Width, bmp.Height));
-            double sum = 0, wsum = 0;
-            for (int y = r.Top; y < r.Bottom; y++)
-            {
-                for (int x = r.Left; x < r.Right; x++)
-                {
-                    Color c = bmp.GetPixel(x, y);
-                    int l = Math.Max(c.R, Math.Max(c.G, c.B));
-                    if (l >= minLuma) { sum += y * l; wsum += l; }
                 }
             }
             return wsum > 0 ? (float)(sum / wsum) : -1f;
