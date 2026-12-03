@@ -1775,6 +1775,7 @@ namespace Deskmate
             {
                 var c = (SKCanvas)ctx;
                 var br = new SKRect(bodyRect.Left - ox, bodyRect.Top - oy, bodyRect.Right - ox, bodyRect.Bottom - oy);
+                if (back.A > 0) FillSquircle(c, br, radius, back);
                 StrokeSquircle(c, br, radius, rim, strokeW);
                 if (tailRoot >= 0f && tailAt >= 0f)
                 {

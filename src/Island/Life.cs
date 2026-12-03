@@ -256,6 +256,17 @@ namespace Deskmate
             lyrics = l;
         }
 
+        void ReloadLyrics()
+        {
+            if (!mediaInfo.Present || !settings.GetBool("lyrics.online", true)) return;
+            var l = lyricsSvc.Refresh(mediaInfo);
+            if (l == null) return;
+            lyrics = l;
+            lyricIndex = lyricPrev = -1;
+            lyricScroll.Snap(0);
+            Kick();
+        }
+
         void OnLyrics(Lyrics l)
         {
             if (l.Key != mediaInfo.Key) return;

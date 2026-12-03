@@ -102,18 +102,35 @@ namespace Deskmate
                 StartPosition = FormStartPosition.Manual;
                 AutoScaleMode = AutoScaleMode.None;
                 DoubleBuffered = true;
+                SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
                 Text = Lang.T("Aksi pet");
                 AccessibleName = Text;
 
+                bool hc = Ink.HighContrast;
                 var tone = Ink.Base;
                 bool dark = tone.IsDark;
-                tint = Ink.Label("amber", !dark);
-                BackColor = Ink.Mix(Ink.Mix(tone.Bg, tone.Text, dark ? 0.08f : 0.015f), tint, dark ? 0.06f : 0.035f);
-                fore = Color.FromArgb(255, tone.Text.R, tone.Text.G, tone.Text.B);
-                faint = Ink.Mix(BackColor, fore, dark ? 0.4f : 0.42f);
-                hover = Ink.Mix(BackColor, tint, dark ? 0.2f : 0.16f);
-                press = Ink.Mix(BackColor, tint, dark ? 0.3f : 0.26f);
-                rim = Ink.Mix(BackColor, fore, dark ? 0.14f : 0.11f);
+                if (hc)
+                {
+                    tint = SystemColors.HighlightText;
+                    BackColor = SystemColors.Window;
+                    fore = SystemColors.WindowText;
+                    faint = SystemColors.GrayText;
+                    hover = SystemColors.Highlight;
+                    press = SystemColors.Highlight;
+                    rim = SystemColors.WindowText;
+                }
+                else
+                {
+                    tint = Ink.Label("amber", !dark);
+                    BackColor = Ink.Tactile
+                        ? Ink.Mix(KitInk.Group, tint, dark ? 0.05f : 0.03f)
+                        : Ink.Mix(Ink.Mix(tone.Bg, tone.Text, dark ? 0.08f : 0.015f), tint, dark ? 0.06f : 0.035f);
+                    fore = Ink.Tactile ? KitInk.Text : Color.FromArgb(255, tone.Text.R, tone.Text.G, tone.Text.B);
+                    faint = Ink.Mix(BackColor, fore, dark ? 0.4f : 0.42f);
+                    hover = Ink.Mix(BackColor, tint, dark ? 0.2f : 0.16f);
+                    press = Ink.Mix(BackColor, tint, dark ? 0.3f : 0.26f);
+                    rim = Ink.Tactile ? KitInk.InkEdge : Ink.Mix(BackColor, fore, dark ? 0.14f : 0.11f);
+                }
                 labelFont = Ink.Semi(Px(11f));
 
                 var widths = new int[actions.Count];
@@ -171,12 +188,6 @@ namespace Deskmate
                 return true;
             }
 
-            protected override void OnLoad(EventArgs e)
-            {
-                if (!Anim.Reduced) Opacity = 0;
-                base.OnLoad(e);
-            }
-
             void StopRise()
             {
                 rising = false;
@@ -186,10 +197,11 @@ namespace Deskmate
             protected override void OnShown(EventArgs e)
             {
                 base.OnShown(e);
-                if (Opacity < 1) Update();
+                Native.RedrawWindow(Handle, IntPtr.Zero, IntPtr.Zero,
+                    Native.RDW_INVALIDATE | Native.RDW_UPDATENOW | Native.RDW_ALLCHILDREN);
                 clock.Restart();
                 lastOver = 0;
-                // A small vsync rise + fade into place; reduced motion places it at once
+                // A small vsync rise into place; reduced motion places it at once
                 if (!Anim.Reduced)
                 {
                     rising = true;
@@ -202,8 +214,7 @@ namespace Deskmate
                         double u = Math.Min(1.0, (KitAnim.Now - riseStart) / dur);
                         double ease = 1.0 - (1.0 - u) * (1.0 - u);
                         Bounds = new Rectangle(target.X, target.Y + (int)Math.Round((1.0 - ease) * lift), target.Width, target.Height);
-                        Opacity = Math.Min(1.0, ease * 1.15);
-                        if (u >= 1.0) { Opacity = 1.0; StopRise(); return false; }
+                        if (u >= 1.0) { StopRise(); return false; }
                         return true;
                     });
                     risePulse.Start();
@@ -266,14 +277,17 @@ namespace Deskmate
                 if (run != null) run();
             }
 
+            protected override void OnPaintBackground(PaintEventArgs e) { }
+
             protected override void OnPaint(PaintEventArgs e)
             {
-                base.OnPaint(e);
                 var g = e.Graphics;
+                g.Clear(BackColor);
                 KitInk.Smooth(g);
                 float inset = Math.Max(0.75f, 0.85f * scale);
+                float edgeW = Ink.Tactile || Ink.HighContrast ? Math.Max(1.25f, 1.5f * scale) : Math.Max(1f, scale);
                 SkiaKit.DrawSquircleBox(g, new RectangleF(inset, inset, ClientSize.Width - 2 * inset, bodyH - 2 * inset),
-                    Math.Max(0, Px(Ink.RadiusCard) - inset), Color.Empty, rim, Math.Max(1f, scale));
+                    Math.Max(0, Px(Ink.RadiusCard) - inset), Color.Empty, rim, edgeW);
 
                 int unit = Math.Max(1, (int)Math.Round(2 * scale));
                 for (int i = 0; i < cells.Length; i++)
@@ -299,7 +313,7 @@ namespace Deskmate
                 get
                 {
                     var cp = base.CreateParams;
-                    cp.ExStyle |= Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE | Native.WS_EX_TOPMOST;
+                    cp.ExStyle |= Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE | Native.WS_EX_TOPMOST | Native.WS_EX_COMPOSITED;
                     return cp;
                 }
             }

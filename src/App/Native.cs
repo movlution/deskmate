@@ -8,10 +8,11 @@ namespace Deskmate
     static class Native
     {
         public const int WS_POPUP = unchecked((int)0x80000000);
-        public const int WS_EX_LAYERED = 0x80000, WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x8000000, WS_EX_TOPMOST = 0x8, WS_EX_TRANSPARENT = 0x20, WS_EX_NOREDIRECTIONBITMAP = 0x200000;
+        public const int WS_EX_LAYERED = 0x80000, WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x8000000, WS_EX_TOPMOST = 0x8, WS_EX_TRANSPARENT = 0x20, WS_EX_NOREDIRECTIONBITMAP = 0x200000, WS_EX_COMPOSITED = 0x02000000;
         public const int WM_MOUSEACTIVATE = 0x21, MA_NOACTIVATE = 3, WM_POWERBROADCAST = 0x218;
         public const int WM_DISPLAYCHANGE = 0x7E, WM_DPICHANGED = 0x2E0, WM_APP = 0x8000;
         public const int ULW_ALPHA = 2, SW_HIDE = 0, SW_SHOWNOACTIVATE = 4;
+        public const uint RDW_INVALIDATE = 0x0001, RDW_ALLCHILDREN = 0x0080, RDW_UPDATENOW = 0x0100;
         public const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOACTIVATE = 0x10, SWP_SHOWWINDOW = 0x40, SWP_HIDEWINDOW = 0x80;
         public const uint GW_HWNDNEXT = 2, GW_HWNDPREV = 3;
         public static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
@@ -91,6 +92,8 @@ namespace Deskmate
         [DllImport("user32.dll", SetLastError = true)]
         public static extern bool UpdateLayeredWindow(IntPtr hwnd, IntPtr hdcDst, ref POINT pptDst, ref SIZE psize,
             IntPtr hdcSrc, ref POINT pptSrc, int crKey, ref BLENDFUNCTION pblend, int dwFlags);
+        [DllImport("user32.dll")]
+        public static extern bool RedrawWindow(IntPtr hwnd, IntPtr lprcUpdate, IntPtr hrgnUpdate, uint flags);
         [DllImport("kernel32.dll")] public static extern IntPtr GetCurrentThread();
         [DllImport("kernel32.dll")] public static extern bool GetThreadTimes(IntPtr thread, out long creation, out long exit, out long kernel, out long user);
         [DllImport("kernel32.dll")] public static extern bool GetProcessTimes(IntPtr process, out long creation, out long exit, out long kernel, out long user);

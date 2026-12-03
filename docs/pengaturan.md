@@ -89,7 +89,7 @@ Semua kunci di `%APPDATA%\Deskmate\settings.ini` (ubah saat Deskmate tidak berja
 | `material` | `liquid` | `clear` (paling tembus pandang, blur paling kuat, warna di belakang kaca terlihat, bayangan teks aktif; dengan `wall.sync`, warnanya dari wallpaper), `liquid` (paling pekat dan hidup, blur paling lembut, kilau paling kuat), `frost` (netral, padat, buram merata), atau `solid` (pekat, mengikuti warna latar tema). Kunci lama `glass=0` dibaca sebagai `solid` |
 | `theme` | `sistem` | `sistem` (mengikuti mode aplikasi Windows), `terang`, atau `gelap`; nilai lama `otomatis` tetap dibaca sebagai `sistem` |
 | `lyrics` | `1` | Lirik tersinkron di island |
-| `lyrics.online` | `1` | Cari lirik di LRCLIB dan NetEase |
+| `lyrics.online` | `1` | Cari lirik di LRCLIB, LyricsPlus, NetEase, dan KuGou |
 | `visualizer` | `1` | Visualizer musik |
 | `music.view` | `auto` | `auto`, `lyrics`, atau `album` |
 | `notif` | `1` | Notifikasi pesan |

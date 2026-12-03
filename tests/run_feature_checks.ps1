@@ -21,6 +21,7 @@ $checks = @(
     @{ Name = "Update release resolution"; Source = Join-Path $PSScriptRoot "checks\update_release_check.cs"; Type = "UpdateReleaseCheck" },
     @{ Name = "Convert options"; Source = Join-Path $PSScriptRoot "checks\convert_check.cs"; Type = "ConvertCheck" },
     @{ Name = "Weather retry backoff"; Source = Join-Path $PSScriptRoot "checks\weather_retry_check.cs"; Type = "WeatherRetryCheck" },
+    @{ Name = "Lyrics multi-source"; Source = Join-Path $PSScriptRoot "checks\lyrics_check.cs"; Type = "LyricsCheck" },
     @{ Name = "Coding agent hooks & security"; Source = Join-Path $PSScriptRoot "checks\agent_hooks_check.cs"; Type = "AgentHooksCheck" },
     @{ Name = "Milestones"; Source = Join-Path $PSScriptRoot "checks\milestone_check.cs"; Type = "MilestoneCheck" },
     @{ Name = "Island hit frame"; Source = Join-Path $PSScriptRoot "checks\island_hit_frame_check.cs"; Type = "IslandHitFrameCheck" },

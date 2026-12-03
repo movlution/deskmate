@@ -18,7 +18,7 @@ namespace Deskmate
         public bool CanShuffle, Shuffle, CanRepeat;
         // 0 off, 1 track, 2 list
         public int Repeat;
-        public string Title = "", Artist = "", App = "", Key = "", AppId = "";
+        public string Title = "", Artist = "", Album = "", App = "", Key = "", AppId = "";
         // Every player with a session: id, name
         public string[][] Sources = new string[0][];
         public double PositionMs, DurationMs;
@@ -212,6 +212,7 @@ namespace Deskmate
             string app = AppName(s.SourceAppUserModelId);
             string title = props.Title ?? "";
             string artist = props.Artist ?? "";
+            string album = (props.AlbumTitle ?? "").Trim();
             if (artist.Length == 0 && !string.IsNullOrEmpty(props.AlbumArtist)) artist = props.AlbumArtist;
             artist = System.Text.RegularExpressions.Regex.Replace(artist, @"\s*-\s*Topic$|(?<=\S)VEVO$", "").Trim();
             string k = title + "|" + artist + "|" + app;
@@ -237,6 +238,7 @@ namespace Deskmate
             info.Present = true;
             info.Title = title;
             info.Artist = artist;
+            info.Album = album;
             info.App = app;
             info.AppId = s.SourceAppUserModelId ?? "";
             info.Sources = sources;

@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.Windows.Forms;
 
 namespace Deskmate
@@ -38,10 +40,13 @@ namespace Deskmate
                         if (wellness != b) return;
                         wellness = null;
                         if (!isle.IsDisposed && (isle.toast == null || !IsReminder(isle.toast.View))) isle.StopRemind();
+                        // Free to wander again once the user has dismissed the reminder
+                        if (!closing && placed) { lastT = clock.Elapsed.TotalSeconds; Frame(); }
                     };
                     b.Show(this);
                     if (!b.Visible) return false;
                     wellness = b;
+                    brain.Attending = true;
                     return true;
                 }
                 catch (Win32Exception ex)
@@ -84,7 +89,7 @@ namespace Deskmate
             readonly float scale;
             readonly Color secRest, secHover, secPress, secDisabled, secText, secFaint;
 
-            public BubbleButton(float scale, Color secRest, Color secHover, Color secPress,
+            public BubbleButton(float scale, Color surface, Color secRest, Color secHover, Color secPress,
                 Color secDisabled, Color secText, Color secFaint)
             {
                 this.scale = scale > 0 ? scale : 1f;
@@ -94,44 +99,72 @@ namespace Deskmate
                 this.secDisabled = secDisabled;
                 this.secText = secText;
                 this.secFaint = secFaint;
+                BackColor = surface.A == 255 ? surface : KitInk.Window;
+                Cursor = Cursors.Hand;
+            }
+
+            protected override void OnEnabledChanged(EventArgs e)
+            {
+                Cursor = Enabled ? Cursors.Hand : Cursors.Default;
+                base.OnEnabledChanged(e);
+            }
+
+            protected override void WndProc(ref Message m)
+            {
+                if (m.Msg == Native.WM_MOUSEACTIVATE) { m.Result = (IntPtr)Native.MA_NOACTIVATE; return; }
+                base.WndProc(ref m);
             }
 
             protected override void OnPaint(PaintEventArgs e)
             {
                 var g = e.Graphics;
                 KitInk.Smooth(g);
-                var under = KitInk.Under(this);
+                var under = BackColor.A == 255 ? BackColor : KitInk.Under(this);
                 g.Clear(under);
                 float s = scale;
                 var r = RingOn
                     ? new RectangleF(3.5f * s, 3.5f * s, Width - 7 * s, Height - 7 * s)
                     : new RectangleF(0.5f, 0.5f, Width - 1, Height - 1);
+                float ht = Anim.Reduced ? (hovered ? 1f : 0f) : (hovered ? Math.Max(HoverFactor, 0.35f) : HoverFactor);
+                float pt = Anim.Reduced ? (pressed ? 1f : 0f) : (pressed ? Math.Max(PressFactor, 0.65f) : PressFactor);
+                bool hc = Ink.HighContrast;
                 Color bg, fg;
-                if (!Enabled)
+                if (hc)
+                {
+                    KitInk.ButtonColors(Enabled, Primary || hovered || pressed, out bg, out fg);
+                }
+                else if (!Enabled)
                 {
                     bg = secDisabled;
                     fg = secFaint;
                 }
                 else if (Primary)
                 {
-                    bg = KitInk.Deepen(KitInk.Accent, KitInk.OnAccent, pressed ? 0.2f : hovered ? 0.1f : 0f);
+                    bg = KitInk.Deepen(KitInk.Accent, KitInk.OnAccent, Math.Max(ht * 0.1f, pt * 0.2f));
                     fg = KitInk.OnAccent;
                 }
                 else
                 {
-                    bg = pressed ? secPress : hovered ? secHover : secRest;
+                    Color restOrHover = Ink.Mix(secRest, secHover, ht);
+                    bg = Ink.Mix(restOrHover, secPress, pt);
                     fg = secText;
                 }
 
-                if (pressed && Enabled) r.Offset(0, 0.75f * s);
                 float radius = Radius(r, s);
-                SkiaKit.DrawSquircleBox(g, r, radius, bg);
-                KitInk.Draw(g, Text, Font, fg, r, ContentAlignment.MiddleCenter);
-                if (RingOn)
+                if (Ink.Tactile && !hc)
                 {
-                    float grow = 2.5f * s;
-                    SkiaKit.DrawFocusRing(g, RectangleF.Inflate(r, grow, grow), radius + grow, under, s);
+                    SkiaKit.DrawButton(g, Width, Height, s, under, r, r, radius, bg, pt, Enabled, false, Color.Empty, RingOn);
+                    float offX = Enabled ? 1.5f * s : 0f, offY = Enabled ? 2.2f * s : 0f;
+                    var textRect = Enabled && pt > 0.01f
+                        ? new RectangleF(r.X + offX * pt, r.Y + offY * pt, Math.Max(4f, r.Width - offX), Math.Max(4f, r.Height - offY))
+                        : new RectangleF(r.X, r.Y, Math.Max(4f, r.Width - offX), Math.Max(4f, r.Height - offY));
+                    KitInk.Draw(g, Text, Font, fg, textRect, ContentAlignment.MiddleCenter);
+                    return;
                 }
+
+                if (pt > 0.01f && Enabled) r.Offset(0, 0.75f * s * pt);
+                SkiaKit.DrawButton(g, Width, Height, s, under, r, r, radius, bg, pt, Enabled, hc, Enabled ? SystemColors.WindowText : fg, RingOn);
+                KitInk.Draw(g, Text, Font, fg, r, ContentAlignment.MiddleCenter);
             }
         }
 
@@ -141,9 +174,15 @@ namespace Deskmate
             readonly Timer timer = new Timer { Interval = 1000 };
             readonly Stopwatch clock = new Stopwatch();
             readonly Func<bool> allowed;
-            readonly Label time;
+            readonly string detailText;
+            readonly Font titleFont, detailFont, timeFont;
+            readonly Rectangle titleRect, detailRect, timeRect, trackRect;
             readonly int bodyH, pad, eyeBtnW;
-            readonly Color tint, sticker, timerTrack, fore, secRest, secHover, secPress, secDisabled, secFaint, rim;
+            readonly bool hasCountdown;
+            readonly Color tint, sticker, timerTrack, fore, detailInk, secRest, secHover, secPress, secDisabled, secFaint, rim;
+            readonly float rimWidth;
+            Bitmap backdropCache;
+            int cacheW, cacheH, cacheTailAt, cacheTailRoot;
             int tailAt = -1, tailRoot = -1, seconds = WellnessSeconds;
 
             // Hand-drawn at the same pixel rhythm as the dock pet: drop, eye, stretch.
@@ -164,76 +203,133 @@ namespace Deskmate
                 Func<bool> allowed, Action main, Action later)
             {
                 Kind = kind;
-                this.scale = scale;
+                this.scale = scale > 0 ? scale : 1f;
                 this.allowed = allowed;
+                detailText = detail ?? "";
                 FormBorderStyle = FormBorderStyle.None;
                 ShowInTaskbar = false;
                 StartPosition = FormStartPosition.Manual;
                 AutoScaleMode = AutoScaleMode.None;
+                DoubleBuffered = true;
+                SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+
+                bool hc = Ink.HighContrast;
                 var tone = Ink.Base;
                 bool dark = tone.IsDark;
-                tint = Ink.Label(kind == RemindKind.Drink ? "sky" :
-                    kind == RemindKind.Eyes ? "violet" : "emerald", !dark);
-                BackColor = Ink.Mix(Ink.Mix(tone.Bg, tone.Text, dark ? 0.08f : 0.015f),
-                    tint, dark ? 0.08f : 0.04f);
-                fore = Color.FromArgb(255, tone.Text.R, tone.Text.G, tone.Text.B);
-                sticker = Ink.Mix(BackColor, tint, dark ? 0.17f : 0.12f);
-                timerTrack = Ink.Mix(BackColor, tint, dark ? 0.22f : 0.18f);
-                secRest = Ink.Mix(BackColor, fore, dark ? 0.12f : 0.10f);
-                secHover = Ink.Mix(BackColor, fore, dark ? 0.19f : 0.16f);
-                secPress = Ink.Mix(BackColor, fore, dark ? 0.25f : 0.22f);
-                secDisabled = Ink.Mix(BackColor, fore, dark ? 0.06f : 0.05f);
-                secFaint = Ink.Mix(BackColor, fore, dark ? 0.66f : 0.69f);
-                rim = Ink.Mix(BackColor, fore, dark ? 0.14f : 0.11f);
+                if (hc)
+                {
+                    tint = SystemColors.WindowText;
+                    BackColor = SystemColors.Window;
+                    fore = SystemColors.WindowText;
+                    detailInk = SystemColors.WindowText;
+                    sticker = SystemColors.ButtonFace;
+                    timerTrack = SystemColors.ButtonFace;
+                    secRest = SystemColors.ButtonFace;
+                    secHover = SystemColors.Highlight;
+                    secPress = SystemColors.Highlight;
+                    secDisabled = SystemColors.ButtonFace;
+                    secFaint = SystemColors.GrayText;
+                    rim = SystemColors.WindowText;
+                    rimWidth = Math.Max(1.25f, 1.5f * this.scale);
+                }
+                else
+                {
+                    tint = Ink.Label(kind == RemindKind.Drink ? "sky" :
+                        kind == RemindKind.Eyes ? "violet" : "emerald", !dark);
+                    if (Ink.Tactile)
+                    {
+                        BackColor = Ink.Mix(KitInk.Group, tint, dark ? 0.06f : 0.035f);
+                        fore = KitInk.Text;
+                        sticker = Ink.Mix(BackColor, tint, dark ? 0.19f : 0.14f);
+                        timerTrack = Ink.Mix(BackColor, tint, dark ? 0.24f : 0.18f);
+                        secRest = Ink.Mix(BackColor, fore, dark ? 0.11f : 0.065f);
+                        secHover = Ink.Mix(BackColor, fore, dark ? 0.18f : 0.11f);
+                        secPress = Ink.Mix(BackColor, fore, dark ? 0.24f : 0.16f);
+                        secDisabled = Ink.Mix(BackColor, fore, dark ? 0.06f : 0.04f);
+                        secFaint = EnforceContrast(Ink.Mix(BackColor, fore, dark ? 0.68f : 0.72f), secDisabled, 4.5);
+                        rim = KitInk.InkEdge;
+                        rimWidth = Math.Max(1.25f, 1.5f * this.scale);
+                    }
+                    else
+                    {
+                        BackColor = Ink.Mix(Ink.Mix(tone.Bg, tone.Text, dark ? 0.08f : 0.015f),
+                            tint, dark ? 0.08f : 0.04f);
+                        fore = Color.FromArgb(255, tone.Text.R, tone.Text.G, tone.Text.B);
+                        sticker = Ink.Mix(BackColor, tint, dark ? 0.17f : 0.12f);
+                        timerTrack = Ink.Mix(BackColor, tint, dark ? 0.22f : 0.18f);
+                        secRest = Ink.Mix(BackColor, fore, dark ? 0.12f : 0.10f);
+                        secHover = Ink.Mix(BackColor, fore, dark ? 0.19f : 0.16f);
+                        secPress = Ink.Mix(BackColor, fore, dark ? 0.25f : 0.22f);
+                        secDisabled = Ink.Mix(BackColor, fore, dark ? 0.06f : 0.05f);
+                        secFaint = EnforceContrast(Ink.Mix(BackColor, fore, dark ? 0.66f : 0.69f), secDisabled, 4.5);
+                        rim = Ink.Mix(BackColor, fore, dark ? 0.14f : 0.11f);
+                        rimWidth = Math.Max(1f, this.scale);
+                    }
+                    detailInk = EnforceContrast(Ink.Mix(BackColor, fore, 0.78f), BackColor, 4.5);
+                }
+
                 Text = Title(kind);
                 AccessibleName = Text;
+                AccessibleDescription = detailText;
 
                 int windowW = Math.Max(Px(246), Math.Min(Px(278), availableWidth - Px(12)));
                 pad = Px(14);
                 int width = windowW - 2 * pad;
                 int textX = Px(52), textW = windowW - textX - pad;
-                var titleFont = Ink.Semi(Px(14.5f));
-                var detailFont = Ink.Text(Px(12));
+                titleFont = Ink.Semi(Px(14.5f));
+                detailFont = Ink.Text(Px(12));
                 var btnFont = Ink.Semi(Px(12.5f));
-                int titleH = Math.Max(Px(22), WrappedHeight(Text, titleFont, textW));
-                int detailH = Math.Max(Px(19), WrappedHeight(detail, detailFont, textW));
+                int btnH = KitInk.ControlH(btnFont, Px(36), this.scale);
+                int titleH, detailH, primaryW, minSecW = 0;
+                string primaryText = Lang.T(kind == RemindKind.Drink ? "+1 gelas" : "Selesai");
+                string laterText = Lang.T("Tunda 15 menit");
+                using (var dc = Graphics.FromHwnd(IntPtr.Zero))
+                {
+                    titleH = Math.Max(Px(22), WrappedHeight(dc, Text, titleFont, textW));
+                    detailH = Math.Max(Px(19), WrappedHeight(dc, detailText, detailFont, textW));
+                    primaryW = Math.Max(Px(84), Math.Min(Px(108), TextWidth(dc, primaryText, btnFont) + Px(28)));
+                    if (kind != RemindKind.Eyes)
+                        minSecW = Math.Max(Px(116), TextWidth(dc, laterText, btnFont) + Px(24));
+                }
+
                 int extra = titleH - Px(22) + detailH - Px(19);
-                bodyH = Px(112) + extra;
+                int extraBtn = Math.Max(0, btnH - Px(36));
+                bodyH = Px(112) + extra + extraBtn;
                 ClientSize = new Size(windowW, bodyH + Px(12));
 
-                Controls.Add(Line(Text, fore, titleFont, textX, Px(12), textW, titleH));
-                Controls.Add(Line(detail, Ink.Mix(BackColor, fore, 0.76f), detailFont,
-                    textX, Px(12) + titleH, textW, detailH));
+                titleRect = new Rectangle(textX, Px(12), textW, titleH);
+                detailRect = new Rectangle(textX, Px(12) + titleH, textW, detailH);
 
                 int row = Px(62) + extra;
-                string primaryText = Lang.T(kind == RemindKind.Drink ? "+1 gelas" : "Selesai");
-                int primaryW = Math.Max(Px(84), Math.Min(Px(108), TextWidth(primaryText, btnFont) + Px(28)));
+                SuspendLayout();
                 if (kind == RemindKind.Eyes)
                 {
+                    hasCountdown = true;
                     eyeBtnW = primaryW;
-                    time = Line(SecondsText(WellnessSeconds), fore, Ink.Semi(Px(15)),
-                        pad, row + Px(2), Math.Max(Px(80), width - eyeBtnW - Px(14)), Px(23));
-                    Controls.Add(time);
-                    AddAction(primaryText, ClientSize.Width - pad - eyeBtnW, row, eyeBtnW, btnFont, true, main);
+                    timeFont = Ink.Semi(Px(15));
+                    int timeH = Math.Max(Px(23), (int)Math.Ceiling(KitInk.LineH(timeFont, Px(23), this.scale)));
+                    int timeW = Math.Max(Px(80), width - eyeBtnW - Px(14));
+                    timeRect = new Rectangle(pad, row + Px(2), timeW, timeH);
+                    int trackW = Math.Max(Px(88), ClientSize.Width - pad * 2 - eyeBtnW - Px(14));
+                    trackRect = new Rectangle(pad, timeRect.Bottom + Px(5), trackW, Px(4));
+                    AddAction(primaryText, ClientSize.Width - pad - eyeBtnW, row, eyeBtnW, btnH, btnFont, true, main, 0);
                 }
                 else
                 {
-                    string laterText = Lang.T("Tunda 15 menit");
-                    int minSecW = Math.Max(Px(116), TextWidth(laterText, btnFont) + Px(24));
                     primaryW = Math.Min(primaryW, Math.Max(Px(76), width - Px(8) - minSecW));
-                    AddAction(primaryText, pad, row, primaryW, btnFont, true, main);
-                    AddAction(laterText, pad + primaryW + Px(8), row, width - primaryW - Px(8), btnFont, false, later);
+                    AddAction(primaryText, pad, row, primaryW, btnH, btnFont, true, main, 0);
+                    AddAction(laterText, pad + primaryW + Px(8), row, width - primaryW - Px(8), btnH, btnFont, false, later, 1);
                 }
+                ResumeLayout(false);
 
                 timer.Tick += delegate
                 {
                     int left = SecondsLeft(clock.Elapsed.TotalSeconds);
                     if (left == 0 || !this.allowed()) { Close(); return; }
-                    if (time != null && seconds != left)
+                    if (hasCountdown && seconds != left)
                     {
                         seconds = left;
-                        time.Text = SecondsText(left);
-                        Invalidate(Rectangle.Inflate(CountdownTrack(), 2, 2));
+                        Invalidate(Rectangle.Union(timeRect, Rectangle.Inflate(trackRect, 2, 2)));
                     }
                 };
             }
@@ -251,68 +347,105 @@ namespace Deskmate
 
             static string SecondsText(int n) { return Lang.F("{0} detik", n); }
 
-            static int TextWidth(string text, Font font)
+            static int TextWidth(Graphics dc, string text, Font font)
             {
-                return TextRenderer.MeasureText(text, font, Size.Empty,
+                return TextRenderer.MeasureText(dc, text, font, Size.Empty,
                     TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Width;
             }
 
-            static int WrappedHeight(string text, Font font, int width)
+            static int WrappedHeight(Graphics dc, string text, Font font, int width)
             {
-                return TextRenderer.MeasureText(text, font, new Size(width, int.MaxValue),
+                return TextRenderer.MeasureText(dc, text, font, new Size(Math.Max(1, width), int.MaxValue),
                     TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height;
             }
 
-            static Label Line(string text, Color color, Font font, int x, int y, int w, int h)
+            void AddAction(string text, int x, int y, int width, int height, Font font, bool primary, Action action, int tabIndex)
             {
-                return new Label { Text = text, ForeColor = color, Font = font, UseMnemonic = false,
-                    TextAlign = ContentAlignment.MiddleLeft, Bounds = new Rectangle(x, y, w, h) };
-            }
-
-            void AddAction(string text, int x, int y, int width, Font font, bool primary, Action action)
-            {
-                var b = new BubbleButton(scale, secRest, secHover, secPress, secDisabled, fore, secFaint)
+                var b = new BubbleButton(scale, BackColor, secRest, secHover, secPress, secDisabled, fore, secFaint)
                 {
                     Text = text,
+                    AccessibleName = text,
                     Primary = primary,
                     Font = font,
-                    Bounds = new Rectangle(x, y, width, Px(36))
+                    TabIndex = tabIndex,
+                    Bounds = new Rectangle(x, y, width, height)
                 };
                 b.Click += delegate { Close(); if (action != null) action(); };
                 Controls.Add(b);
             }
 
-            Rectangle CountdownTrack()
+            void ClearBackdrop()
             {
-                int trackW = Math.Max(Px(88), ClientSize.Width - pad * 2 - eyeBtnW - Px(14));
-                return new Rectangle(pad, time.Bottom + Px(5), trackW, Px(4));
+                if (backdropCache != null) { backdropCache.Dispose(); backdropCache = null; }
             }
+
+            Bitmap EnsureBackdrop()
+            {
+                int w = ClientSize.Width, h = ClientSize.Height;
+                if (w <= 1 || h <= 1) return null;
+                if (backdropCache != null && cacheW == w && cacheH == h && cacheTailAt == tailAt && cacheTailRoot == tailRoot)
+                    return backdropCache;
+
+                ClearBackdrop();
+                var bmp = new Bitmap(w, h, PixelFormat.Format32bppPArgb);
+                using (var g = Graphics.FromImage(bmp))
+                {
+                    KitInk.Smooth(g);
+                    g.Clear(BackColor);
+
+                    float inset = Math.Max(0.75f, 0.85f * scale);
+                    var bodyRect = new RectangleF(inset, inset, w - 2 * inset, bodyH - 2 * inset);
+                    SkiaKit.DrawSpeechBubble(g, bodyRect, Math.Max(0, Px(Ink.RadiusCard) - inset), BackColor, rim, rimWidth,
+                        tailRoot, tailAt, Px(10), bodyH - inset, h - inset, scale);
+
+                    bool hc = Ink.HighContrast;
+                    Color stickerEdge = hc ? SystemColors.WindowText : Ink.Tactile ? KitInk.InkEdge : Color.Empty;
+                    float stickerEdgeW = hc ? 1f : 1.15f * scale;
+                    SkiaKit.DrawSquircleBox(g, new RectangleF(pad, Px(16), Px(30), Px(30)), Px(9), sticker, stickerEdge, stickerEdgeW);
+
+                    var mark = Kind == RemindKind.Drink ? Drop : Kind == RemindKind.Eyes ? Eye : Stretch;
+                    // Draw on whole screen pixels so the miniature stays crisp at fractional DPI.
+                    int unit = Math.Max(1, (int)Math.Round(2 * scale));
+                    int x = pad + Px(15) - 7 * unit / 2, y = Px(31) - 7 * unit / 2;
+                    SkiaKit.DrawPixelSprite(g, mark, x, y, unit, tint, sticker);
+
+                    KitInk.DrawWrap(g, Text, titleFont, fore, BackColor, titleRect, ContentAlignment.MiddleLeft);
+                    KitInk.DrawWrap(g, detailText, detailFont, detailInk, BackColor, detailRect, ContentAlignment.MiddleLeft);
+                }
+                KitInk.FixOpaqueAlpha(bmp, new List<RectangleF> { titleRect, detailRect });
+                backdropCache = bmp;
+                cacheW = w;
+                cacheH = h;
+                cacheTailAt = tailAt;
+                cacheTailRoot = tailRoot;
+                return bmp;
+            }
+
+            protected override void OnPaintBackground(PaintEventArgs e) { }
 
             protected override void OnPaint(PaintEventArgs e)
             {
-                base.OnPaint(e);
                 var g = e.Graphics;
+                var cache = EnsureBackdrop();
+                if (cache != null)
+                    SkiaKit.BlitUnscaled(g, cache, 0, 0);
+                else
+                    g.Clear(BackColor);
+
+                if (!hasCountdown) return;
                 KitInk.Smooth(g);
+                KitInk.Draw(g, SecondsText(seconds), timeFont, fore, BackColor, timeRect, ContentAlignment.MiddleLeft);
+                var fill = new RectangleF(trackRect.X, trackRect.Y, trackRect.Width * seconds / (float)WellnessSeconds, trackRect.Height);
+                bool hc = Ink.HighContrast;
+                SkiaKit.DrawSquircleBox(g, trackRect, trackRect.Height / 2f, timerTrack, hc ? SystemColors.WindowText : Color.Empty, 1f);
+                if (fill.Width > 0.5f)
+                    SkiaKit.DrawSquircleBox(g, fill, Math.Min(fill.Height, fill.Width) / 2f, hc ? SystemColors.Highlight : tint);
+            }
 
-                // Subtle unified inner rim around the bubble body and pointer tail.
-                float inset = Math.Max(0.75f, 0.85f * scale);
-                var bodyRect = new RectangleF(inset, inset, ClientSize.Width - 2 * inset, bodyH - 2 * inset);
-                SkiaKit.DrawSpeechBubble(g, bodyRect, Math.Max(0, Px(Ink.RadiusCard) - inset), BackColor, rim, Math.Max(1f, scale),
-                    tailRoot, tailAt, Px(10), bodyH - inset, ClientSize.Height - 1 - inset, scale);
-
-                SkiaKit.DrawSquircleBox(g, new RectangleF(pad, Px(16), Px(30), Px(30)), Px(9), sticker);
-
-                var mark = Kind == RemindKind.Drink ? Drop : Kind == RemindKind.Eyes ? Eye : Stretch;
-                // Draw on whole screen pixels so the miniature stays crisp at fractional DPI.
-                int unit = Math.Max(1, (int)Math.Round(2 * scale));
-                int x = pad + Px(15) - 7 * unit / 2, y = Px(31) - 7 * unit / 2;
-                SkiaKit.DrawPixelSprite(g, mark, x, y, unit, tint, sticker);
-
-                if (time == null) return;
-                var track = CountdownTrack();
-                var fill = new RectangleF(track.X, track.Y, track.Width * seconds / (float)WellnessSeconds, track.Height);
-                SkiaKit.DrawSquircleBox(g, track, track.Height / 2f, timerTrack);
-                SkiaKit.DrawSquircleBox(g, fill, Math.Min(fill.Height, fill.Width) / 2f, tint);
+            protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+            {
+                if (keyData == Keys.Escape) { Close(); return true; }
+                return base.ProcessCmdKey(ref msg, keyData);
             }
 
             // Clamp the body to the monitor; keep the tail aligned with the pet as it walks.
@@ -338,7 +471,7 @@ namespace Deskmate
                     using (var path = Ink.Round(new RectangleF(0, 0, r.Width, bodyH), Px(Ink.RadiusCard)))
                     using (var tail = new GraphicsPath())
                     {
-                        int join = bodyH - Px(3), end = r.Height - 1;
+                        int join = bodyH - Px(3), end = r.Height;
                         tail.AddBezier(tailRoot - Px(11), join, tailRoot - Px(3), join + Px(2),
                             tip - Px(3), end - Px(1), tip, end);
                         tail.AddBezier(tip, end, tip + Px(3), end - Px(1),
@@ -350,6 +483,7 @@ namespace Deskmate
                         Region = shape;
                         if (old != null) old.Dispose();
                     }
+                    ClearBackdrop();
                     Invalidate();
                 }
                 if (Bounds != r) Bounds = r;
@@ -361,7 +495,8 @@ namespace Deskmate
                 get
                 {
                     var cp = base.CreateParams;
-                    cp.ExStyle |= Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE | Native.WS_EX_TOPMOST;
+                    cp.ExStyle |= Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE | Native.WS_EX_TOPMOST
+                        | Native.WS_EX_COMPOSITED;
                     return cp;
                 }
             }
@@ -374,10 +509,24 @@ namespace Deskmate
                 base.WndProc(ref m);
             }
 
-            protected override void OnShown(EventArgs e) { base.OnShown(e); clock.Start(); timer.Start(); }
+            protected override void OnShown(EventArgs e)
+            {
+                base.OnShown(e);
+                // Synchronously composite the bubble and every child button on frame 0 so no
+                // hollow cutouts or late-arriving buttons can ever reach the screen.
+                Native.RedrawWindow(Handle, IntPtr.Zero, IntPtr.Zero,
+                    Native.RDW_INVALIDATE | Native.RDW_UPDATENOW | Native.RDW_ALLCHILDREN);
+                clock.Start();
+                timer.Start();
+            }
+
             protected override void Dispose(bool disposing)
             {
-                if (disposing) timer.Dispose();
+                if (disposing)
+                {
+                    ClearBackdrop();
+                    timer.Dispose();
+                }
                 base.Dispose(disposing);
             }
         }

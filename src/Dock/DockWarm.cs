@@ -93,6 +93,8 @@ namespace Deskmate
                 yield return typeof(PetChatButton);
                 yield return typeof(PetChatLog);
                 yield return typeof(PetChatBubble);
+                yield return typeof(PetWellnessBubble);
+                yield return typeof(BubbleButton);
                 yield return typeof(PetActionBar);
                 yield return typeof(PetIcons);
                 yield return typeof(KitInk);

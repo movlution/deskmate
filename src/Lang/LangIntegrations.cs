@@ -144,7 +144,7 @@ namespace Deskmate
             en.Add("Spotify, YouTube Music, Apple Music, browser, VLC, dan pemutar lain", "Spotify, YouTube Music, Apple Music, browsers, VLC and other players");
             en.Add("Mencari lirik…", "Looking for lyrics…");
             en.Add("Lirik tanpa waktu", "Unsynced lyrics");
-            en.Add("Lirik tidak ditemukan di LRCLIB maupun NetEase", "No lyrics on LRCLIB or NetEase");
+            en.Add("Lirik tidak ditemukan di semua sumber", "Lyrics not found across all sources");
             en.Add("Server lirik tidak terjangkau · dicoba lagi otomatis", "Can't reach lyrics servers · retrying automatically");
             en.Add("Pencarian lirik online dimatikan", "Online lyrics search is off");
             en.Add("Disalin lagi", "Copied again");

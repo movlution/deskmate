@@ -293,7 +293,8 @@ namespace Deskmate
                 if (Opacity < 1)
                 {
                     // Paint form + child controls while hidden so the popup arrives cleanly as one unit.
-                    Update();
+                    Native.RedrawWindow(Handle, IntPtr.Zero, IntPtr.Zero,
+                        Native.RDW_INVALIDATE | Native.RDW_UPDATENOW | Native.RDW_ALLCHILDREN);
                     StopFade();
                     fadeStart = KitAnim.Now;
                     fadePulse = new KitPulse(dt =>

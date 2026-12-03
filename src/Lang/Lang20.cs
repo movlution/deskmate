@@ -65,7 +65,7 @@ namespace Deskmate
             en.Add("Jadwal sholat dihitung di laptop ini dari kota yang dipilih, tanpa internet.", "Prayer times are computed on this laptop from the chosen city, no internet.");
             en.Add("Jalur berkas saja, hanya di memori", "File paths only, memory only");
             en.Add("Jeda", "Pause");
-            en.Add("Judul, artis, dan durasi ke LRCLIB, cadangannya NetEase", "Title, artist, and length to LRCLIB, NetEase as backup");
+            en.Add("Judul, artis, album, dan durasi ke LRCLIB, LyricsPlus, NetEase, dan KuGou", "Title, artist, album, and length to LRCLIB, LyricsPlus, NetEase, and KuGou");
             en.Add("Solid: pekat, tanpa kaca, mengikuti warna tema", "Solid: opaque, no glass, follows the theme background");
             en.Add("Liquid: warna paling pekat dan hidup, kilau paling kuat", "Liquid: deepest, most vivid color and the strongest gloss");
             en.Add("Bening", "Clear");
@@ -340,6 +340,8 @@ namespace Deskmate
             en.Add("Lirik lebih awal 0,5 dtk", "Lyrics 0.5 s earlier");
             en.Add("Lirik lebih lambat 0,5 dtk", "Lyrics 0.5 s later");
             en.Add("Kembalikan waktu asli", "Restore original timing");
+            en.Add("Sumber lirik: {0}", "Lyrics source: {0}");
+            en.Add("Cari ulang lirik", "Refetch lyrics");
             en.Add("Terjaga", "Awake");
             en.Add("Terjaga selesai", "Awake ended");
             en.Add("Laptop boleh tidur lagi", "The laptop can sleep again");

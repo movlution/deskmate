@@ -133,6 +133,9 @@ namespace Deskmate
                     TextRenderer.DrawText(wg, "A", Ink.Semi((int)Math.Round(11f * scale)), new Rectangle(0, 0, 60, 24), p.T.Text, warmOne);
                     TextRenderer.DrawText(wg, "A", Ink.Text((int)Math.Round(11f * scale)), new Rectangle(0, 0, 60, 24), p.T.Text, warmOne);
                     SkiaKit.DrawSquircleBox(wg, new RectangleF(4, 4, 48, 24), 8f, p.T.Fill, p.T.Line, 1f);
+                    SkiaKit.DrawSpeechBubble(wg, new RectangleF(4, 4, 48, 24), 8f, p.T.Bg, p.T.Line, 1f, 28f, 28f, 6f, 27f, 34f, 1f);
+                    SkiaKit.DrawPixelSprite(wg, PetIcons.Heart, 4, 4, 2, p.T.Accent, p.T.Bg);
+                    SkiaKit.DrawButton(wg, 48, 24, 1f, p.T.Bg, new RectangleF(1, 1, 46, 22), new RectangleF(1, 1, 46, 22), 8f, p.T.Accent, 0f, true, false, Color.Empty, false);
                     SkiaKit.DrawLinearGradientRect(wg, new RectangleF(4, 4, 48, 24), new PointF(4, 4), new PointF(4, 28), new[] { p.T.Bg, Color.Transparent });
                     SkiaKit.DrawLine(wg, p.T.Line, 1f, 4, 4, 52, 4);
                 }

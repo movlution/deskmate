@@ -45,7 +45,9 @@ namespace Deskmate
             if (lyrics.State == LyricState.Plain) { DrawPlainLyrics(box); return; }
             if (lyrics.State != LyricState.Synced)
             {
-                string msg = lyrics.State == LyricState.Failed ? Lang.T("Server lirik tidak terjangkau · dicoba lagi otomatis") : !settings.GetBool("lyrics.online", true) ? Lang.T("Pencarian lirik online dimatikan") : Lang.T("Lirik tidak ditemukan di LRCLIB maupun NetEase");
+                bool online = settings.GetBool("lyrics.online", true);
+                if (online) AddHit(box, "lyBox", delegate { }, null, LyricMenu);
+                string msg = lyrics.State == LyricState.Failed ? Lang.T("Server lirik tidak terjangkau · dicoba lagi otomatis") : !online ? Lang.T("Pencarian lirik online dimatikan") : Lang.T("Lirik tidak ditemukan di semua sumber");
                 p.TextBox(msg, Ink.Text(12.5f), p.T.Sub, new RectangleF(box.X, box.Y + 16, box.Width, 40));
                 return;
             }
@@ -112,6 +114,7 @@ namespace Deskmate
         void DrawPlainLyrics(RectangleF box)
         {
             if (plainKey != lyrics.Key) { plainKey = lyrics.Key; plainScroll.Snap(0); }
+            if (settings.GetBool("lyrics.online", true)) AddHit(box, "lyBox", delegate { }, null, LyricMenu);
             p.Text(Lang.T("Lirik tanpa waktu"),Ink.Small(11f), p.T.Faint, box.X, box.Y + 8, box.Width, StringAlignment.Near);
             var area = new RectangleF(box.X, box.Y + 20, box.Width, box.Height - 20);
             var st = g.Save();

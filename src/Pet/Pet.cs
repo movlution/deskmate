@@ -1179,7 +1179,7 @@ namespace Deskmate
                 Frames++;
                 brain.NoWalk = Anim.Reduced;
                 brain.Calm = FocusActive;
-                brain.Attending = actionBar != null;
+                brain.Attending = actionBar != null || wellness != null;
                 bool caught = false;
                 if (brain.DockTrickActive && (PlayBlocked || !DockTrickVisible(now)))
                 {

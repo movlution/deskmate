@@ -575,7 +575,7 @@ namespace Deskmate
                     case "files":
                         cap(Lang.T("Musik"));
                         add(Row(Lang.T("Lirik di island"), null, Switch("lyrics", true, null)));
-                        add(Row(Lang.T("Cari lirik online"), Lang.T("Judul, artis, dan durasi ke LRCLIB, cadangannya NetEase"), Switch("lyrics.online", true, null)));
+                        add(Row(Lang.T("Cari lirik online"), Lang.T("Judul, artis, album, dan durasi ke LRCLIB, LyricsPlus, NetEase, dan KuGou"), Switch("lyrics.online", true, null)));
                         add(Row(Lang.T("Visualizer"), null, Switch("visualizer", true, null)));
                         cap(Lang.T("Rak"));
                         add(Row(Lang.T("Rak berkas"), Lang.T("Jalur berkas saja, hanya di memori"), Switch("shelf", true, null)));

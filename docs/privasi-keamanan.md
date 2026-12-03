@@ -8,8 +8,10 @@ Deskmate hanya menghubungi layanan luar berikut, dan masing-masing bisa dimatika
 
 | Layanan | Data yang dikirim | Kapan | Cara mematikan |
 |---|---|---|---|
-| [LRCLIB](https://lrclib.net) | Judul, artis, dan durasi lagu | Saat lagu baru diputar | **Pengaturan > Cari lirik online** |
-| [NetEase Cloud Music](https://music.163.com) | Judul dan artis lagu | Saat LRCLIB sibuk atau tidak punya lirik bersinkron | **Pengaturan > Cari lirik online** |
+| [LRCLIB](https://lrclib.net) | Judul, artis, album, dan durasi lagu | Saat lagu baru diputar | **Pengaturan > Cari lirik online** |
+| [LyricsPlus](https://lyricsplus.binimum.org) | Judul, artis, album, dan durasi lagu | Saat LRCLIB sibuk atau tidak punya lirik bersinkron | **Pengaturan > Cari lirik online** |
+| [NetEase Cloud Music](https://music.163.com) | Judul dan artis lagu | Saat LRCLIB dan LyricsPlus sibuk atau tidak punya lirik bersinkron | **Pengaturan > Cari lirik online** |
+| [KuGou](https://lyrics.kugou.com) | Judul, artis, dan durasi lagu | Saat LRCLIB, LyricsPlus, dan NetEase sibuk atau tidak punya lirik bersinkron | **Pengaturan > Cari lirik online** |
 | [Kulia](https://kulia.live) | Email, kode masuk, dan permintaan daftar tugas serta jadwalmu | Hanya kalau kamu masuk ke Kulia | Menu tray > **Kulia > Keluar dari Kulia** |
 | [Notion](https://www.notion.so) | Token integrasi dan permintaan isi database yang kamu bagikan | Hanya kalau kamu menghubungkan Notion | **Pengaturan > Integrasi > Lepas** |
 | [Todoist](https://todoist.com) | Token API dan permintaan daftar tugas aktif | Hanya kalau kamu menghubungkan Todoist | **Pengaturan > Integrasi > Lepas** |

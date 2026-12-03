@@ -44,7 +44,7 @@ namespace Deskmate
         // Cached lyrics remember their shift, so it applies once
         void ApplyLyricOffset(Lyrics l)
         {
-            if (l == null || l.Lines.Count == 0) return;
+            if (l == null || l.State != LyricState.Synced || l.Lines.Count == 0) return;
             int want = LyricOffset(l.Key);
             double delta = want - l.Shift;
             if (delta == 0) return;
@@ -82,14 +82,25 @@ namespace Deskmate
         // Right click on the lyrics
         void LyricMenu()
         {
-            if (lyrics == null || lyrics.Key != mediaInfo.Key) return;
-            int now = LyricOffset(lyrics.Key);
+            if (lyrics == null || lyrics.Key != mediaInfo.Key || lyrics.State == LyricState.Loading) return;
             var m = new ContextMenuStrip();
-            m.Items.Add(new ToolStripMenuItem(now == 0 ? Lang.T("Waktu lirik asli") : Lang.F("Waktu lirik digeser {0}", ShiftText(now))) { Enabled = false });
-            m.Items.Add(new ToolStripSeparator());
-            m.Items.Add(Lang.T("Lirik lebih awal 0,5 dtk"), null, delegate { NudgeLyrics(-LyricStep); });
-            m.Items.Add(Lang.T("Lirik lebih lambat 0,5 dtk"), null, delegate { NudgeLyrics(LyricStep); });
-            if (now != 0) m.Items.Add(Lang.T("Kembalikan waktu asli"), null, delegate { NudgeLyrics(0); });
+            if (!string.IsNullOrEmpty(lyrics.Source))
+                m.Items.Add(new ToolStripMenuItem(Lang.F("Sumber lirik: {0}", lyrics.Source)) { Enabled = false });
+            if (lyrics.State == LyricState.Synced)
+            {
+                int now = LyricOffset(lyrics.Key);
+                m.Items.Add(new ToolStripMenuItem(now == 0 ? Lang.T("Waktu lirik asli") : Lang.F("Waktu lirik digeser {0}", ShiftText(now))) { Enabled = false });
+                m.Items.Add(new ToolStripSeparator());
+                m.Items.Add(Lang.T("Lirik lebih awal 0,5 dtk"), null, delegate { NudgeLyrics(-LyricStep); });
+                m.Items.Add(Lang.T("Lirik lebih lambat 0,5 dtk"), null, delegate { NudgeLyrics(LyricStep); });
+                if (now != 0) m.Items.Add(Lang.T("Kembalikan waktu asli"), null, delegate { NudgeLyrics(0); });
+            }
+            if (settings.GetBool("lyrics.online", true))
+            {
+                if (m.Items.Count > 0) m.Items.Add(new ToolStripSeparator());
+                m.Items.Add(Lang.T("Cari ulang lirik"), null, delegate { ReloadLyrics(); });
+            }
+            if (m.Items.Count == 0) { m.Dispose(); return; }
             ShowIslandMenu(m);
         }
     }
