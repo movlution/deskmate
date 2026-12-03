@@ -121,6 +121,9 @@ namespace Deskmate
         // No settings file yet: a first run
         public readonly bool Fresh;
 
+        // The island's live instance; background writers use it so their keys are not overwritten by its next save
+        internal static Settings Shared;
+
         public Settings() { Fresh = !File.Exists(FilePath); Load(); }
 
         public void Load()
@@ -236,10 +239,16 @@ namespace Deskmate
 
         public void Set(string key, object value)
         {
+            // One key=value per line: a line break or '=' in the key, or a line break in the value, would write a second key
+            if (string.IsNullOrWhiteSpace(key) || key.IndexOfAny(BadKeyChars) >= 0) { Log.Write("settings: rejected key"); return; }
             if (value is bool) value = (bool)value ? "1" : "0";
-            string s = Convert.ToString(value, CultureInfo.InvariantCulture);
+            string s = Convert.ToString(value, CultureInfo.InvariantCulture) ?? "";
+            if (s.IndexOfAny(BadValueChars) >= 0) s = s.Replace("\0", "").Replace("\r\n", " ").Replace('\r', ' ').Replace('\n', ' ');
             lock (values) values[key] = s;
         }
+
+        static readonly char[] BadKeyChars = { '\r', '\n', '=', '\0' };
+        static readonly char[] BadValueChars = { '\r', '\n', '\0' };
 
         public void Remove(string key) { lock (values) values.Remove(key); }
 
@@ -670,23 +679,35 @@ namespace Deskmate
     // Temp file then swap: no half-written files
     static class AtomicFile
     {
+        static readonly object WriteGate = new object();
+
         public static void Write(string path, byte[] data)
         {
-            string tmp = path + ".tmp";
-            File.WriteAllBytes(tmp, data);
-            if (!File.Exists(path)) { File.Move(tmp, path); return; }
-            for (int i = 0; ; i++)
+            // Own temp file per write: parallel writers in other threads or processes never share or delete it
+            string tmp = path + "." + Environment.ProcessId.ToString(CultureInfo.InvariantCulture) + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            lock (WriteGate)
             {
-                try { File.Replace(tmp, path, null); return; }
-                catch (IOException)
+                try
                 {
-                    if (i >= 2) break;
-                    System.Threading.Thread.Sleep(15);
+                    File.WriteAllBytes(tmp, data);
+                    for (int i = 0; ; i++)
+                    {
+                        try { File.Move(tmp, path, true); return; }
+                        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                        {
+                            if (i >= 5) break;
+                            System.Threading.Thread.Sleep(15);
+                        }
+                    }
+                    // Overwrite rename refused (odd file system or transient reader lock): plain copy fallback
+                    File.Copy(tmp, path, true);
+                }
+                finally
+                {
+                    try { if (File.Exists(tmp)) File.Delete(tmp); }
+                    catch (Exception) { }
                 }
             }
-            // Replace refused (odd file system): plain overwrite
-            File.Copy(tmp, path, true);
-            File.Delete(tmp);
         }
     }
 

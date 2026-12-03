@@ -400,19 +400,26 @@ namespace Deskmate
 
         // Zlib
 
+        const int MaxInflateBytes = 64 * 1024 * 1024;
+
         public static byte[] Inflate(byte[] data)
         {
             if (data.Length < 2) return null;
             // Zlib header; a few files skip it
             int skip = (data[0] & 0x0F) == 8 && ((data[0] << 8) | data[1]) % 31 == 0 ? 2 : 0;
-            var outp = new MemoryStream(data.Length * 3);
+            const int bufferSize = 64 * 1024;
+            using var outp = new MemoryStream(bufferSize);
             try
             {
                 using (var z = new DeflateStream(new MemoryStream(data, skip, data.Length - skip), CompressionMode.Decompress))
                 {
-                    var buf = new byte[65536];
+                    var buf = new byte[bufferSize];
                     int n;
-                    while ((n = z.Read(buf, 0, buf.Length)) > 0) outp.Write(buf, 0, n);
+                    while ((n = z.Read(buf, 0, buf.Length)) > 0)
+                    {
+                        if (outp.Length + n > MaxInflateBytes) return null;
+                        outp.Write(buf, 0, n);
+                    }
                 }
             }
             catch (InvalidDataException)

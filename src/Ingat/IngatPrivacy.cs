@@ -23,6 +23,13 @@ namespace Deskmate
             "internet banking", "klikbca", "livin by mandiri", "brimo", "bni mobile", "mybca", "jenius", "paypal",
         };
 
+        // Sign-in and banking hosts, matched on the address only: their titles are often generic
+        static readonly string[] PrivateSites =
+        {
+            "accounts.google.com", "login.microsoftonline.com", "login.live.com", "appleid.apple.com",
+            "ibank.klikbca.com", "mybca.bca.co.id", "livin.bankmandiri.co.id", "brimo.bri.co.id",
+        };
+
         public static bool BlockedApp(string exe, ICollection<string> extra)
         {
             string e = (exe ?? "").ToLowerInvariant();
@@ -36,9 +43,11 @@ namespace Deskmate
         {
             string t = (title ?? "").ToLowerInvariant();
             foreach (var w in PrivateTitles) if (t.Contains(w)) return true;
+            string host = Host(url);
+            if (host.Length > 0)
+                foreach (var p in PrivateSites) if (host == p || host.EndsWith("." + p)) return true;
             if (extraSites != null && extraSites.Count > 0)
             {
-                string host = Host(url);
                 foreach (var s in extraSites)
                 {
                     string site = s.Trim().ToLowerInvariant();
@@ -66,7 +75,8 @@ namespace Deskmate
             R(@"\b(gsk|ghp|gho|ghu|ghs|ghr|github_pat|glpat|xox[abprs]|AIza|ya29)[_\-.]?[A-Za-z0-9_\-]{16,}", "[token]"),
             R(@"\bAKIA[0-9A-Z]{16}\b", "[kunci AWS]"),
             R(@"\beyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{5,}", "[JWT]"),
-            R(@"(?i)\b(password|passwd|pwd|kata ?sandi|secret|token|api[_\-]?key)\s*[:=]\s*\S+", "$1: [disembunyikan]"),
+            // key=value, key: value and JSON "key": "value"; a quoted value may hold spaces
+            R(@"(?i)\b(client[_\-]?secret|access[_\-]?token|refresh[_\-]?token|password|passwd|pwd|kata ?sandi|secret|token|api[_\-]?key)([""']?)\s*[:=]\s*(?:""[^""\r\n]*""|'[^'\r\n]*'|\S+)", "$1$2: [disembunyikan]"),
             R(@"(?i)\bbearer\s+[A-Za-z0-9_\-.=]{12,}", "Bearer [token]"),
             R(@"\b(?:\d[ \-]?){13,19}\b", "[nomor kartu]"),
             R(@"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}", "[email]"),
@@ -74,7 +84,7 @@ namespace Deskmate
             R(@"\b\d{16}\b", "[NIK]"),
         };
 
-        static KeyValuePair<Regex, string> R(string p, string with) { return new KeyValuePair<Regex, string>(new Regex(p, RegexOptions.Compiled | RegexOptions.CultureInvariant), with); }
+        static KeyValuePair<Regex, string> R(string p, string with) { return new KeyValuePair<Regex, string>(new Regex(p, RegexOptions.Compiled | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(150)), with); }
 
         public static string Redact(string text)
         {

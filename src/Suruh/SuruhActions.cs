@@ -1148,7 +1148,7 @@ namespace Deskmate
                     return ActOk(IcoDone, on.Value ? Lang.T("Rak dinyalakan") : Lang.T("Rak dimatikan"));
                 case "clipboard":
                     if (!on.HasValue) return ActFail(Lang.T("Nilai pengaturan tidak jelas"));
-                    settings.Set("clips", on.Value);
+                    settings.Set("clipboard", on.Value);
                     settings.Save();
                     ApplyClips();
                     return ActOk(IcoDone, on.Value ? Lang.T("Clipboard dinyalakan") : Lang.T("Clipboard dimatikan"));

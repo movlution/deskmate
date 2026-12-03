@@ -117,6 +117,7 @@ namespace Deskmate
 
         public Island()
         {
+            Settings.Shared = settings;
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
@@ -451,6 +452,8 @@ namespace Deskmate
                 FreeCanvas();
                 DisposeControls();
                 if (p != null) { p.G = null; p.Dispose(); }
+                // Only the island that published it withdraws it; a newer island keeps its own
+                System.Threading.Interlocked.CompareExchange(ref Settings.Shared, null, settings);
             }
             base.Dispose(disposing);
         }

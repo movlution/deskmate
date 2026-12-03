@@ -13,6 +13,8 @@ namespace Deskmate
 {
     class PdfFile
     {
+        const long MaxPdfBytes = 128L * 1024 * 1024;
+
         readonly byte[] b;
         readonly Dictionary<int, long> offsets = new Dictionary<int, long>();
         readonly Dictionary<int, int[]> packed = new Dictionary<int, int[]>();
@@ -40,7 +42,18 @@ namespace Deskmate
             if (v != null && string.CompareOrdinal(v.Name, Version) > 0) Version = v.Name;
         }
 
-        public static PdfFile Open(string path) { return new PdfFile(File.ReadAllBytes(path)); }
+        public static PdfFile Open(string path)
+        {
+            byte[] data;
+            using (var file = File.OpenRead(path))
+            {
+                long length = file.Length;
+                if (length > MaxPdfBytes) throw new InvalidDataException(Lang.T("berkas terlalu besar"));
+                data = new byte[(int)length];
+                file.ReadExactly(data);
+            }
+            return new PdfFile(data);
+        }
 
         public bool Encrypted { get { return Trailer.Has("Encrypt"); } }
 

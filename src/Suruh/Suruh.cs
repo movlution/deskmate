@@ -194,24 +194,6 @@ namespace Deskmate
             t.Data = new Action(OpenSuruh);
         }
 
-        // Words from reply, chips from the rest
-        ChatMsg FromReply(Ai.Reply reply)
-        {
-            var m = new ChatMsg();
-            var said = new List<string>();
-            foreach (var c in reply.Calls)
-            {
-                if (c.Key == "reply") { string t = Arg(c.Value, "text"); if (t.Length > 0) said.Add(t); continue; }
-                var act = DoTool(c.Key, c.Value);
-                if (act != null) m.Acts.Add(act);
-            }
-            // Text beside the tool calls is the answer too
-            if (said.Count == 0 && reply.Text.Length > 0) said.Add(reply.Text);
-            m.Text = Plain(string.Join("\n\n", said.ToArray()));
-            if (m.Text.Length == 0 && m.Acts.Count == 0) { m.Text = Lang.F("{0} tidak menjawab", Ai.Label(Ai.Text)); m.Fix = "retry"; }
-            return m;
-        }
-
         static string Arg(Dictionary<string, object> args, string key)
         {
             object v;
@@ -241,11 +223,25 @@ namespace Deskmate
             return m;
         }
 
-        // Whitelisted actions only: no arbitrary shell or raw filesystem paths
-        // Deletes, cancels, clears, and every system or settings change need a yes in the island first.
-        // The reply can be shaped by third-party text (notifications, invitations, clipboard), so the model's word is not enough.
+        // Third-party text from notifications, invitations, and the clipboard can influence tool calls.
         bool NeedsConfirm(string name, Dictionary<string, object> args)
         {
+            string action = Arg(args, "action");
+            if (NeedsConfirmAction(name, action)) return true;
+            if (args == null || action.Trim().ToLowerInvariant() is not ("update" or "edit")) return false;
+
+            return name switch
+            {
+                "manage_task" => ArgBool(args, "clear_due") == true || args.ContainsKey("notes"),
+                "manage_note" => args.ContainsKey("content"),
+                "manage_calendar" => args.ContainsKey("location") && Arg(args, "location").Trim().Length == 0,
+                _ => false,
+            };
+        }
+
+        internal static bool NeedsConfirmAction(string name, string action)
+        {
+            string act = (action ?? "").Trim().ToLowerInvariant();
             switch (name)
             {
                 case "manage_system":
@@ -256,8 +252,19 @@ namespace Deskmate
                 case "manage_calendar":
                 case "manage_reminder":
                 case "manage_shelf_clipboard":
-                    string act = Arg(args, "action").Trim().ToLowerInvariant();
-                    return act == "delete" || act == "remove" || act == "cancel" || act == "clear";
+                    return act.StartsWith("delete", StringComparison.Ordinal) ||
+                        act.StartsWith("remove", StringComparison.Ordinal) ||
+                        act.StartsWith("clear", StringComparison.Ordinal) ||
+                        act is "cancel" or "open_shelf" or "open_link" ||
+                        (name == "manage_reminder" && act == "set_wellness");
+                case "manage_tools":
+                    return act is "start_rapat" or "stop_rapat" or "tidy_downloads" or "undo_tidy";
+                case "manage_integrations":
+                    // Two-way Google sync can send pending deletions.
+                    return act is "sync_all" or "sync_google" or "refresh_tasks";
+                case "manage_media":
+                case "change_media":
+                    return act is "toggle_mic" or "set_mic_mute" or "switch_output";
                 default:
                     return false;
             }

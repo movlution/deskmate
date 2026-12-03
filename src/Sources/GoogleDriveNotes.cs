@@ -33,7 +33,7 @@ namespace Deskmate
         static string EnsureFolder(ref GoogleCalVault vault, out string error)
         {
             error = null;
-            string savedId = new Settings().Get(FolderSettingKey, "");
+            string savedId = (Settings.Shared ?? new Settings()).Get(FolderSettingKey, "");
             if (!string.IsNullOrEmpty(savedId))
             {
                 string checkUrl = FilesEndpoint + "/" + Uri.EscapeDataString(savedId) + "?fields=id,name,trashed";
@@ -78,7 +78,7 @@ namespace Deskmate
                         if (!string.IsNullOrEmpty(fid))
                         {
                             RenameLegacyFolder(ref vault, fid, Json.Str(folder, "name"));
-                            var s = new Settings();
+                            var s = Settings.Shared ?? new Settings();
                             s.Set(FolderSettingKey, fid);
                             s.Save();
                             return fid;
@@ -103,7 +103,7 @@ namespace Deskmate
                     string fid = mo != null ? Json.Str(mo, "id") : "";
                     if (!string.IsNullOrEmpty(fid))
                     {
-                        var s = new Settings();
+                        var s = Settings.Shared ?? new Settings();
                         s.Set(FolderSettingKey, fid);
                         s.Save();
                         return fid;

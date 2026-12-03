@@ -8,6 +8,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
+using Uia = System.Windows.Automation;
 
 namespace Deskmate
 {
@@ -273,6 +274,48 @@ namespace Deskmate
         bool contentDirty;
 
         [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+        [DllImport("user32.dll")] static extern bool IsHungAppWindow(IntPtr hwnd);
+
+        // Address bar per browser window: found once, then only its value is read. Capture runs on one worker thread.
+        static readonly Uia.Condition EditCondition =
+            new Uia.PropertyCondition(Uia.AutomationElement.ControlTypeProperty, Uia.ControlType.Edit);
+        readonly Dictionary<IntPtr, Uia.AutomationElement> addressBars = new Dictionary<IntPtr, Uia.AutomationElement>();
+        readonly Dictionary<IntPtr, DateTime> addressMissUtc = new Dictionary<IntPtr, DateTime>();
+
+        string AddressBarUrl(IntPtr hwnd, DateTime now)
+        {
+            if (hwnd == IntPtr.Zero || IsHungAppWindow(hwnd)) return "";
+            Uia.AutomationElement bar;
+            addressBars.TryGetValue(hwnd, out bar);
+            if (bar == null)
+            {
+                // A window whose tree has no edit yet is asked again a few seconds later, not on every look
+                DateTime miss;
+                if (addressMissUtc.TryGetValue(hwnd, out miss) && (now - miss).TotalSeconds < 5) return "";
+                try
+                {
+                    var win = Uia.AutomationElement.FromHandle(hwnd);
+                    // Toolbars come before page content in browser trees: the first edit is the address bar
+                    bar = win == null ? null : win.FindFirst(Uia.TreeScope.Descendants, EditCondition);
+                }
+                catch (Exception) { bar = null; }
+                if (addressBars.Count > 32) addressBars.Clear();
+                if (addressMissUtc.Count > 32) addressMissUtc.Clear();
+                if (bar == null) { addressMissUtc[hwnd] = now; return ""; }
+                addressMissUtc.Remove(hwnd);
+                addressBars[hwnd] = bar;
+            }
+            try
+            {
+                object pattern;
+                if (!bar.TryGetCurrentPattern(Uia.ValuePattern.Pattern, out pattern)) return "";
+                string v = (((Uia.ValuePattern)pattern).Current.Value ?? "").Trim();
+                if (!IngatText.LooksLikeUrl(v, true)) return "";
+                return v.Contains("://") ? v : "https://" + v;
+            }
+            // Closed tab strip or a reused handle: find it again next time
+            catch (Exception) { addressBars.Remove(hwnd); return ""; }
+        }
 
         void HookLoop()
         {
@@ -406,6 +449,18 @@ namespace Deskmate
             int lookMs = LookMs(idle);
             bool due = (now - lastReadUtc).TotalMilliseconds >= rereadMs;
             bool look = settings.GetBool("ingat.text", true) && (interactDirty || (now - lastLookUtc).TotalMilliseconds >= lookMs - 150);
+
+            // Browsers: a blocked or sign-in site is refused from its address bar before any screenshot, OCR or text read
+            if (settings.GetBool("ingat.text", true) && IngatText.IsBrowser(exe))
+            {
+                string early = AddressBarUrl(hwnd, now);
+                if (early.Length > 0 && IngatPrivacy.PrivateWindow(title, IngatPrivacy.CleanUrl(early), blockedSites))
+                {
+                    State = "private";
+                    lock (gate) { latestSnap = null; CloseCurrent(now); }
+                    return true;
+                }
+            }
 
             string text = "", url = "", source = "window";
             IngatSnapshot snap = null;

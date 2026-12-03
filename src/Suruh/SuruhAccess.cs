@@ -403,8 +403,21 @@ namespace Deskmate
             return new { items = items.ToArray(), truncated = truncated };
         }
 
+        // Clipboard and notification text bound for a cloud model loses its secrets first; a local model sees it as is
+        internal static string RedactForCloud(string text, bool isLocal)
+        {
+            text = text ?? "";
+            if (isLocal) return text;
+            // Bounded first so no rule runs into its match timeout and lets a secret through
+            if (text.Length > 2000) text = text.Substring(0, 2000);
+            return IngatPrivacy.Redact(text);
+        }
+
+        static bool AskModelIsLocal { get { var p = Ai.Text; return p != null && p.NoKey; } }
+
         object ReadAskClipboard(string query)
         {
+            bool local = AskModelIsLocal;
             var items = new List<object>();
             bool truncated = false;
             for (int i = 0; i < clips.Count; i++)
@@ -412,13 +425,14 @@ namespace Deskmate
                 var c = clips[i];
                 if (query.Length > 0 && (c.Text ?? "").IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0) continue;
                 if (items.Count >= 20) { truncated = true; break; }
-                items.Add(new { index = i, text = Fmt.OneLine(c.Text ?? "", 300), time = AskStamp(c.Utc.ToLocalTime()) });
+                items.Add(new { index = i, text = Fmt.OneLine(RedactForCloud(c.Text, local), 300), time = AskStamp(c.Utc.ToLocalTime()) });
             }
             return new { textCount = clips.Count, imageCount = imageClips.Count, items = items.ToArray(), truncated = truncated };
         }
 
         object ReadAskMessages(string query)
         {
+            bool local = AskModelIsLocal;
             var items = new List<object>();
             bool truncated = false;
             foreach (var item in notifs)
@@ -429,8 +443,8 @@ namespace Deskmate
                 items.Add(new
                 {
                     app = Fmt.OneLine(item.AppName, 100),
-                    title = Fmt.OneLine(item.Title, 200),
-                    body = Fmt.OneLine(item.Body, 300),
+                    title = Fmt.OneLine(RedactForCloud(item.Title, local), 200),
+                    body = Fmt.OneLine(RedactForCloud(item.Body, local), 300),
                     time = AskStamp(item.Time.ToLocalTime()),
                 });
             }
@@ -452,7 +466,7 @@ namespace Deskmate
                     connected = GoogleCalendarConnected,
                     email = sources != null ? (sources.GoogleEmail ?? "") : "",
                     tasksSyncEnabled = settings.GetBool("google.tasks", true),
-                    driveNotesSyncEnabled = settings.GetBool("google.notes", true),
+                    driveNotesSyncEnabled = settings.GetBool("google.drive.notes", true),
                     syncBusy = WorkSyncBusy,
                     syncError = WorkSyncError ?? "",
                 },
@@ -476,7 +490,7 @@ namespace Deskmate
                 islandEyes = settings.GetBool("island.eyes", true),
                 dnd = QuietSwitch,
                 shelfEnabled = settings.GetBool("shelf", true),
-                clipboardEnabled = settings.GetBool("clips", true),
+                clipboardEnabled = ClipsOn,
                 ingatEnabled = IngatOn,
                 prayEnabled = settings.GetBool("pray", false),
                 prayCity = settings.Get("pray.city", ""),

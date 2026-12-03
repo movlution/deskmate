@@ -13,6 +13,8 @@ namespace Deskmate
 {
     class PdfLexer
     {
+        const int MaxDepth = 64;
+
         readonly byte[] b;
         public int Pos;
 
@@ -89,11 +91,15 @@ namespace Deskmate
             return w.Length > 0 && (char.IsDigit(w[0]) || w[0] == '-' || w[0] == '+' || w[0] == '.') && double.TryParse(w, NumberStyles.Float, CultureInfo.InvariantCulture, out d);
         }
 
-        public object Value()
+        public object Value() { return Value(0); }
+
+        object Value(int depth)
         {
             Skip();
             if (Pos >= b.Length) throw new InvalidDataException("eof");
             byte c = b[Pos];
+            bool dictionary = c == '<' && Pos + 1 < b.Length && b[Pos + 1] == '<';
+            if (depth >= MaxDepth && (dictionary || c == '[')) throw new InvalidDataException("PDF nesting limit");
             if (c == '/')
             {
                 int start = ++Pos;
@@ -101,7 +107,7 @@ namespace Deskmate
                 return new PdfName(Latin1.GetString(b, start, Pos - start));
             }
             if (c == '(') return new PdfRaw(Slice(Pos, LiteralEnd()));
-            if (c == '<' && Pos + 1 < b.Length && b[Pos + 1] == '<')
+            if (dictionary)
             {
                 Pos += 2;
                 var d = new PdfDict();
@@ -110,12 +116,12 @@ namespace Deskmate
                     Skip();
                     if (Pos + 1 >= b.Length) throw new InvalidDataException("dict");
                     if (b[Pos] == '>' && b[Pos + 1] == '>') { Pos += 2; return d; }
-                    var key = Value() as PdfName;
+                    var key = Value(depth + 1) as PdfName;
                     if (key == null) throw new InvalidDataException("key");
                     Skip();
                     // A key with nothing after it
-                    if (b[Pos] == '>' && Pos + 1 < b.Length && b[Pos + 1] == '>') { Pos += 2; return d; }
-                    d.Set(key.Name, Value());
+                    if (Pos + 1 < b.Length && b[Pos] == '>' && b[Pos + 1] == '>') { Pos += 2; return d; }
+                    d.Set(key.Name, Value(depth + 1));
                 }
             }
             if (c == '<')
@@ -134,7 +140,7 @@ namespace Deskmate
                     Skip();
                     if (Pos >= b.Length) throw new InvalidDataException("array");
                     if (b[Pos] == ']') { Pos++; return list; }
-                    list.Add(Value());
+                    list.Add(Value(depth + 1));
                 }
             }
             if (c == ']' || c == '>' || c == ')' || c == '{' || c == '}') { Pos++; return new PdfWord(((char)c).ToString()); }
