@@ -867,13 +867,34 @@ namespace Deskmate
         // Big clocks drop am/pm, like a phone
         public static string Clock(DateTime local) { return local.ToString(H24 ? "HH.mm" : "h.mm", CultureInfo.InvariantCulture); }
 
+        static readonly string[] agoMinsEn = new string[60], agoMinsId = new string[60];
+        static readonly string[] agoHoursEn = new string[24], agoHoursId = new string[24];
+        static readonly string[] agoDaysEn = new string[32], agoDaysId = new string[32];
+
         public static string Ago(DateTime utc)
         {
             var d = DateTime.UtcNow - utc;
             if (d.TotalSeconds < 45) return Lang.T("baru saja");
-            if (d.TotalMinutes < 60) return (int)d.TotalMinutes + Lang.T(" mnt lalu");
-            if (d.TotalHours < 24) return (int)d.TotalHours + Lang.T(" jam lalu");
-            return (int)d.TotalDays + Lang.T(" hari lalu");
+            bool en = Lang.English;
+            if (d.TotalMinutes < 60)
+            {
+                int m = Math.Max(0, (int)d.TotalMinutes);
+                var arr = en ? agoMinsEn : agoMinsId;
+                return arr[m] ?? (arr[m] = m + Lang.T(" mnt lalu"));
+            }
+            if (d.TotalHours < 24)
+            {
+                int h = Math.Max(0, (int)d.TotalHours);
+                var arr = en ? agoHoursEn : agoHoursId;
+                return arr[h] ?? (arr[h] = h + Lang.T(" jam lalu"));
+            }
+            int days = Math.Max(0, (int)d.TotalDays);
+            if (days < agoDaysEn.Length)
+            {
+                var arr = en ? agoDaysEn : agoDaysId;
+                return arr[days] ?? (arr[days] = days + Lang.T(" hari lalu"));
+            }
+            return days + Lang.T(" hari lalu");
         }
 
         // Age without "ago": 5 min, 3 h

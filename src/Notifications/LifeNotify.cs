@@ -75,6 +75,8 @@ namespace Deskmate
 
         // Messages
 
+        int notifVersion;
+
         void OnNotifs(UserNotificationListenerAccessStatus access, List<NotifItem> list)
         {
             notifAccess = access;
@@ -181,6 +183,7 @@ namespace Deskmate
                 else unread += added;
             }
             otherNotifs = visibleOther;
+            notifVersion++;
             otherUnread = Math.Min(otherUnread, visibleOther.Count);
             if (addedOther > 0) otherUnread += addedOther;
             if (pops.Count > 0)
@@ -203,7 +206,7 @@ namespace Deskmate
                 // Mini, a meeting, Senyap, a focus session or Windows Jangan ganggu: it waits, and one summary follows
                 if (t == null) HoldNotifs(pops);
             }
-            if (AllNotifs) SyncBanners(sync);
+            if (AllNotifs) SyncBannersAsync(sync);
             Kick();
         }
 
@@ -239,6 +242,7 @@ namespace Deskmate
             }
             notifs.RemoveAll(n => n.Held && n.AppId == item.AppId);
             otherNotifs.RemoveAll(n => n.Held && n.AppId == item.AppId);
+            notifVersion++;
             if (item.Chat) unread = 0;
             else otherUnread = 0;
             expanded = false;
@@ -253,6 +257,7 @@ namespace Deskmate
                 notifs.Remove(n);
                 otherNotifs.Remove(n);
             }
+            notifVersion++;
             unread = Math.Min(unread, notifs.Count);
             otherUnread = Math.Min(otherUnread, otherNotifs.Count);
             Kick();

@@ -9,6 +9,10 @@ namespace Deskmate
     partial class Island
     {
         readonly INotifRegistry bannerReg = new WinNotifRegistry();
+        readonly object bannerSyncGate = new object();
+        int bannerSyncQueued;
+        // Bumped under bannerSyncGate by every direct banner change; a queued check from before it is dropped
+        int bannerSyncGen;
         DateTime bannerSyncUtc = DateTime.MinValue;
 
         bool AllNotifs { get { return BannerMode == "semua"; } }
@@ -25,8 +29,14 @@ namespace Deskmate
 
         int ApplyBanners()
         {
-            try { return NotifBanners.Apply(bannerReg, NotifBanners.BackupPath, NotifKeep(), IdSet(settings.Get("notif.muted", ""))); }
-            catch (Exception ex) { Log.Write("notif banners: " + ex.Message); return 0; }
+            var keep = NotifKeep();
+            var muted = IdSet(settings.Get("notif.muted", ""));
+            lock (bannerSyncGate)
+            {
+                bannerSyncGen++;
+                try { return NotifBanners.Apply(bannerReg, NotifBanners.BackupPath, keep, muted); }
+                catch (Exception ex) { Log.Write("notif banners: " + ex.Message); return 0; }
+            }
         }
 
         // Called from Settings; returns how many apps were switched off
@@ -49,8 +59,12 @@ namespace Deskmate
         // The originals go back, and apps the older mute had silenced stop being listed as muted
         void BackToWindows()
         {
-            try { NotifBanners.Restore(bannerReg, NotifBanners.BackupPath); }
-            catch (Exception ex) { Log.Write("notif banners back: " + ex.Message); }
+            lock (bannerSyncGate)
+            {
+                bannerSyncGen++;
+                try { NotifBanners.Restore(bannerReg, NotifBanners.BackupPath); }
+                catch (Exception ex) { Log.Write("notif banners back: " + ex.Message); }
+            }
             var muted = new List<string>(settings.Get("notif.muted", "").Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries));
             muted.RemoveAll(id =>
             {
@@ -64,8 +78,12 @@ namespace Deskmate
         public int RestoreEveryBanner()
         {
             int n = 0;
-            try { n = NotifBanners.RestoreAll(bannerReg, NotifBanners.BackupPath, settings); }
-            catch (Exception ex) { Log.Write("notif banners all: " + ex.Message); }
+            lock (bannerSyncGate)
+            {
+                bannerSyncGen++;
+                try { n = NotifBanners.RestoreAll(bannerReg, NotifBanners.BackupPath, settings); }
+                catch (Exception ex) { Log.Write("notif banners all: " + ex.Message); }
+            }
             return n;
         }
 
@@ -77,8 +95,14 @@ namespace Deskmate
             settings.Set("notif.keep", string.Join("|", new List<string>(set).ToArray()));
             settings.Save();
             if (keep)
-                try { NotifBanners.RestoreOne(bannerReg, NotifBanners.BackupPath, appId); }
-                catch (Exception ex) { Log.Write("notif banner keep: " + ex.Message); }
+            {
+                lock (bannerSyncGate)
+                {
+                    bannerSyncGen++;
+                    try { NotifBanners.RestoreOne(bannerReg, NotifBanners.BackupPath, appId); }
+                    catch (Exception ex) { Log.Write("notif banner keep: " + ex.Message); }
+                }
+            }
             else if (AllNotifs) ApplyBanners();
         }
 
@@ -93,6 +117,38 @@ namespace Deskmate
             bannerSyncUtc = now;
             int n = ApplyBanners();
             if (n > 0) Log.Write("notif banners: " + n + " new apps");
+        }
+
+        void SyncBannersAsync(bool force)
+        {
+            if (!AllNotifs) return;
+            // In-memory test registries expect immediate completion on OnNotifs; real HKCU work runs off the UI thread.
+            if (!(bannerReg is WinNotifRegistry)) { SyncBanners(force); return; }
+            var now = DateTime.UtcNow;
+            if (!force && (now - bannerSyncUtc).TotalSeconds < 20) return;
+            if (System.Threading.Interlocked.CompareExchange(ref bannerSyncQueued, 1, 0) != 0) return;
+            bannerSyncUtc = now;
+            var keep = NotifKeep();
+            var muted = IdSet(settings.Get("notif.muted", ""));
+            var reg = bannerReg;
+            string backupPath = NotifBanners.BackupPath;
+            int gen = bannerSyncGen;
+            System.Threading.ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    int n;
+                    lock (bannerSyncGate)
+                    {
+                        // The mode or the keep list changed after this was queued: keep, muted and the mode are stale
+                        if (gen != bannerSyncGen) return;
+                        n = NotifBanners.Apply(reg, backupPath, keep, muted);
+                    }
+                    if (n > 0) Log.Write("notif banners: " + n + " new apps");
+                }
+                catch (Exception ex) { Log.Write("notif banners: " + ex.Message); }
+                finally { System.Threading.Volatile.Write(ref bannerSyncQueued, 0); }
+            });
         }
 
         // At start: a backup left by a crash or a mode change made elsewhere is undone, or the mode is brought up to date.

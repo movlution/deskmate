@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using SkiaSharp;
 
@@ -60,7 +61,20 @@ namespace Deskmate
         const int TrimWindow = 900;
         [ThreadStatic] static SKPaint sharedFillPaint;
         [ThreadStatic] static SKPaint sharedStrokePaint;
+        [ThreadStatic] static SKPaint sharedImagePaint;
         [ThreadStatic] static SKPathBuilder sharedPathBuilder;
+        [ThreadStatic] static Dictionary<SquirclePathKey, SKPath> squircleClipPaths;
+        static readonly ConditionalWeakTable<Image, SKImage> squircleImages = new ConditionalWeakTable<Image, SKImage>();
+        static readonly object squircleImagesLock = new object();
+
+        readonly struct SquirclePathKey : IEquatable<SquirclePathKey>
+        {
+            public readonly int W, H, R;
+            public SquirclePathKey(int w, int h, int r) { W = w; H = h; R = r; }
+            public bool Equals(SquirclePathKey other) { return W == other.W && H == other.H && R == other.R; }
+            public override bool Equals(object obj) { return obj is SquirclePathKey k && Equals(k); }
+            public override int GetHashCode() { return ((W * 397) ^ H) * 397 ^ R; }
+        }
 
         sealed class ScratchBuffer : IDisposable
         {
@@ -236,7 +250,13 @@ namespace Deskmate
             spareIdle = 0;
             if (sharedFillPaint != null) { sharedFillPaint.Dispose(); sharedFillPaint = null; }
             if (sharedStrokePaint != null) { sharedStrokePaint.Dispose(); sharedStrokePaint = null; }
+            if (sharedImagePaint != null) { sharedImagePaint.Dispose(); sharedImagePaint = null; }
             if (sharedPathBuilder != null) { sharedPathBuilder.Dispose(); sharedPathBuilder = null; }
+            if (squircleClipPaths != null)
+            {
+                foreach (var p in squircleClipPaths.Values) p.Dispose();
+                squircleClipPaths.Clear();
+            }
         }
 
         // Subtle 16px dot-grid stationery paper pattern (Tactile style only).
@@ -2219,31 +2239,93 @@ namespace Deskmate
             });
         }
 
+        static SKPaint ImagePaint(byte alpha)
+        {
+            var p = sharedImagePaint;
+            if (p == null)
+                sharedImagePaint = p = new SKPaint { IsAntialias = true };
+            p.Color = new SKColor(255, 255, 255, alpha);
+            return p;
+        }
+
+        static SKPath CachedSquircleClip(SKRect lr, float radius)
+        {
+            var map = squircleClipPaths;
+            if (map == null) squircleClipPaths = map = new Dictionary<SquirclePathKey, SKPath>();
+            var key = new SquirclePathKey((int)Math.Round(lr.Width * 100f), (int)Math.Round(lr.Height * 100f), (int)Math.Round(radius * 100f));
+            SKPath path;
+            if (!map.TryGetValue(key, out path))
+            {
+                if (map.Count >= 64)
+                {
+                    foreach (var p in map.Values) p.Dispose();
+                    map.Clear();
+                }
+                path = SquirclePath(lr, radius);
+                map[key] = path;
+            }
+            return path;
+        }
+
+        static SKImage CachedSKImage(Image img)
+        {
+            SKImage skImg;
+            lock (squircleImagesLock)
+            {
+                if (squircleImages.TryGetValue(img, out skImg)) return skImg;
+            }
+            skImg = ToSKImage(img);
+            if (skImg == null) return null;
+            lock (squircleImagesLock)
+            {
+                SKImage existing;
+                if (squircleImages.TryGetValue(img, out existing))
+                {
+                    skImg.Dispose();
+                    return existing;
+                }
+                squircleImages.Add(img, skImg);
+                return skImg;
+            }
+        }
+
         public static void DrawSquircleImage(Graphics g, Image img, RectangleF r, float radius, float alpha)
         {
+            DrawSquircleImage(g, img, r, radius, alpha, true);
+        }
+
+        public static void DrawSquircleImage(Graphics g, Image img, RectangleF r, float radius, float alpha, bool cacheImage)
+        {
             if (img == null || r.Width <= 0f || r.Height <= 0f || alpha <= 0.005f) return;
-            float pad = 1f;
-            var outer = new RectangleF(r.X - pad, r.Y - pad, r.Width + pad * 2f, r.Height + pad * 2f);
-            RenderLogical(g, outer, (ctx, w, h) =>
+            SKImage skImg = cacheImage ? CachedSKImage(img) : ToSKImage(img);
+            if (skImg == null) return;
+            try
             {
-                var c = (SKCanvas)ctx;
-                var lr = new SKRect(pad, pad, pad + r.Width, pad + r.Height);
-                using (var skImg = ToSKImage(img))
-                using (var clipPath = SquirclePath(lr, radius))
+                const float pad = 1f;
+                var outer = new RectangleF(r.X - pad, r.Y - pad, r.Width + pad * 2f, r.Height + pad * 2f);
+                byte a = (byte)Math.Max(0, Math.Min(255, (int)Math.Round(alpha * 255f)));
+                RenderLogical(g, outer, (ctx, w, h) =>
                 {
-                    if (skImg == null) return;
+                    var c = (SKCanvas)ctx;
+                    var lr = new SKRect(pad, pad, pad + r.Width, pad + r.Height);
+                    var clipPath = CachedSquircleClip(lr, radius);
                     c.Save();
                     c.ClipPath(clipPath, antialias: true);
-                    using (var p = new SKPaint { IsAntialias = true, Color = new SKColor(255, 255, 255, (byte)Math.Max(0, Math.Min(255, (int)Math.Round(alpha * 255f)))) })
-                        c.DrawImage(skImg, lr, new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear), p);
+                    c.DrawImage(skImg, lr, new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear), ImagePaint(a));
                     c.Restore();
-                }
-            });
+                });
+            }
+            finally { if (!cacheImage) skImg.Dispose(); }
         }
 
         static SKImage ToSKImage(Image img)
         {
-            if (img == null || img.Width <= 0 || img.Height <= 0) return null;
+            if (img == null) return null;
+            try
+            {
+                if (img.Width <= 0 || img.Height <= 0) return null;
+            }
+            catch (ArgumentException) { return null; }
             var bmp = img as Bitmap;
             bool own = false;
             if (bmp == null) { bmp = new Bitmap(img); own = true; }
@@ -2259,6 +2341,7 @@ namespace Deskmate
                     return CopyToSKImage(copy, PixelFormat.Format32bppPArgb, SKAlphaType.Premul);
                 }
             }
+            catch (ArgumentException) { return null; }
             finally { if (own) bmp.Dispose(); }
         }
 

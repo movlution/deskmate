@@ -30,6 +30,23 @@ namespace Deskmate
                 "11", "12", "13", "14", "15", "16", "17", "18", "19", "20",
                 "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31"
             };
+            static readonly string[] NotifHitIds = InitHitIds("n", 64);
+            static readonly string[] NotifDelIds = InitHitIds("x", 64);
+            static string[] InitHitIds(string prefix, int count)
+            {
+                var arr = new string[count];
+                for (int i = 0; i < count; i++) arr[i] = prefix + i;
+                return arr;
+            }
+            static string NotifId(int index) { return (uint)index < (uint)NotifHitIds.Length ? NotifHitIds[index] : "n" + index; }
+            static string DelId(int index) { return (uint)index < (uint)NotifDelIds.Length ? NotifDelIds[index] : "x" + index; }
+
+            DateTime cachedToday;
+            int cachedMonthKey = int.MinValue;
+            bool cachedEn;
+            string cachedTodayText, cachedMonthText;
+            readonly string[] cachedDow = new string[7];
+            readonly string[] cachedDayIds = new string[42];
 
             protected override bool KeepAlive { get { return true; } }
 
@@ -226,13 +243,7 @@ namespace Deskmate
 
             void DrawLogo(Image img, RectangleF r)
             {
-                if (p.Alpha >= 0.995f) { g.DrawImage(img, r); return; }
-                using (var ia = new ImageAttributes())
-                {
-                    ia.SetColorMatrix(new ColorMatrix { Matrix33 = p.Alpha });
-                    var pts = new[] { new PointF(r.X, r.Y), new PointF(r.Right, r.Y), new PointF(r.X, r.Bottom) };
-                    g.DrawImage(img, pts, new RectangleF(0, 0, img.Width, img.Height), GraphicsUnit.Pixel, ia);
-                }
+                p.DrawImageAlpha(img, r);
             }
 
             void DrawRowFace(NotifItem item, RectangleF row, bool showTime)
@@ -243,8 +254,8 @@ namespace Deskmate
                 else
                 {
                     p.FillRound(logo, 9, p.T.FillHover);
-                    string name = item.AppName.Length > 0 ? item.AppName : "?";
-                    p.TextCenter(name.Substring(0, 1).ToUpperInvariant(), Ink.Semi(13f), p.T.Text, logo.X + 16, cy);
+                    char ch = item.AppName.Length > 0 ? char.ToUpperInvariant(item.AppName[0]) : '?';
+                    p.TextCenter(Ink.Str(ch), Ink.Semi(13f), p.T.Text, logo.X + 16, cy);
                 }
                 float tx = row.X + 52;
                 p.NotifText(isle.NotifTitle(item), Ink.Semi(12.5f), p.T.Text, tx, cy - 9, row.Right - tx - 74, StringAlignment.Near);
@@ -393,9 +404,10 @@ namespace Deskmate
                 if (shifts.Count > 0) g.SetClip(area, CombineMode.Intersect);
                 for (int i = 0; i < rows && first + i < list.Count; i++)
                 {
-                    var item = list[first + i];
+                    int idx = first + i;
+                    var item = list[idx];
                     var row = new RectangleF(Pad - 8, 46 + i * RowH + ShiftOf(item.Id, now), W - Pad * 2 + 16, RowH - 4);
-                    string id = "n" + (first + i), del = "x" + (first + i);
+                    string id = NotifId(idx), del = DelId(idx);
                     bool hover = hotId == id || hotId == del;
                     Hit(row, id);
                     if (hover) p.FillRound(row, 14, pressId == id ? p.T.FillPressed : p.T.Fill);
@@ -427,10 +439,34 @@ namespace Deskmate
                 var ci = Fmt.Id;
                 var today = DateTime.Today;
                 var shown = new DateTime(today.Year, today.Month, 1).AddMonths(month);
-                p.Text(today.ToString("dddd, d MMMM", ci), Ink.Semi(15f), p.T.Text, Pad + 4, top + 24, W - Pad * 2, StringAlignment.Near);
+                var dayOne = CultureInfo.CurrentCulture.DateTimeFormat.FirstDayOfWeek;
+                bool langEn = Lang.English;
+                if (cachedToday != today || cachedEn != langEn)
+                {
+                    cachedToday = today;
+                    cachedTodayText = today.ToString("dddd, d MMMM", ci);
+                    for (int c = 0; c < 7; c++)
+                    {
+                        var dow = (DayOfWeek)(((int)dayOne + c) % 7);
+                        cachedDow[c] = ci.DateTimeFormat.GetShortestDayName(dow);
+                    }
+                }
+                int monthKey = (shown.Year * 12 + shown.Month) * 8 + (int)dayOne;
+                int lead = ((int)shown.DayOfWeek - (int)dayOne + 7) % 7;
+                var day = shown.AddDays(-lead);
+                if (cachedMonthKey != monthKey || cachedEn != langEn)
+                {
+                    cachedMonthKey = monthKey;
+                    cachedEn = langEn;
+                    cachedMonthText = shown.ToString("MMMM yyyy", ci);
+                    var dIt = day;
+                    for (int i = 0; i < 42; i++, dIt = dIt.AddDays(1))
+                        cachedDayIds[i] = "d" + (dIt.Year * 10000 + dIt.Month * 100 + dIt.Day);
+                }
+                p.Text(cachedTodayText, Ink.Semi(15f), p.T.Text, Pad + 4, top + 24, W - Pad * 2, StringAlignment.Near);
                 if (month != 0)
                 {
-                    string mText = shown.ToString("MMMM yyyy", ci);
+                    string mText = cachedMonthText;
                     float mw = p.Measure(mText, Ink.Small(12.5f)) + 12;
                     var tb = new RectangleF(Pad, top + 42, mw, 24);
                     Hit(tb, "today");
@@ -441,26 +477,21 @@ namespace Deskmate
                 }
                 else
                 {
-                    p.Text(shown.ToString("MMMM yyyy", ci), Ink.Small(12.5f), p.T.Sub, Pad + 4, top + 54, 200, StringAlignment.Near);
+                    p.Text(cachedMonthText, Ink.Small(12.5f), p.T.Sub, Pad + 4, top + 54, 200, StringAlignment.Near);
                 }
                 Button(new RectangleF(W - Pad - 34, top + 38, 32, 32), "next", (char)0xE76C, Lang.T("Bulan berikutnya"));
                 Button(new RectangleF(W - Pad - 70, top + 38, 32, 32), "prev", (char)0xE76B, Lang.T("Bulan sebelumnya"));
-                var dayOne = CultureInfo.CurrentCulture.DateTimeFormat.FirstDayOfWeek;
                 float x0 = (W - 7 * Cell) / 2, y = top + 88;
                 for (int c = 0; c < 7; c++)
-                {
-                    var dow = (DayOfWeek)(((int)dayOne + c) % 7);
-                    p.TextCenter(ci.DateTimeFormat.GetShortestDayName(dow), Ink.Small(11f), p.T.Sub, x0 + c * Cell + Cell / 2, y);
-                }
+                    p.TextCenter(cachedDow[c], Ink.Small(11f), p.T.Sub, x0 + c * Cell + Cell / 2, y);
                 y += 16;
-                int lead = ((int)shown.DayOfWeek - (int)dayOne + 7) % 7;
-                var day = shown.AddDays(-lead);
+                int cellIdx = 0;
                 for (int r = 0; r < 6; r++)
-                    for (int c = 0; c < 7; c++, day = day.AddDays(1))
+                    for (int c = 0; c < 7; c++, day = day.AddDays(1), cellIdx++)
                     {
                         float cx = x0 + c * Cell + Cell / 2, cy = y + r * CellH + CellH / 2;
                         bool inMonth = day.Month == shown.Month, isToday = day == today;
-                        string did = "d" + (day.Year * 10000 + day.Month * 100 + day.Day);
+                        string did = cachedDayIds[cellIdx];
                         Hit(new RectangleF(cx - 16, cy - 16, 32, 32), did);
                         bool ddown = Down(did), dhot = hotId == did;
                         float dcy = ddown ? cy + 0.75f : cy;

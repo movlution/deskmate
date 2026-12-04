@@ -81,12 +81,14 @@ namespace Deskmate
             string secondLine = NotifSource.Sign(second.Id, second.AppId, second.Tag);
 
             NotifSource.Dismiss(new[] { first });
+            NotifSource.FlushDismissWrites();
             Require(Array.IndexOf(File.ReadAllLines(path), firstLine) >= 0, "the first dismissal creates the file");
 
             Directory.CreateDirectory(temp);
             try
             {
                 NotifSource.Dismiss(new[] { second });
+                NotifSource.FlushDismissWrites();
                 Require(NotifSource.IsDismissed(second.Id, second.AppId, second.Tag), "a failed write still hides the notification in this session");
                 var previous = File.ReadAllLines(path);
                 Require(Array.IndexOf(previous, firstLine) >= 0 && Array.IndexOf(previous, secondLine) < 0, "a failed write preserves the committed file");
@@ -94,6 +96,7 @@ namespace Deskmate
             finally { Directory.Delete(temp); }
 
             NotifSource.Dismiss(new[] { second });
+            NotifSource.FlushDismissWrites();
             var lines = File.ReadAllLines(path);
             Require(Array.IndexOf(lines, firstLine) >= 0 && Array.IndexOf(lines, secondLine) >= 0, "retry writes both old and new dismissals");
             Require(!File.Exists(temp), "the committed write leaves no temporary file");

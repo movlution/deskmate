@@ -434,6 +434,8 @@ namespace Deskmate
             FlushComboStats();
             if (RapatOn) AbortRapat();
             FlushFocusStats();
+            // Cleared notifications are written in the background; the last clear must reach disk
+            NotifSource.FlushDismissWrites(2000);
             if (islandBackdrop != null) { islandBackdrop.Dispose(); islandBackdrop = null; }
             if (cachedBackdropPath != null) { cachedBackdropPath.Dispose(); cachedBackdropPath = null; }
             DisposeControls();

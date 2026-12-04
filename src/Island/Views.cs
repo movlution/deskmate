@@ -305,7 +305,7 @@ namespace Deskmate
                 bg.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
                 bg.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
                 bg.ScaleTransform(scale, scale);
-                using (var bp = new Painter { G = bg }) bp.Image(src, new RectangleF(0, 0, size, size), radius);
+                using (var bp = new Painter { G = bg }) bp.Image(src, new RectangleF(0, 0, size, size), radius, false);
             }
             return baked;
         }
