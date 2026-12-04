@@ -2,6 +2,7 @@
 // Load Deskmate.dll without launching it, then call Deskmate.NotificationEmojiCheck.Run().
 using System;
 using System.Drawing;
+using System.Runtime.ExceptionServices;
 
 namespace Deskmate
 {
@@ -53,8 +54,61 @@ namespace Deskmate
                 for (int y = 0; y < image.Height; y++)
                     for (int x = 0; x < image.Width; x++) painted |= image.GetPixel(x, y).A != 0;
                 Check(painted, "Emoji produces visible pixels");
+
+                // Degenerate transforms and ZWNJ+ZWJ sequences must never throw out of paint
+                g.ScaleTransform(1e-10f, 1e-10f);
+                p.NotifText("Discord " + string.Join(" ", emojis) + " message", font, Color.White, 50, 35, 180, StringAlignment.Near);
+                p.NotifText("Plain text under near-zero scale", font, Color.White, 50, 35, 180, StringAlignment.Near);
+                g.ResetTransform();
+                g.ScaleTransform(1e10f, 1e10f);
+                p.NotifText("Huge scale \U0001F3A4", font, Color.White, 20, 35, 180, StringAlignment.Near);
+                p.NotifText("Huge scale plain", font, Color.White, 20, 35, 180, StringAlignment.Near);
+                g.ResetTransform();
+
+                Ink.Init();
+                using (new Ink.LayoutText(true))
+                {
+                    p.NotifText("a\u200C\u200Db \U0001F3A4", Ink.Callout, Color.White, 20, 35, 180, StringAlignment.Near);
+                    p.NotifText("a\u200C\u200Db", Ink.Caption, Color.White, 20, 35, 180, StringAlignment.Near);
+
+                    // A line GDI+ refuses is laid out once without its joiners, not refused again on every frame
+                    int thrown = 0;
+                    EventHandler<FirstChanceExceptionEventArgs> count = (o, e) => thrown++;
+                    AppDomain.CurrentDomain.FirstChanceException += count;
+                    try
+                    {
+                        for (int i = 0; i < 20; i++)
+                        {
+                            p.NotifText("a\u200C\u200Db \U0001F3A4", Ink.Callout, Color.White, 20, 35, 180, StringAlignment.Near);
+                            p.NotifText("a\u200C\u200Db", Ink.Caption, Color.White, 20, 35, 180, StringAlignment.Near);
+                        }
+                    }
+                    finally { AppDomain.CurrentDomain.FirstChanceException -= count; }
+                    Check(thrown == 0, "Refused joiner lines throw on every frame, got " + thrown);
+                }
+
+                // Steady-state NotifText allocates ~0 bytes after warm-up
+                const string plainSample = "Meeting reminder in room 4B at 09:30 AM tomorrow morning with team";
+                string emojiSample = "Discord " + string.Join(" ", emojis) + " message trimmed at narrow width";
+                p.Shadow = false;
+                for (int i = 0; i < 16; i++)
+                {
+                    p.NotifText(plainSample, font, Color.White, 20, 35, 220, StringAlignment.Near);
+                    p.NotifText(emojiSample, font, Color.White, 20, 35, 120, StringAlignment.Near);
+                }
+                long plainBefore = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < 500; i++)
+                    p.NotifText(plainSample, font, Color.White, 20, 35, 220, StringAlignment.Near);
+                long plainPerCall = (GC.GetAllocatedBytesForCurrentThread() - plainBefore) / 500;
+                Check(plainPerCall <= 32, "Steady-state plain NotifText allocates ~0 bytes, got " + plainPerCall);
+
+                long emojiBefore = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < 500; i++)
+                    p.NotifText(emojiSample, font, Color.White, 20, 35, 120, StringAlignment.Near);
+                long emojiPerCall = (GC.GetAllocatedBytesForCurrentThread() - emojiBefore) / 500;
+                Check(emojiPerCall <= 128, "Steady-state emoji NotifText allocates near-zero bytes (G.Save only), got " + emojiPerCall);
             }
-            return "PASS: emoji boundaries, sanitizer, clipping, alignment and offscreen rendering";
+            return "PASS: emoji boundaries, sanitizer, clipping, alignment, degenerate safety, and steady-state cache";
         }
     }
 }

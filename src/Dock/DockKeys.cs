@@ -5,6 +5,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace Deskmate
@@ -22,30 +23,29 @@ namespace Deskmate
         uint hookId, helpId;
         IntPtr hook;
         HookProc proc;
-        volatile bool winDown, externalWin, raycastUsesWin = true, otherExternalWin, lastLoggedExternalWin;
-        readonly object extGate = new object();
+        volatile bool stopping, externalWinActive;
+        bool raycastUsesWin = true, otherExternalWin;
         IntPtr extProc, extHwnd;
         uint trackedPid;
         readonly HashSet<uint> seenPids = new HashSet<uint>();
-        bool used, passed;
-        int eaten;
-        long winUpTicks, keyTicks;
+        readonly WinGesture gesture = new WinGesture();
+        readonly OwnedReleases ownedReleases = new OwnedReleases();
+        volatile HashSet<uint> bypassPids = new HashSet<uint>();
+        IntPtr bypassForeground;
 
         // Helper thread: focus keeper, Start watcher, log
         Keeper keeper;
-        IntPtr desk, watch, lastFront;
+        IntPtr desk, foregroundWatch, shownWatch, uncloakedWatch, createdWatch;
         Native.WinEventProc watchProc;
-        bool kept, parked, handedBack;
-        string where = "";
+        bool parked, handedBack;
 
-        // Shell surfaces where Windows drops simulated keys
-        static readonly string[] ShellHosts = { "ShellExperienceHost", "StartMenuExperienceHost", "SearchHost", "ShellHost", "LockApp" };
         static readonly string[] BypassProcs = { "mstsc", "vmconnect", "vmware-view", "VirtualBoxVM" };
 
         const int VkLWin = 0x5B, VkRWin = 0x5C, VkEsc = 0x1B, VkShift = 0x10, VkCtrl = 0x11, VkAlt = 0x12;
         // Unassigned key; hides lone Win
         const ushort Mask = 0xE8;
-        const int KeepMsg = 0x8001, WinUpMsg = 0x8002, RehookMsg = 0x8003, UnkeepTimer = 1, ParkTimer = 2, CheckTimer = 3;
+        const int ActionMsg = 0x8001, RefreshMsg = 0x8002, RehookMsg = 0x8003, ParkTimer = 2, CheckTimer = 3;
+        const uint ForegroundEvent = 3, CreatedEvent = 0x8000, ShownEvent = 0x8002, UncloakedEvent = 0x8018;
         // Marks the keys we send ourselves
         static readonly IntPtr Mine = (IntPtr)0x54455049;
 
@@ -95,6 +95,9 @@ namespace Deskmate
         [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, int cmd);
         [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc fn, IntPtr l);
         [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
+        [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr h, int cmd);
+        [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
+        [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int value, int size);
         [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int index);
         [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h, int index, int value);
         const int NoActivate = 0x08000000;
@@ -106,8 +109,6 @@ namespace Deskmate
         [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref GuiInfo info);
         [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageName(IntPtr p, int flags, StringBuilder path, ref int size);
-        [DllImport("advapi32.dll")] static extern bool OpenProcessToken(IntPtr p, uint access, out IntPtr token);
-        [DllImport("advapi32.dll")] static extern bool GetTokenInformation(IntPtr token, int cls, out int value, int len, out int ret);
         [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
         [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(IntPtr h, uint ms);
         [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
@@ -173,36 +174,57 @@ namespace Deskmate
                 helpId = GetCurrentThreadId();
                 try { keeper = new Keeper { Due = OnTimer, Key = OnKeeperKey }; }
                 catch (Exception ex) { Log.Write("start key: keeper " + ex.Message); }
+                var foreground = GetForegroundWindow();
+                UpdateBypass(foreground, ProcessName(foreground));
                 RefreshExternalWin(true);
-                if (keeper != null) keeper.Later(CheckTimer, 3000);
-                // Windows Start appears: Deskmate's replaces it
-                watchProc = OnForeground;
-                watch = SetWinEventHook(3, 3, IntPtr.Zero, watchProc, 0, 0, 0);
-                if (keeper != null && IsDesktop(GetForegroundWindow()) && !IsExternalWinActive()) keeper.Later(ParkTimer, 350);
+                watchProc = OnShellEvent;
+                foregroundWatch = Watch(ForegroundEvent);
+                createdWatch = Watch(CreatedEvent);
+                shownWatch = Watch(ShownEvent);
+                uncloakedWatch = Watch(UncloakedEvent);
+                if (keeper != null && IsDesktop(foreground) && !externalWinActive) keeper.Later(ParkTimer, 350);
             }, OnHelpMessage, delegate
             {
-                if (watch != IntPtr.Zero) UnhookWinEvent(watch);
-                watch = IntPtr.Zero;
+                if (foregroundWatch != IntPtr.Zero) UnhookWinEvent(foregroundWatch);
+                if (createdWatch != IntPtr.Zero) UnhookWinEvent(createdWatch);
+                if (shownWatch != IntPtr.Zero) UnhookWinEvent(shownWatch);
+                if (uncloakedWatch != IntPtr.Zero) UnhookWinEvent(uncloakedWatch);
                 ClearTrackedExternal();
                 // Leave the desktop as it was
                 if (keeper != null && GetForegroundWindow() == keeper.Handle && IsWindow(desk)) SetForegroundWindow(desk);
                 if (keeper != null) keeper.DestroyHandle();
+                keeper = null;
             });
             hookThread = Loop("start key", delegate
             {
                 hookId = GetCurrentThreadId();
                 proc = OnKey;
                 Hook();
-            }, delegate (Native.MSG m) { if (m.message == RehookMsg) Hook(); }, delegate
+            }, delegate (Native.MSG m)
+            {
+                if (m.message == RehookMsg && !Held(VkLWin) && !Held(VkRWin))
+                {
+                    gesture.Reset();
+                    Hook();
+                }
+            }, delegate
             {
                 if (hook != IntPtr.Zero) UnhookWindowsHookEx(hook);
                 hook = IntPtr.Zero;
             });
         }
 
+        IntPtr Watch(uint kind)
+        {
+            IntPtr handle = SetWinEventHook(kind, kind, IntPtr.Zero, watchProc, 0, 0, 0);
+            if (handle == IntPtr.Zero) Log.Write("start key: could not watch shell event " + kind);
+            return handle;
+        }
+
         public void Stop()
         {
             if (hookThread == null) return;
+            stopping = true;
             PostThreadMessage(hookId, 0x12, IntPtr.Zero, IntPtr.Zero);
             PostThreadMessage(helpId, 0x12, IntPtr.Zero, IntPtr.Zero);
             hookThread.Join(1000);
@@ -211,23 +233,26 @@ namespace Deskmate
         }
 
         // A thread with its own message loop
-        static Thread Loop(string name, Action begin, Action<Native.MSG> own, Action end)
+        Thread Loop(string name, Action begin, Action<Native.MSG> own, Action end)
         {
-            var ready = new ManualResetEvent(false);
+            var ready = new TaskCompletionSource();
             var t = new Thread(delegate ()
             {
-                begin();
-                ready.Set();
-                Native.MSG m;
-                while (GetMessage(out m, IntPtr.Zero, 0, 0) > 0)
+                Native.PeekMessage(out _, IntPtr.Zero, 0, 0, 0);
+                try
                 {
-                    if (m.hwnd == IntPtr.Zero && m.message >= 0x8000) own(m);
-                    else DispatchMessage(ref m);
+                    begin();
+                    ready.SetResult();
+                    while (!stopping && GetMessage(out var m, IntPtr.Zero, 0, 0) > 0)
+                    {
+                        if (m.hwnd == IntPtr.Zero && m.message >= 0x8000) own(m);
+                        else DispatchMessage(ref m);
+                    }
                 }
-                end();
+                finally { end(); }
             }) { IsBackground = true, Name = name };
             t.Start();
-            ready.WaitOne(2000);
+            ready.Task.Wait(2000);
             return t;
         }
 
@@ -240,97 +265,116 @@ namespace Deskmate
 
         IntPtr OnKey(int code, IntPtr msg, IntPtr info)
         {
-            if (code < 0) return CallNextHookEx(hook, code, msg, info);
-            var k = (KeyInfo)Marshal.PtrToStructure(info, typeof(KeyInfo));
+            if (code < 0 || stopping) return CallNextHookEx(hook, code, msg, info);
+            var k = Marshal.PtrToStructure<KeyInfo>(info);
             int m = msg.ToInt32();
-            bool down = m == 0x100 || m == 0x104, up = m == 0x101 || m == 0x105;
+            bool down = m == 0x100 || m == 0x104;
             bool win = k.Vk == VkLWin || k.Vk == VkRWin;
             if (k.Extra == Mine) return CallNextHookEx(hook, code, msg, info);
-            Interlocked.Exchange(ref keyTicks, DateTime.UtcNow.Ticks);
-            // Held key repeating: already handled
-            if (down && eaten != 0 && k.Vk == eaten) return (IntPtr)1;
-            if (win && down)
+            // Win-up can land on a different input desktop after Win+L.
+            if (win && down && gesture.WinHeld) gesture.SyncWinKeys(Held(VkLWin), Held(VkRWin));
+            bool startCandidate = down && (win || k.Vk == VkEsc) && !gesture.WinHeld;
+            bool bypass = startCandidate && (externalWinActive || IsBypassedForeground());
+            if (startCandidate) PostThreadMessage(helpId, RefreshMsg, IntPtr.Zero, IntPtr.Zero);
+            bool checkModifiers = down && (startCandidate || gesture.WinHeld);
+            bool ctrl = checkModifiers && Held(VkCtrl);
+            bool otherModifier = checkModifiers && (Held(VkShift) || Held(VkAlt));
+            bool mouse = win && !down && (Held(0x01) || Held(0x02) || Held(0x04));
+            bool consume = gesture.Handle(k.Vk, down, bypass, ctrl, otherModifier, mouse, out uint action, out bool mask);
+            if (mask)
             {
-                if (!winDown)
-                {
-                    winDown = true;
-                    bool modHeld = Held(VkShift) || Held(VkCtrl) || Held(VkAlt);
-                    bool ext = IsExternalWinActive() || IsBypassedForeground();
-                    externalWin = ext;
-                    if (ext || modHeld)
-                    {
-                        used = modHeld;
-                        passed = true;
-                    }
-                    else
-                    {
-                        used = passed = false;
-                        PostThreadMessage(helpId, KeepMsg, IntPtr.Zero, IntPtr.Zero);
-                    }
-                }
+                ownedReleases.Remember(k.Time);
+                // Queue the mask and replacement release in order. If injection is blocked,
+                // let the physical release through so Win cannot stay logically down.
+                consume = MaskRelease((ushort)k.Vk);
             }
-            else if (win && up && winDown)
+            if (action != 0) PostThreadMessage(helpId, ActionMsg, (IntPtr)action, IntPtr.Zero);
+            return consume ? (IntPtr)1 : CallNextHookEx(hook, code, msg, info);
+        }
+
+        internal sealed class WinGesture
+        {
+            int held;
+            bool bypass, used, passed;
+            // One bit for each captured letter plus Escape.
+            uint eaten;
+
+            public bool WinHeld => held != 0;
+
+            public void SyncWinKeys(bool left, bool right)
             {
-                winDown = false;
-                if (Held(0x01) || Held(0x02) || Held(0x04))
+                held &= (left ? 1 : 0) | (right ? 2 : 0);
+            }
+
+            public void Reset()
+            {
+                held = 0;
+                eaten = 0;
+            }
+
+            public bool Handle(uint vk, bool down, bool yield, bool ctrl, bool otherModifier, bool mouse, out uint action, out bool mask)
+            {
+                action = 0;
+                mask = false;
+                uint bit = vk == VkEsc ? 1u << 26 : vk >= 'A' && vk <= 'Z' ? 1u << (int)(vk - 'A') : 0;
+                if ((eaten & bit) != 0)
+                {
+                    if (!down) eaten &= ~bit;
+                    return true;
+                }
+                int win = vk == VkLWin ? 1 : vk == VkRWin ? 2 : 0;
+                if (win != 0)
+                {
+                    if (down)
+                    {
+                        if (held == 0)
+                        {
+                            bypass = yield;
+                            used = passed = ctrl || otherModifier;
+                        }
+                        else if ((held & win) == 0) used = true;
+                        held |= win;
+                    }
+                    else if ((held & win) != 0)
+                    {
+                        held &= ~win;
+                        if (mouse) used = passed = true;
+                        mask = !bypass && !passed;
+                        if (mask && !used) action = VkEsc;
+                    }
+                    return false;
+                }
+                if (!down) return false;
+                if (WinHeld)
                 {
                     used = true;
-                    passed = true;
+                    if (bypass || ctrl || otherModifier || Letter(vk) == null)
+                    {
+                        passed = true;
+                        return false;
+                    }
                 }
-                // Mask first; release always passes through
-                if (!passed && !externalWin) Tap(Mask);
-                if (!used && !externalWin) Raise("start");
-                if (!externalWin)
-                {
-                    Interlocked.Exchange(ref winUpTicks, DateTime.UtcNow.Ticks);
-                    PostThreadMessage(helpId, WinUpMsg, IntPtr.Zero, IntPtr.Zero);
-                }
+                else if (vk != VkEsc || yield || !ctrl || otherModifier) return false;
+                eaten |= bit;
+                action = vk;
+                return true;
             }
-            else if (winDown && down)
-            {
-                used = true;
-                // Plain Win+letter only; Win+Shift+S stays
-                string what = externalWin || Held(VkShift) || Held(VkCtrl) || Held(VkAlt) ? null : Letter(k.Vk);
-                if (what != null)
-                {
-                    eaten = (int)k.Vk;
-                    Raise(what);
-                    return (IntPtr)1;
-                }
-                passed = true;
-            }
-            else if (!winDown && down && k.Vk == VkEsc && Held(VkCtrl) && !Held(VkShift) && !Held(VkAlt))
-            {
-                if (!IsExternalWinActive() && !IsBypassedForeground())
-                {
-                    eaten = VkEsc;
-                    Raise("start");
-                    return (IntPtr)1;
-                }
-            }
-            else if (eaten != 0 && up && k.Vk == eaten)
-            {
-                eaten = 0;
-                return (IntPtr)1;
-            }
-            return CallNextHookEx(hook, code, msg, info);
         }
 
         void OnHelpMessage(Native.MSG m)
         {
-            if (m.message == KeepMsg) Keep();
-            else if (m.message == WinUpMsg && kept) keeper.Later(UnkeepTimer, 600);
+            if (m.message == ActionMsg)
+            {
+                uint action = (uint)m.wParam.ToInt64();
+                Raise(action == VkEsc ? "start" : Letter(action));
+            }
+            else if (m.message == RefreshMsg && keeper != null) keeper.Later(CheckTimer, 100);
         }
 
         void OnTimer(int id)
         {
-            if (id == UnkeepTimer) Unkeep();
-            else if (id == ParkTimer) Park();
-            else if (id == CheckTimer)
-            {
-                RefreshExternalWin(false);
-                if (keeper != null) keeper.Later(CheckTimer, 3000);
-            }
+            if (id == ParkTimer) Park();
+            else if (id == CheckTimer) RefreshExternalWin(false);
         }
 
         static bool IsDesktop(IntPtr h)
@@ -350,7 +394,7 @@ namespace Deskmate
             uint pid, tid = Native.GetWindowThreadProcessId(fg, out pid);
             var gi = new GuiInfo { Size = Marshal.SizeOf(typeof(GuiInfo)) };
             bool busy = GetGUIThreadInfo(tid, ref gi) && ((gi.Flags & 0x1E) != 0 || gi.Capture != IntPtr.Zero || gi.Caret != IntPtr.Zero);
-            if (busy || Held(0x01) || Held(0x02)) { keeper.Later(ParkTimer, 500); return; }
+            if (busy || Held(0x01) || Held(0x02)) return;
             desk = fg;
             keeper.Take();
             parked = GetForegroundWindow() == keeper.Handle;
@@ -381,18 +425,6 @@ namespace Deskmate
             return list != IntPtr.Zero ? list : top;
         }
 
-        // Shell surfaces that drop simulated keys
-        bool Shielded(IntPtr h)
-        {
-            if (h == IntPtr.Zero) { where = "none"; return true; }
-            string cls = ClassOf(h), exe = ProcessName(h);
-            where = exe + "/" + cls;
-            if (h == GetShellWindow()) return true;
-            if (string.Equals(exe, "explorer", StringComparison.OrdinalIgnoreCase)) return cls != "CabinetWClass" && cls != "#32770";
-            foreach (var s in ShellHosts) if (string.Equals(exe, s, StringComparison.OrdinalIgnoreCase)) return true;
-            return false;
-        }
-
         static string ClassOf(IntPtr h)
         {
             var c = new StringBuilder(64);
@@ -402,6 +434,7 @@ namespace Deskmate
 
         static string ProcessName(IntPtr h)
         {
+            if (h == IntPtr.Zero) return "";
             uint pid;
             Native.GetWindowThreadProcessId(h, out pid);
             IntPtr p = OpenProcess(0x1000, false, pid);
@@ -415,58 +448,34 @@ namespace Deskmate
             finally { CloseHandle(p); }
         }
 
-        // Admin windows hide their keys from Deskmate
-        static bool Elevated(IntPtr h)
+        void OnShellEvent(IntPtr h, uint ev, IntPtr hwnd, int obj, int child, uint thread, uint time)
         {
-            uint pid;
-            Native.GetWindowThreadProcessId(h, out pid);
-            IntPtr p = OpenProcess(0x1000, false, pid), token;
-            if (p == IntPtr.Zero) return false;
-            try
+            if (stopping || obj != 0 || child != 0 || hwnd == IntPtr.Zero) return;
+            bool foreground = ev == ForegroundEvent;
+            if (!foreground && GetAncestor(hwnd, 2) != hwnd) return;
+            if (ev == CreatedEvent)
             {
-                if (!OpenProcessToken(p, 0x8, out token)) return true;
-                int on, ret;
-                bool ok = GetTokenInformation(token, 20, out on, 4, out ret);
-                CloseHandle(token);
-                return ok && on != 0;
+                QueueDiscovery(hwnd);
+                return;
             }
-            finally { CloseHandle(p); }
-        }
-
-        static double Since(ref long ticks)
-        {
-            long t = Interlocked.Read(ref ticks);
-            return t == 0 ? double.PositiveInfinity : (DateTime.UtcNow.Ticks - t) / (double)TimeSpan.TicksPerSecond;
-        }
-
-        void Keep()
-        {
-            // Already released, or already holding
-            if (!winDown || kept || parked || keeper == null) return;
-            desk = GetForegroundWindow();
-            if (!Shielded(desk)) return;
-            keeper.Take();
-            kept = true;
-        }
-
-        void OnForeground(IntPtr h, uint ev, IntPtr hwnd, int obj, int child, uint thread, uint time)
-        {
-            if (obj != 0 || hwnd == IntPtr.Zero) return;
             if (keeper != null && hwnd == keeper.Handle)
             {
-                if (IsDesktop(desk)) parked = true;
+                if (foreground && GetForegroundWindow() == hwnd && IsDesktop(desk)) parked = true;
                 return;
             }
             string exe = ProcessName(hwnd);
-            if (string.Equals(exe, "StartMenuExperienceHost", StringComparison.OrdinalIgnoreCase) || string.Equals(exe, "SearchHost", StringComparison.OrdinalIgnoreCase))
+            bool start = string.Equals(exe, "StartMenuExperienceHost", StringComparison.OrdinalIgnoreCase);
+            bool search = foreground && string.Equals(exe, "SearchHost", StringComparison.OrdinalIgnoreCase);
+            if (start || search)
             {
-                if (!IsExternalWinActive()) StartCameUp();
+                if (Volatile.Read(ref bypassForeground) == IntPtr.Zero && !IsBypassedForeground() && !IsExternalWinActive() && IsWindowVisible(hwnd)
+                    && !(DwmGetWindowAttribute(hwnd, 14, out int cloaked, sizeof(int)) == 0 && cloaked != 0))
+                    StartCameUp(hwnd, time, start);
                 return;
             }
-            uint fgPid;
-            Native.GetWindowThreadProcessId(hwnd, out fgPid);
-            if (fgPid != 0 && seenPids.Add(fgPid) && keeper != null) keeper.Later(CheckTimer, 100);
-            lastFront = hwnd;
+            QueueDiscovery(hwnd);
+            if (!foreground || GetForegroundWindow() != hwnd) return;
+            UpdateBypass(hwnd, exe);
             parked = false;
             if (IsDesktop(hwnd))
             {
@@ -475,39 +484,48 @@ namespace Deskmate
             else
             {
                 handedBack = false;
-                if (keeper != null && !kept) keeper.Rest();
+                if (keeper != null) keeper.Rest();
             }
         }
 
-        // Windows Start came up: steal focus so it closes, then open Deskmate's
-        void StartCameUp()
+        void QueueDiscovery(IntPtr hwnd)
         {
-            if (keeper != null)
+            Native.GetWindowThreadProcessId(hwnd, out uint pid);
+            if (seenPids.Count >= 512) seenPids.Clear();
+            if (pid != 0 && seenPids.Add(pid) && keeper != null) keeper.Later(CheckTimer, 100);
+        }
+
+        internal sealed class OwnedReleases
+        {
+            readonly long[] times = new long[16];
+            int next;
+
+            public OwnedReleases() { Array.Fill(times, -1); }
+
+            public void Remember(uint time)
             {
-                if (!kept) desk = lastFront;
-                keeper.Take();
-                kept = true;
-                keeper.Later(UnkeepTimer, 800);
+                Volatile.Write(ref times[next], time);
+                next = (next + 1) % times.Length;
             }
-            Raise("search");
-            bool keyed = Since(ref winUpTicks) < 1.5;
-            string front = lastFront == IntPtr.Zero ? "none" : ProcessName(lastFront) + "/" + ClassOf(lastFront) + (Elevated(lastFront) ? " (admin)" : "");
-            double quiet = Since(ref keyTicks);
-            Log.Write("start key: Windows Start came up; front " + front + (keyed ? ", hook saw Win" : ", hook missed Win")
-                      + ", last key " + (double.IsInfinity(quiet) ? "never" : (int)quiet + "s ago"));
-            // Hook missed it: reinstall
-            if (!keyed) PostThreadMessage(hookId, RehookMsg, IntPtr.Zero, IntPtr.Zero);
+
+            public bool Includes(uint time)
+            {
+                for (int i = 0; i < times.Length; i++)
+                {
+                    long release = Volatile.Read(ref times[i]);
+                    if (release >= 0 && unchecked(time - (uint)release) <= 500) return true;
+                }
+                return false;
+            }
         }
 
-        void Unkeep()
+        void StartCameUp(IntPtr hwnd, uint time, bool start)
         {
-            if (!kept) return;
-            kept = false;
-            if (GetForegroundWindow() != keeper.Handle) { if (!parked) keeper.Rest(); return; }
-            // Focus unused: the desktop stays parked, anything else gets it back
-            if (IsDesktop(desk)) { parked = true; return; }
-            if (IsWindow(desk)) SetForegroundWindow(desk);
-            keeper.Rest();
+            // A shown/uncloaked Start can cover the card without ever owning the foreground.
+            if (!ShowWindowAsync(hwnd, 0)) Log.Write("start key: could not queue native Start dismissal");
+            bool keyed = ownedReleases.Includes(time);
+            Raise(keyed ? "refocus-start" : "native-start");
+            if (!keyed && start) PostThreadMessage(hookId, RehookMsg, IntPtr.Zero, IntPtr.Zero);
         }
 
         static bool Held(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
@@ -526,15 +544,20 @@ namespace Deskmate
             return null;
         }
 
-        static void Tap(ushort vk)
+        static INPUT[] MaskedRelease(ushort vk)
         {
-            var keys = new[]
+            return new[]
             {
-                new INPUT { type = 1, ki = new KEYBDINPUT { wVk = vk, dwExtraInfo = Mine } },
-                new INPUT { type = 1, ki = new KEYBDINPUT { wVk = vk, dwFlags = 2, dwExtraInfo = Mine } },
+                new INPUT { type = 1, ki = new KEYBDINPUT { wVk = Mask, dwExtraInfo = Mine } },
+                new INPUT { type = 1, ki = new KEYBDINPUT { wVk = Mask, dwFlags = 2, dwExtraInfo = Mine } },
+                new INPUT { type = 1, ki = new KEYBDINPUT { wVk = vk, dwFlags = 3, dwExtraInfo = Mine } },
             };
-            SendInput(2, keys, Marshal.SizeOf(typeof(INPUT)));
         }
+
+        static readonly INPUT[] LeftRelease = MaskedRelease(VkLWin), RightRelease = MaskedRelease(VkRWin);
+        static readonly int InputSize = Marshal.SizeOf<INPUT>();
+
+        static bool MaskRelease(ushort vk) => SendInput(3, vk == VkLWin ? LeftRelease : RightRelease, InputSize) == 3;
 
         void Raise(string what)
         {
@@ -542,15 +565,23 @@ namespace Deskmate
             if (h != null) try { h(what); } catch (Exception ex) { Log.Write("start key: " + ex.Message); }
         }
 
-        static bool IsBypassedForeground()
+        bool IsBypassedForeground()
         {
             IntPtr fg = GetForegroundWindow();
             if (fg == IntPtr.Zero) return false;
-            if (ClassOf(fg) == "TscShellContainerClass") return true;
-            string exe = ProcessName(fg);
+            if (Volatile.Read(ref bypassForeground) == fg) return true;
+            var pids = bypassPids;
+            if (pids.Count == 0) return false;
+            Native.GetWindowThreadProcessId(fg, out uint pid);
+            return pids.Contains(pid);
+        }
+
+        void UpdateBypass(IntPtr fg, string exe)
+        {
+            bool bypass = ClassOf(fg) == "TscShellContainerClass";
             for (int i = 0; i < BypassProcs.Length; i++)
-                if (string.Equals(exe, BypassProcs[i], StringComparison.OrdinalIgnoreCase)) return true;
-            return false;
+                if (string.Equals(exe, BypassProcs[i], StringComparison.OrdinalIgnoreCase)) bypass = true;
+            if (GetForegroundWindow() == fg) Volatile.Write(ref bypassForeground, bypass ? fg : IntPtr.Zero);
         }
 
         static bool IsRaycastHookAlive()
@@ -569,15 +600,9 @@ namespace Deskmate
 
         bool IsTrackedExternalAlive()
         {
-            lock (extGate)
-            {
-                if (!otherExternalWin) return false;
-                if (extProc != IntPtr.Zero && WaitForSingleObject(extProc, 0) != 0x00000102)
-                    return false;
-                if (extHwnd != IntPtr.Zero && !IsWindow(extHwnd))
-                    return false;
-                return true;
-            }
+            if (!otherExternalWin) return false;
+            if (extProc != IntPtr.Zero && WaitForSingleObject(extProc, 0) != 0x00000102) return false;
+            return extHwnd == IntPtr.Zero || IsWindow(extHwnd);
         }
 
         bool IsExternalWinActive()
@@ -589,16 +614,11 @@ namespace Deskmate
 
         void ClearTrackedExternal()
         {
-            IntPtr old = IntPtr.Zero;
-            lock (extGate)
-            {
-                otherExternalWin = false;
-                trackedPid = 0;
-                extHwnd = IntPtr.Zero;
-                old = extProc;
-                extProc = IntPtr.Zero;
-            }
-            if (old != IntPtr.Zero) CloseHandle(old);
+            otherExternalWin = false;
+            trackedPid = 0;
+            extHwnd = IntPtr.Zero;
+            if (extProc != IntPtr.Zero) CloseHandle(extProc);
+            extProc = IntPtr.Zero;
         }
 
         void SetTrackedExternal(bool active, uint pid, IntPtr hwnd)
@@ -608,25 +628,16 @@ namespace Deskmate
                 ClearTrackedExternal();
                 return;
             }
-            IntPtr nextProc = IntPtr.Zero, old = IntPtr.Zero;
-            lock (extGate)
+            if (trackedPid == pid && extProc != IntPtr.Zero && WaitForSingleObject(extProc, 0) == 0x00000102)
             {
-                if (otherExternalWin && trackedPid == pid && extProc != IntPtr.Zero && WaitForSingleObject(extProc, 0) == 0x00000102)
-                {
-                    if (hwnd != IntPtr.Zero) extHwnd = hwnd;
-                    return;
-                }
-            }
-            if (pid != 0) nextProc = OpenProcess(0x00101000, false, pid);
-            lock (extGate)
-            {
-                otherExternalWin = true;
-                trackedPid = pid;
                 extHwnd = hwnd;
-                old = extProc;
-                extProc = nextProc;
+                return;
             }
-            if (old != IntPtr.Zero) CloseHandle(old);
+            ClearTrackedExternal();
+            otherExternalWin = true;
+            trackedPid = pid;
+            extHwnd = hwnd;
+            if (pid != 0) extProc = OpenProcess(0x00101000, false, pid);
         }
 
         void RefreshExternalWin(bool first)
@@ -636,14 +647,21 @@ namespace Deskmate
                 string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
                 raycastUsesWin = RaycastUsesWinKey(local);
             }
-            uint pid;
-            IntPtr hwnd;
-            bool? other = DetectOtherExternalWinKey(out pid, out hwnd);
+            var procs = RunningProcesses();
+            if (procs != null)
+            {
+                var pids = new HashSet<uint>();
+                foreach (string name in BypassProcs)
+                    if (procs.TryGetValue(name, out uint remotePid)) pids.Add(remotePid);
+                bypassPids = pids;
+            }
+            bool? other = DetectOtherExternalWinKey(procs, out uint pid, out IntPtr hwnd);
             if (other.HasValue) SetTrackedExternal(other.Value, pid, hwnd);
             bool ext = IsExternalWinActive();
-            if (ext && (kept || parked))
+            bool was = externalWinActive;
+            externalWinActive = ext;
+            if (ext && parked)
             {
-                Unkeep();
                 parked = false;
                 if (keeper != null && GetForegroundWindow() == keeper.Handle)
                 {
@@ -653,14 +671,11 @@ namespace Deskmate
             }
             if (!other.HasValue && first && !ext)
             {
-                lastLoggedExternalWin = false;
                 Log.Write("start key: external win shortcut none, using Deskmate Start");
                 return;
             }
-            if (first || ext != lastLoggedExternalWin)
+            if (first || ext != was)
             {
-                bool was = lastLoggedExternalWin;
-                lastLoggedExternalWin = ext;
                 Log.Write("start key: external win shortcut " + (ext ? "detected, yielding Win" : "none, using Deskmate Start"));
                 if (!first && was && !ext)
                 {
@@ -689,6 +704,7 @@ namespace Deskmate
                 } while (Process32NextW(snap, ref pe));
                 return map;
             }
+            catch { return null; }
             finally { CloseHandle(snap); }
         }
 
@@ -832,13 +848,12 @@ namespace Deskmate
             return true;
         }
 
-        static bool? DetectOtherExternalWinKey(out uint pid, out IntPtr hwnd)
+        static bool? DetectOtherExternalWinKey(Dictionary<string, uint> procs, out uint pid, out IntPtr hwnd)
         {
             pid = 0;
             hwnd = IntPtr.Zero;
             try
             {
-                var procs = RunningProcesses();
                 if (procs == null) return null;
 
                 string[] shells = { "OpenShellMenu", "StartAllBackCfg", "Start11", "Start11Srv", "EverythingToolbar" };

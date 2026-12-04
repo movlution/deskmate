@@ -125,12 +125,20 @@ namespace Deskmate
             void StartKeys()
             {
                 if (startKey != null) return;
-                startKey = new StartKey();
-                startKey.Pressed += what =>
+                var keys = new StartKey();
+                startKey = keys;
+                keys.Pressed += what =>
                 {
-                    try { BeginInvoke(new Action(delegate { KeyAction(what); })); } catch (Exception) { }
+                    try
+                    {
+                        BeginInvoke(new Action(delegate
+                        {
+                            if (startKey == keys) KeyAction(what);
+                        }));
+                    }
+                    catch (InvalidOperationException) { }
                 };
-                startKey.Start();
+                keys.Start();
             }
 
             // StartKey.Start waits on its helper thread. Measured from a free caller that
@@ -159,9 +167,9 @@ namespace Deskmate
 
             void StopKeys()
             {
-                if (startKey == null) return;
-                startKey.Stop();
+                var keys = startKey;
                 startKey = null;
+                if (keys != null) keys.Stop();
             }
 
             // Key from the hook to a card
@@ -170,7 +178,12 @@ namespace Deskmate
                 if (closing) return;
                 if (what == "menu") { QuickMenuAtStart(); return; }
                 if (what == "dockkeys") { KeyNav(); return; }
-                if (what == "search")
+                if (what == "refocus-start")
+                {
+                    if (sheet is StartCard) ShellApp.FocusDockApp(sheet.Handle);
+                    return;
+                }
+                if (what == "search" || what == "native-start")
                 {
                     if (sheet is StartCard) { ShellApp.Activate(sheet.Handle); return; }
                     if (sheet != null) SheetDone(sheet);

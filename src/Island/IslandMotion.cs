@@ -402,6 +402,24 @@ namespace Deskmate
         }
 
         DateTime lastMotionUtc = DateTime.UtcNow;
+        int renderFailStreak;
+        Type lastRenderErrType;
+        string lastRenderErrMsg, lastRenderErrText;
+        DateTime lastRenderErrUtc = DateTime.MinValue;
+
+        void LogRenderError(Exception ex, DateTime now)
+        {
+            var t = ex.GetType();
+            string msg = ex.Message;
+            if (lastRenderErrText == null || t != lastRenderErrType || msg != lastRenderErrMsg || (now - lastRenderErrUtc).TotalSeconds >= 60)
+            {
+                lastRenderErrType = t;
+                lastRenderErrMsg = msg;
+                lastRenderErrUtc = now;
+                lastRenderErrText = "render: " + ex;
+            }
+            Log.Write(lastRenderErrText);
+        }
 
 
         int Frame()
@@ -468,9 +486,21 @@ namespace Deskmate
             frameT = t;
             if (current == View.Prompter) prompterDrawn = PrompterKey();
             BeginHitFrame();
+            bool renderFailed = false;
             try { using (new Ink.LayoutText(true)) Render(now); }
-            catch (Exception ex) { liveRecord = false; slotCount = 0; Log.Write("render: " + ex); }
+            catch (Exception ex)
+            {
+                renderFailed = true;
+                renderFailStreak++;
+                liveRecord = false;
+                slotCount = 0;
+                liveInShell = false;
+                inSlot = false;
+                p.Alpha = 1f;
+                LogRenderError(ex, now);
+            }
             finally { AbortHitFrame(); }
+            if (!renderFailed) renderFailStreak = 0;
             // First painted frame: the startup timeline ends here
             if (!Boot.Logged) Boot.Ready();
             inRender = false;
@@ -484,7 +514,14 @@ namespace Deskmate
             CountFrame(t, (clock.Elapsed.TotalSeconds - t) * 1000);
             PilotFrame();
             DumpFrame();
-            if (Moving(now)) return Motion;
+            bool stillMoving = Moving(now);
+            // A throwing render must not keep the pacer spinning at full rate or re-entering full Render via Ambient
+            if (renderFailed)
+            {
+                if (!stillMoving || renderFailStreak >= 2) return Stopped;
+                return Motion;
+            }
+            if (stillMoving) return Motion;
             // Just settled: record live areas next
             if (!liveRecord && liveInline > 0 && LiveAllowed()) return Motion;
             wholeLive = Live(now);

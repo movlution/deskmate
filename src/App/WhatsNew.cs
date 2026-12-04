@@ -20,6 +20,15 @@ namespace Deskmate
         {
             new Note
             {
+                Version = "2.26.3",
+                Items = new[]
+                {
+                    new[] { "Start bawaan Windows tidak ikut muncul", "Menekan tombol Windows dengan cepat atau berulang kini tetap membuka Start Deskmate tanpa Start bawaan Windows ikut muncul.", "" },
+                    new[] { "Notifikasi pesan lebih ringan", "Membuka dan membersihkan pesan di island dan Dock kini lebih ringan. Pesan yang memuat karakter penyambung tak terlihat tidak lagi membuat island terus menggambar ulang.", "" },
+                },
+            },
+            new Note
+            {
                 Version = "2.26.2",
                 Items = new[]
                 {

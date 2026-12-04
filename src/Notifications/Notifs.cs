@@ -32,6 +32,7 @@ namespace Deskmate
         static readonly string[] Browsers = { "chrome", "msedge", "firefox", "brave", "opera", "vivaldi" };
         static readonly string[] ChatSites = { "whatsapp", "telegram", "discord", "slack", "messenger", "instagram", "mail.google", "outlook" };
         static readonly Dictionary<string, Bitmap> logos = new Dictionary<string, Bitmap>();
+        static readonly Dictionary<string, (long Length, long Ticks)> failedLogoFiles = new Dictionary<string, (long, long)>(StringComparer.OrdinalIgnoreCase);
         public static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Microsoft\Windows\Notifications");
 
         // WinRT only serves a process with package identity; Deskmate ships as a loose exe
@@ -67,10 +68,22 @@ namespace Deskmate
         // Packaged builds talk to the listener; loose builds read the database
         public static List<NotifItem> Read()
         {
-            var list = Packaged ? ReadWinRt() : ReadDb();
+            List<NotifItem> list;
+            if (Packaged)
+            {
+                list = ReadWinRt();
+                var liveIds = new HashSet<uint>();
+                foreach (var n in list) liveIds.Add(n.Id);
+                PruneDismissed(liveIds);
+            }
+            else
+            {
+                list = ReadDbInternal(out var liveDbIds, out bool dbOk);
+                if (dbOk) PruneDismissed(liveDbIds);
+            }
             SkipClearing(list);
             // A cleared toast stays cleared even while the database still holds it
-            return list.FindAll(n => !IsDismissed(n.Id, n.AppId, n.Tag));
+            return FilterDismissed(list);
         }
 
         public static List<NotifItem> ReadWinRt()
@@ -113,8 +126,11 @@ namespace Deskmate
         public static bool CanRemove { get { return true; } }
 
         static readonly object dismissedGate = new object();
+        static readonly object writeGate = new object();
+        static readonly ManualResetEventSlim writeIdle = new ManualResetEventSlim(true);
         static HashSet<string> dismissed;
-        static bool dismissedDirty;
+        static bool dismissedDirty, writeScheduled;
+        static long dismissedGen;
 
         static string DismissFile { get { return Path.Combine(Settings.Dir, "notif-dismissed.txt"); } }
 
@@ -146,33 +162,139 @@ namespace Deskmate
             lock (dismissedGate) return Dismissed.Contains(Sign(id, appId, tag));
         }
 
-        public static void Dismiss(IEnumerable<NotifItem> items)
+        static List<NotifItem> FilterDismissed(List<NotifItem> list)
         {
-            bool changed = false;
             lock (dismissedGate)
             {
                 var set = Dismissed;
-                foreach (var n in items) if (set.Add(Sign(n.Id, n.AppId, n.Tag))) changed = true;
-                dismissedDirty |= changed;
-                if (dismissedDirty)
-                {
-                    try
-                    {
-                        Directory.CreateDirectory(Settings.Dir);
-                        string path = DismissFile, temp = path + ".tmp";
-                        File.WriteAllLines(temp, set);
-                        File.Move(temp, path, overwrite: true);
-                        dismissedDirty = false;
-                    }
-                    catch (Exception ex) { Log.Write("notif dismissed write: " + ex.Message); }
-                }
+                if (set.Count == 0) return list;
+                return list.FindAll(n => !set.Contains(Sign(n.Id, n.AppId, n.Tag)));
             }
+        }
+
+        public static void Dismiss(IEnumerable<NotifItem> items)
+        {
+            bool changed = false;
+            bool needWrite;
+            lock (dismissedGate)
+            {
+                var set = Dismissed;
+                foreach (var n in items)
+                    if (set.Add(Sign(n.Id, n.AppId, n.Tag))) changed = true;
+                if (changed)
+                {
+                    dismissedDirty = true;
+                    dismissedGen++;
+                }
+                needWrite = dismissedDirty;
+            }
+            if (needWrite) ScheduleDismissWrite();
             if (!changed) return;
             // Action Center is best effort; the local list already dropped it
             ThreadPool.QueueUserWorkItem(delegate
             {
                 foreach (var n in items) DropFromHistory(n);
             });
+        }
+
+        static void ScheduleDismissWrite()
+        {
+            lock (writeGate)
+            {
+                if (writeScheduled) return;
+                writeScheduled = true;
+                writeIdle.Reset();
+            }
+            ThreadPool.QueueUserWorkItem(delegate { RunDismissWriter(); });
+        }
+
+        static void RunDismissWriter()
+        {
+            while (true)
+            {
+                string[] snapshot;
+                long gen;
+                lock (dismissedGate)
+                {
+                    if (!dismissedDirty || dismissed == null)
+                    {
+                        lock (writeGate)
+                        {
+                            writeScheduled = false;
+                            writeIdle.Set();
+                        }
+                        return;
+                    }
+                    gen = dismissedGen;
+                    snapshot = new string[dismissed.Count];
+                    dismissed.CopyTo(snapshot);
+                }
+
+                bool ok = false;
+                try
+                {
+                    Directory.CreateDirectory(Settings.Dir);
+                    string path = DismissFile, temp = path + ".tmp";
+                    File.WriteAllLines(temp, snapshot);
+                    File.Move(temp, path, overwrite: true);
+                    ok = true;
+                }
+                catch (Exception ex) { Log.Write("notif dismissed write: " + ex.Message); }
+
+                lock (dismissedGate)
+                {
+                    if (ok && dismissedGen == gen) dismissedDirty = false;
+                    if (!ok || !dismissedDirty)
+                    {
+                        lock (writeGate)
+                        {
+                            writeScheduled = false;
+                            writeIdle.Set();
+                        }
+                        return;
+                    }
+                }
+            }
+        }
+
+        // Waits for the pending write; a set left dirty by a failed write gets one more try first
+        internal static void FlushDismissWrites(int timeoutMs = 5000)
+        {
+            bool dirty;
+            lock (dismissedGate) dirty = dismissedDirty;
+            if (dirty) ScheduleDismissWrite();
+            writeIdle.Wait(timeoutMs);
+        }
+
+        static void PruneDismissed(HashSet<uint> liveIds)
+        {
+            if (liveIds == null) return;
+            bool changed = false;
+            lock (dismissedGate)
+            {
+                var set = Dismissed;
+                if (set.Count == 0) return;
+                List<string> stale = null;
+                foreach (var sig in set)
+                {
+                    int t1 = sig.IndexOf('\t');
+                    if (t1 <= 0) { (stale ??= new List<string>()).Add(sig); continue; }
+                    int t2 = sig.IndexOf('\t', t1 + 1);
+                    string appId = t2 > t1 ? sig.Substring(t1 + 1, t2 - t1 - 1) : sig.Substring(t1 + 1);
+                    if (appId.StartsWith("phone:", StringComparison.Ordinal)) continue;
+                    uint id;
+                    if (!uint.TryParse(sig.Substring(0, t1), out id) || !liveIds.Contains(id))
+                        (stale ??= new List<string>()).Add(sig);
+                }
+                if (stale != null)
+                {
+                    foreach (var s in stale) set.Remove(s);
+                    dismissedDirty = true;
+                    dismissedGen++;
+                    changed = true;
+                }
+            }
+            if (changed) ScheduleDismissWrite();
         }
 
         // Everything the database holds, not just what a page happens to show
@@ -275,7 +397,14 @@ namespace Deskmate
         // Direct read of wpndatabase.db: no permission, no WinRT, no hang
         public static List<NotifItem> ReadDb()
         {
+            return ReadDbInternal(out _, out _);
+        }
+
+        static List<NotifItem> ReadDbInternal(out HashSet<uint> liveDbIds, out bool dbOk)
+        {
             var list = new List<NotifItem>();
+            liveDbIds = null;
+            dbOk = false;
             IntPtr h;
             if (sqlite3_open_v2(Encoding.UTF8.GetBytes(Path.Combine(Dir, "wpndatabase.db") + "\0"), out h, 2, IntPtr.Zero) != 0)
             {
@@ -291,9 +420,10 @@ namespace Deskmate
                                    "left join NotificationHandler hh on hh.RecordId = n.HandlerId " +
                                    "where n.Type = 'toast' order by n.Id desc limit 60";
                 if (sqlite3_prepare16_v2(h, sql, -1, out stmt, IntPtr.Zero) != 0) return list;
+                int stepRc = 0;
                 try
                 {
-                    while (sqlite3_step(stmt) == 100)
+                    while ((stepRc = sqlite3_step(stmt)) == 100)
                     {
                         var item = new NotifItem { Id = (uint)sqlite3_column_int64(stmt, 0) };
                         string payload = Column16(stmt, 1);
@@ -315,6 +445,27 @@ namespace Deskmate
                     }
                 }
                 finally { sqlite3_finalize(stmt); }
+
+                if (stepRc == 101 && Dismissed.Count > 0)
+                {
+                    IntPtr idStmt;
+                    if (sqlite3_prepare16_v2(h, "select Id from Notification where Type = 'toast'", -1, out idStmt, IntPtr.Zero) == 0)
+                    {
+                        var ids = new HashSet<uint>();
+                        int idRc = 0;
+                        try
+                        {
+                            while ((idRc = sqlite3_step(idStmt)) == 100)
+                                ids.Add((uint)sqlite3_column_int64(idStmt, 0));
+                        }
+                        finally { sqlite3_finalize(idStmt); }
+                        if (idRc == 101)
+                        {
+                            liveDbIds = ids;
+                            dbOk = true;
+                        }
+                    }
+                }
             }
             finally { sqlite3_close(h); }
             list.Sort((a, b) => b.Time.CompareTo(a.Time));
@@ -367,21 +518,46 @@ namespace Deskmate
                 if (logos.TryGetValue(key, out cached)) return cached;
             }
             Bitmap logo = null;
+            long len = 0, ticks = 0;
+            bool checkedMeta = false;
             try
             {
                 var fi = new FileInfo(path);
                 // Read bytes so the file is not locked while Phone Link rewrites it
                 if (fi.Exists && fi.Length > 0 && fi.Length < 2 * 1024 * 1024)
+                {
+                    len = fi.Length;
+                    ticks = fi.LastWriteTimeUtc.Ticks;
+                    checkedMeta = true;
+                    lock (logos)
+                    {
+                        if (failedLogoFiles.TryGetValue(path, out var fail) && fail.Length == len && fail.Ticks == ticks)
+                            return null;
+                    }
                     using (var ms = new MemoryStream(File.ReadAllBytes(path)))
                     using (var src = Image.FromStream(ms))
                         logo = Ink.Grayscale(src, 48, true);
+                }
             }
-            catch (Exception ex) { Log.Write("notif toast logo: " + ex.Message); logo = null; }
+            catch (Exception ex)
+            {
+                Log.Write("notif toast logo: " + ex.Message);
+                logo = null;
+                if (checkedMeta)
+                {
+                    lock (logos)
+                    {
+                        if (failedLogoFiles.Count >= 64) failedLogoFiles.Clear();
+                        failedLogoFiles[path] = (len, ticks);
+                    }
+                }
+            }
             // A missing file is retried next read; only a decoded icon is cached
             if (logo != null)
             {
                 lock (logos)
                 {
+                    failedLogoFiles.Remove(path);
                     if (logos.Count >= 64)
                     {
                         var stale = new List<string>();

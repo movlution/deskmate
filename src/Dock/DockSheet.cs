@@ -223,7 +223,7 @@ namespace Deskmate
                 base.OnDeactivate(e);
                 if (menuOpen || allowClose || parked) return;
                 int gen = openGen;
-                BeginInvoke(new Action(delegate { if (gen == openGen && !parked) Done(); }));
+                BeginInvoke(new Action(delegate { if (gen == openGen && !parked && Form.ActiveForm != this) Done(); }));
             }
 
             protected virtual void Opening(Rectangle mon, int barTop) { }

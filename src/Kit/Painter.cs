@@ -22,11 +22,58 @@ namespace Deskmate
         readonly StringFormat line, wrap, emojiLine;
         readonly ImageAttributes imageAttr = new ImageAttributes();
         readonly ColorMatrix matrix = new ColorMatrix();
+        readonly PointF[] imagePts = new PointF[3];
         // Widths per font, cleared when G changes
         readonly Dictionary<Font, Dictionary<string, float>> widths = new Dictionary<Font, Dictionary<string, float>>(new Ink.SameFont());
         readonly Dictionary<long, Font> emojiFonts = new Dictionary<long, Font>();
-        Graphics widthsFor;
+        readonly Dictionary<NotifKey, NotifLayout> notifLayouts = new Dictionary<NotifKey, NotifLayout>();
+        Graphics widthsFor, notifLayoutFor;
         int widthCount;
+        const int MaxNotifLayouts = 512;
+
+        readonly struct NotifKey : IEquatable<NotifKey>
+        {
+            public readonly string Text;
+            public readonly Font Font;
+            public readonly float MaxWidth;
+            public readonly StringAlignment Align;
+
+            public NotifKey(string text, Font font, float maxWidth, StringAlignment align)
+            {
+                Text = text;
+                Font = font;
+                MaxWidth = maxWidth;
+                Align = align;
+            }
+
+            public bool Equals(NotifKey other)
+            {
+                return MaxWidth == other.MaxWidth && Align == other.Align && ReferenceEquals(Font, other.Font) && string.Equals(Text, other.Text, StringComparison.Ordinal);
+            }
+
+            public override bool Equals(object obj) { return obj is NotifKey k && Equals(k); }
+
+            public override int GetHashCode()
+            {
+                int h = StringComparer.Ordinal.GetHashCode(Text);
+                h = (h * 397) ^ System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(Font);
+                h = (h * 397) ^ MaxWidth.GetHashCode();
+                h = (h * 397) ^ (int)Align;
+                return h;
+            }
+        }
+
+        sealed class NotifLayout
+        {
+            public static readonly NotifLayout Plain = new NotifLayout { HasEmoji = false };
+            public bool HasEmoji;
+            // Plain line drawn instead of the original once GDI+ refused the original
+            public string Bare;
+            public string[] Runs;
+            public Font[] Faces;
+            public float[] Widths;
+            public float Total;
+        }
 
         public void Dispose()
         {
@@ -37,6 +84,8 @@ namespace Deskmate
             emojiLine.Dispose();
             foreach (var ef in emojiFonts.Values) ef.Dispose();
             emojiFonts.Clear();
+            notifLayouts.Clear();
+            widths.Clear();
             imageAttr.Dispose();
         }
 
@@ -183,7 +232,7 @@ namespace Deskmate
             float w;
             if (byText.TryGetValue(s, out w)) return w;
             try { w = G.MeasureString(s, f, PointF.Empty, line).Width; }
-            catch (ArgumentException) { return s.Length * (f.Size * 0.6f); }
+            catch (Exception ex) when (ex is ArgumentException || ex is ExternalException) { return s.Length * (f.Size * 0.6f); }
             byText[s] = w;
             widthCount++;
             return w;
@@ -266,74 +315,171 @@ namespace Deskmate
             return cached;
         }
 
-        public void NotifText(string s, Font f, Color c, float x, float cy, float maxWidth, StringAlignment align)
+        static bool ContainsNotifEmoji(string s)
         {
-            if (string.IsNullOrEmpty(s) || maxWidth < 4) return;
-            bool hasEmoji = false;
-            for (int i = 0; i < s.Length; i += NotifElementLength(s, i))
-                if (NotifEmoji(s, i)) { hasEmoji = true; break; }
-            if (!hasEmoji) { Text(s, f, c, x, cy, maxWidth, align); return; }
+            for (int i = 0; i < s.Length;)
+            {
+                char ch = s[i];
+                // Fast skip for ordinary Latin/BMP chars with no trailing joiners or variation selectors
+                if (ch < 0x0300 && ch != 0x00A9 && ch != 0x00AE && (i + 1 >= s.Length || s[i + 1] < 0x0300))
+                {
+                    i++;
+                    continue;
+                }
+                if (NotifEmoji(s, i)) return true;
+                i += NotifElementLength(s, i);
+            }
+            return false;
+        }
+
+        static string StripJoiners(string s)
+        {
+            if (s.IndexOf('\u200C') < 0 && s.IndexOf('\u200D') < 0) return s;
+            var sb = new System.Text.StringBuilder(s.Length);
+            for (int i = 0; i < s.Length; i++)
+            {
+                char ch = s[i];
+                if (ch != '\u200C' && ch != '\u200D') sb.Append(ch);
+            }
+            return sb.ToString();
+        }
+
+        bool TryText(string s, Font f, Color c, float x, float cy, float maxWidth, StringAlignment align)
+        {
+            try { Text(s, f, c, x, cy, maxWidth, align); return true; }
+            catch (Exception ex) when (ex is ExternalException || ex is ArgumentException) { return false; }
+        }
+
+        void SafePlainTextFallback(string s, Font f, Color c, float x, float cy, float maxWidth, StringAlignment align)
+        {
+            if (TryText(s, f, c, x, cy, maxWidth, align)) return;
+            string cleaned = StripJoiners(s);
+            if (!ReferenceEquals(cleaned, s)) TryText(cleaned, f, c, x, cy, maxWidth, align);
+        }
+
+        // bare: GDI+ refuses some ZWNJ/ZWJ sequences in the text fonts, so text runs drop their joiners; emoji runs keep them
+        NotifLayout ComputeNotifLayout(string s, Font f, float maxWidth, bool bare)
+        {
+            if (!ContainsNotifEmoji(s)) return bare ? new NotifLayout { Bare = StripJoiners(s) } : NotifLayout.Plain;
 
             var emoji = EmojiFontFor(f);
             var fmt = emojiLine;
+            var runs = new List<string>();
+            var faces = new List<Font>();
+            for (int i = 0; i < s.Length;)
             {
-                var runs = new List<string>();
-                var faces = new List<Font>();
-                for (int i = 0; i < s.Length;)
+                int len = NotifElementLength(s, i);
+                Font face = NotifEmoji(s, i) ? emoji : f;
+                string part = s.Substring(i, len);
+                i += len;
+                if (bare && !ReferenceEquals(face, emoji))
                 {
-                    int len = NotifElementLength(s, i);
-                    Font face = NotifEmoji(s, i) ? emoji : f;
-                    string part = s.Substring(i, len);
-                    int last = runs.Count - 1;
-                    if (last >= 0 && ReferenceEquals(faces[last], face)) runs[last] += part;
-                    else { runs.Add(part); faces.Add(face); }
-                    i += len;
+                    part = StripJoiners(part);
+                    if (part.Length == 0) continue;
                 }
-                var widths = new List<float>();
-                float total = 0;
-                for (int i = 0; i < runs.Count; i++)
+                int last = runs.Count - 1;
+                if (last >= 0 && ReferenceEquals(faces[last], face)) runs[last] += part;
+                else { runs.Add(part); faces.Add(face); }
+            }
+            var runWidths = new List<float>(runs.Count);
+            float total = 0;
+            for (int i = 0; i < runs.Count; i++)
+            {
+                float width = G.MeasureString(runs[i], faces[i], PointF.Empty, fmt).Width;
+                runWidths.Add(width);
+                total += width;
+            }
+            float dots = G.MeasureString("\u2026", f, PointF.Empty, fmt).Width;
+            bool trim = total > maxWidth;
+            // ponytail: bounded notification lines; trim by whole emoji, not UTF-16 code units.
+            while (trim && runs.Count > 0 && total + dots > maxWidth)
+            {
+                int last = runs.Count - 1, cut = 0;
+                for (int i = 0; i < runs[last].Length; i += NotifElementLength(runs[last], i)) cut = i;
+                total -= runWidths[last];
+                runs[last] = runs[last].Substring(0, cut);
+                if (cut == 0) { runs.RemoveAt(last); faces.RemoveAt(last); runWidths.RemoveAt(last); }
+                else
                 {
-                    float width = G.MeasureString(runs[i], faces[i], PointF.Empty, fmt).Width;
-                    widths.Add(width); total += width;
+                    runWidths[last] = G.MeasureString(runs[last], faces[last], PointF.Empty, fmt).Width;
+                    total += runWidths[last];
                 }
-                float dots = G.MeasureString("\u2026", f, PointF.Empty, fmt).Width;
-                bool trim = total > maxWidth;
-                // ponytail: bounded notification lines; trim by whole emoji, not UTF-16 code units.
-                while (trim && runs.Count > 0 && total + dots > maxWidth)
+            }
+            if (trim && dots <= maxWidth) { runs.Add("\u2026"); faces.Add(f); runWidths.Add(dots); total += dots; }
+            return new NotifLayout
+            {
+                HasEmoji = true,
+                Runs = runs.ToArray(),
+                Faces = faces.ToArray(),
+                Widths = runWidths.ToArray(),
+                Total = total
+            };
+        }
+
+        public void NotifText(string s, Font f, Color c, float x, float cy, float maxWidth, StringAlignment align)
+        {
+            if (G == null || f == null || string.IsNullOrEmpty(s) || maxWidth < 4) return;
+            if (!ReferenceEquals(notifLayoutFor, G) || notifLayouts.Count >= MaxNotifLayouts)
+            {
+                notifLayouts.Clear();
+                notifLayoutFor = G;
+            }
+            var key = new NotifKey(s, f, maxWidth, align);
+            NotifLayout layout;
+            if (!notifLayouts.TryGetValue(key, out layout))
+            {
+                // A refused line is laid out once more without joiners and remembered, so no later frame throws
+                try { layout = ComputeNotifLayout(s, f, maxWidth, false); }
+                catch (Exception ex) when (ex is ExternalException || ex is ArgumentException)
                 {
-                    int last = runs.Count - 1, cut = 0;
-                    for (int i = 0; i < runs[last].Length; i += NotifElementLength(runs[last], i)) cut = i;
-                    total -= widths[last];
-                    runs[last] = runs[last].Substring(0, cut);
-                    if (cut == 0) { runs.RemoveAt(last); faces.RemoveAt(last); widths.RemoveAt(last); }
-                    else
+                    try { layout = ComputeNotifLayout(s, f, maxWidth, true); }
+                    catch (Exception ex2) when (ex2 is ExternalException || ex2 is ArgumentException) { layout = new NotifLayout { Bare = StripJoiners(s) }; }
+                }
+                notifLayouts[key] = layout;
+            }
+            if (!layout.HasEmoji)
+            {
+                if (TryText(layout.Bare ?? s, f, c, x, cy, maxWidth, align) || layout.Bare != null) return;
+                // Measuring never ran for a plain line, so a refusal shows up here first
+                var bareLine = new NotifLayout { Bare = StripJoiners(s) };
+                notifLayouts[key] = bareLine;
+                TryText(bareLine.Bare, f, c, x, cy, maxWidth, align);
+                return;
+            }
+
+            var fmt = emojiLine;
+            float left = align == StringAlignment.Near ? x : align == StringAlignment.Far ? x - layout.Total : x - layout.Total / 2;
+            var clip = LineBox(f, x, cy, maxWidth, align);
+            GraphicsState state = null;
+            try
+            {
+                state = G.Save();
+                G.IntersectClip(clip);
+                for (int i = 0; i < layout.Runs.Length; i++)
+                {
+                    var box = LineBox(layout.Faces[i], left, cy, Math.Max(layout.Widths[i] + 4, maxWidth), StringAlignment.Near);
+                    if (Shadow && c.A > 60)
                     {
-                        widths[last] = G.MeasureString(runs[last], faces[last], PointF.Empty, fmt).Width;
-                        total += widths[last];
+                        G.DrawString(layout.Runs[i], layout.Faces[i], B(ShadowOf(c, 1f)),
+                            new RectangleF(box.X, box.Y + 1, box.Width, box.Height), fmt);
+                        G.DrawString(layout.Runs[i], layout.Faces[i], B(ShadowOf(c, 0.45f)),
+                            new RectangleF(box.X + 1, box.Y + 2, box.Width, box.Height), fmt);
                     }
+                    G.DrawString(layout.Runs[i], layout.Faces[i], B(c), box, fmt);
+                    left += layout.Widths[i];
                 }
-                if (trim && dots <= maxWidth) { runs.Add("\u2026"); faces.Add(f); widths.Add(dots); total += dots; }
-                float left = align == StringAlignment.Near ? x : align == StringAlignment.Far ? x - total : x - total / 2;
-                var clip = LineBox(f, x, cy, maxWidth, align);
-                var state = G.Save();
-                try
+            }
+            catch (Exception ex) when (ex is ExternalException || ex is ArgumentException)
+            {
+                SafePlainTextFallback(s, f, c, x, cy, maxWidth, align);
+            }
+            finally
+            {
+                if (state != null)
                 {
-                    G.IntersectClip(clip);
-                    for (int i = 0; i < runs.Count; i++)
-                    {
-                        var box = LineBox(faces[i], left, cy, Math.Max(widths[i] + 4, maxWidth), StringAlignment.Near);
-                        if (Shadow && c.A > 60)
-                        {
-                            G.DrawString(runs[i], faces[i], B(ShadowOf(c, 1f)),
-                                new RectangleF(box.X, box.Y + 1, box.Width, box.Height), fmt);
-                            G.DrawString(runs[i], faces[i], B(ShadowOf(c, 0.45f)),
-                                new RectangleF(box.X + 1, box.Y + 2, box.Width, box.Height), fmt);
-                        }
-                        G.DrawString(runs[i], faces[i], B(c), box, fmt);
-                        left += widths[i];
-                    }
+                    try { G.Restore(state); }
+                    catch (ArgumentException) { }
                 }
-                finally { G.Restore(state); }
             }
         }
 
@@ -406,9 +552,26 @@ namespace Deskmate
             }
         }
 
+        // Draws img into r with current Alpha without per-call ImageAttributes/ColorMatrix/PointF[] allocations.
+        internal void DrawImageAlpha(Image img, RectangleF r)
+        {
+            if (Alpha >= 0.995f) { G.DrawImage(img, r); return; }
+            matrix.Matrix33 = Alpha;
+            imageAttr.SetColorMatrix(matrix);
+            imagePts[0] = new PointF(r.X, r.Y);
+            imagePts[1] = new PointF(r.Right, r.Y);
+            imagePts[2] = new PointF(r.X, r.Bottom);
+            G.DrawImage(img, imagePts, new RectangleF(0, 0, img.Width, img.Height), GraphicsUnit.Pixel, imageAttr);
+        }
+
         public void Image(Image img, RectangleF r, float radius)
         {
-            SkiaKit.DrawSquircleImage(G, img, r, radius, Alpha);
+            SkiaKit.DrawSquircleImage(G, img, r, radius, Alpha, true);
+        }
+
+        public void Image(Image img, RectangleF r, float radius, bool cache)
+        {
+            SkiaKit.DrawSquircleImage(G, img, r, radius, Alpha, cache);
         }
 
         // Orbit: track plus comet-tail arc via SkiaSharp

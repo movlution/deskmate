@@ -443,24 +443,36 @@ namespace Deskmate
             if (changed) SetDockPins(pins);
         }
 
+        static readonly Dictionary<string, int> emptyBadgeCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, int> cachedBadgeCounts;
+        int cachedBadgeVersion = -1, cachedBadgeTotal = -1;
+
         // Notification centre count per app id, and per app name as a fallback
         Dictionary<string, int> DockBadgeCounts()
         {
+            if (!NotifOn || (notifs.Count == 0 && otherNotifs.Count == 0)) return emptyBadgeCounts;
+            int total = notifs.Count + otherNotifs.Count;
+            if (cachedBadgeCounts != null && cachedBadgeVersion == notifVersion && cachedBadgeTotal == total)
+                return cachedBadgeCounts;
             var map = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-            if (!NotifOn) return map;
-            Action<List<NotifItem>> tally = list =>
-            {
-                foreach (var n in list)
-                {
-                    if (n.AppId.StartsWith("phone:", StringComparison.Ordinal)) continue;
-                    int c;
-                    if (n.AppId.Length > 0) { map.TryGetValue(n.AppId, out c); map[n.AppId] = c + 1; }
-                    if (n.AppName.Length > 0) { string k = "name:" + n.AppName; map.TryGetValue(k, out c); map[k] = c + 1; }
-                }
-            };
-            tally(notifs);
-            tally(otherNotifs);
+            TallyBadges(notifs, map);
+            TallyBadges(otherNotifs, map);
+            cachedBadgeCounts = map;
+            cachedBadgeVersion = notifVersion;
+            cachedBadgeTotal = total;
             return map;
+        }
+
+        static void TallyBadges(List<NotifItem> list, Dictionary<string, int> map)
+        {
+            for (int i = 0; i < list.Count; i++)
+            {
+                var n = list[i];
+                if (n.AppId.StartsWith("phone:", StringComparison.Ordinal)) continue;
+                int c;
+                if (n.AppId.Length > 0) { map.TryGetValue(n.AppId, out c); map[n.AppId] = c + 1; }
+                if (n.AppName.Length > 0) { string k = "name:" + n.AppName; map.TryGetValue(k, out c); map[k] = c + 1; }
+            }
         }
     }
 }

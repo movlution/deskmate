@@ -8,6 +8,12 @@ namespace Deskmate
     {
         static void AddWhatsNew(Dictionary<string, string> en)
         {
+            // What's new 2.26.3
+            AddOnce(en, "Start bawaan Windows tidak ikut muncul", "Windows Start no longer pops up");
+            AddOnce(en, "Menekan tombol Windows dengan cepat atau berulang kini tetap membuka Start Deskmate tanpa Start bawaan Windows ikut muncul.", "Pressing the Windows key quickly or repeatedly now opens Deskmate Start without the Windows Start menu appearing too.");
+            AddOnce(en, "Notifikasi pesan lebih ringan", "Lighter message notifications");
+            AddOnce(en, "Membuka dan membersihkan pesan di island dan Dock kini lebih ringan. Pesan yang memuat karakter penyambung tak terlihat tidak lagi membuat island terus menggambar ulang.", "Opening and clearing messages in the island and Dock is now lighter. Messages with invisible joining characters no longer keep the island redrawing.");
+            // What's new 2.26.2
             AddOnce(en, "Dock lebih responsif", "A more responsive Dock");
             AddOnce(en, "Pencarian di Start dan pembukaan panel Dock lebih ringan. Lirik lagu bisa dimuat ulang jika sumber pertama tidak menemukannya.", "Start search and opening Dock panels do less work. You can reload lyrics if the first source cannot find them.");
             AddOnce(en, "Perbaikan notifikasi dan privasi", "Notification and privacy fixes");
