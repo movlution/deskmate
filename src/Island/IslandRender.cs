@@ -41,17 +41,18 @@ namespace Deskmate
             float gap = side ? Gap : Docked ? 0 : Math.Max(0, topGap.Value);
             if (Docked && !side) H += Math.Max(0, topGap.Value - Gap);
             int pxH = Math.Min(DrawH, (int)Math.Ceiling((gap + Math.Max(H, BubbleR * 2) + Pad + extra) * scale));
-            if (FlyersMoving(now) && canvasTall && !canvasHeld) pxH = canvasH;
             float cx = pxW / scale / 2f;
             var origin = CanvasAt(pxW, W, H);
             frameLeft = origin.X;
             frameTop = origin.Y;
+            if (FlyersMoving(now) && canvasTall && !canvasHeld)
+                pxH = Math.Min(canvasH, Math.Max(pxH, FlyersMaxBottomPx(now)));
             BeginLive(now, pxW, pxH);
             inRender = true;
 
             g.ResetTransform();
-            // Bicubic scaling of every icon costs frames while the shell morphs width; full quality holds once width settles in Panel
-            g.InterpolationMode = (sw.Settled && sh.Settled) || (current == View.Panel && sw.Settled) ? InterpolationMode.HighQualityBicubic : InterpolationMode.Bilinear;
+            // Bicubic scaling costs frames while the shell morphs or flyers animate; full quality holds once settled
+            g.InterpolationMode = sw.Settled && sh.Settled && !FlyersMoving(now) ? InterpolationMode.HighQualityBicubic : InterpolationMode.Bilinear;
             if (snapWanted) TakeSnapshot();
             snapPxW = pxW;
             g.SetClip(new Rectangle(0, 0, pxW, pxH));
@@ -137,7 +138,7 @@ namespace Deskmate
             p.Alpha = 1f;
             if (!bubbleRect.IsEmpty) DrawBubbleContent(now, rowCy, bx, br, Ease.Clamp01((pb - 0.5f) / 0.5f));
             DrawCorner(now);
-            DrawFlyers(now, pxW);
+            DrawFlyers(now, pxW, pxH);
             DrawDropFx(now);
             t0 = Prof.T();
             FinishLive(now);
