@@ -199,6 +199,7 @@ namespace Deskmate
                 if (disposing)
                 {
                     closing = true;
+                    StopKeys();
                     StopNativeMinimize();
                     if (sheet != null)
                     {

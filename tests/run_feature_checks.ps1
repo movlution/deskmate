@@ -37,6 +37,7 @@ $checks = @(
     @{ Name = "Dock reserve"; Source = Join-Path $PSScriptRoot "checks\dock_reserve_check.cs"; Type = "DockReserveCheck" },
     @{ Name = "Dock compact & height"; Source = Join-Path $PSScriptRoot "checks\dock_compact_check.cs"; Type = "DockCompactCheck" },
     @{ Name = "Dock shell filter"; Source = Join-Path $PSScriptRoot "checks\dock_shell_filter_check.cs"; Type = "DockShellFilterCheck" },
+    @{ Name = "Start key"; Source = Join-Path $PSScriptRoot "checks\start_key_check.cs"; Type = "StartKeyCheck" },
     @{ Name = "Start search"; Source = Join-Path $PSScriptRoot "checks\start_search_check.cs"; Type = "Island+StartSearchCheck" },
     @{ Name = "Unreadable data protection"; Source = Join-Path $PSScriptRoot "checks\unreadable_data_check.cs"; Type = "UnreadableDataCheck" },
     @{ Name = "P0 security & UX hardening"; Source = Join-Path $PSScriptRoot "checks\p0_hardening_check.cs"; Type = "Island+P0HardeningCheck" },
