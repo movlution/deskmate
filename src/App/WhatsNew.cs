@@ -20,6 +20,15 @@ namespace Deskmate
         {
             new Note
             {
+                Version = "2.26.4",
+                Items = new[]
+                {
+                    new[] { "Pengaturan lebih hemat memori", "Ilustrasi Pengaturan tidak lagi menahan semua ukuran lama. Tampilan tetap sama, dan pilihan ruang atas serta pin taskbar ikut ekspor dan impor.", "" },
+                    new[] { "Start lebih ringan", "Pencarian Start melakukan lebih sedikit pekerjaan tanpa mengubah urutan hasil.", "" }
+                },
+            },
+            new Note
+            {
                 Version = "2.26.3",
                 Items = new[]
                 {

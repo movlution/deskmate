@@ -322,25 +322,28 @@ namespace Deskmate
                         });
                         add(Row(Lang.T("Tambah aplikasi"), Lang.T("Atur perilaku Island saat aplikasi di depan"), pick));
                         cap(Lang.T("Saat diam"));
-                        KitSwitch follow = null;
-                        KitRow followRow = null;
+                        KitSwitch follow = Switch("island.follow", true, null);
+                        KitRow followRow = Row(Lang.T("Ikuti kursor"), null, follow);
+                        Action syncFollow = () =>
+                        {
+                            follow.Enabled = island.IdleEyes;
+                            followRow.Detail = follow.Enabled
+                                ? Lang.T("Mata melirik ke arah kursor")
+                                : Lang.T("Aktif hanya saat Mata ditampilkan");
+                            followRow.Invalidate();
+                        };
                         add(Row(Lang.T("Mata"), null, Switch("island.eyes", true, on =>
                         {
                             island.SetFlag("island.eyes", on);
-                            if (follow != null && !follow.IsDisposed) follow.Enabled = on;
-                            if (followRow != null && !followRow.IsDisposed)
-                            {
-                                followRow.Detail = on ? Lang.T("Mata melirik ke arah kursor") : Lang.T("Nyalakan Mata dulu");
-                                followRow.Invalidate();
-                            }
+                            syncFollow();
                         })));
-                        // Only means something while eyes show
-                        follow = Switch("island.follow", true, null);
-                        follow.Enabled = settings.GetBool("island.eyes", true);
-                        followRow = Row(Lang.T("Ikuti kursor"), follow.Enabled ? Lang.T("Mata melirik ke arah kursor") : Lang.T("Nyalakan Mata dulu"), follow);
+                        syncFollow();
                         add(followRow);
-                        // The face also decides what the mini island shows, so it stays usable
-                        var face = Seg(new[] { Lang.T("Mata"), Lang.T("Jam") }, settings.Get("idle.face", "eyes") == "clock" ? 1 : 0, i => island.SetChoice("idle.face", i == 1 ? "clock" : "eyes"));
+                        var face = Seg(new[] { Lang.T("Mata"), Lang.T("Jam") }, settings.Get("idle.face", "eyes") == "clock" ? 1 : 0, i =>
+                        {
+                            island.SetChoice("idle.face", i == 1 ? "clock" : "eyes");
+                            syncFollow();
+                        });
                         face.Enabled = island.EyesAllowed;
                         add(Row(Lang.T("Saat diam"), face.Enabled ? Lang.T("Isi island saat tidak ada aktivitas, juga di mini") : Lang.T("Tema ini tidak memakai mata"), face));
                         cap(Lang.T("Isi samping"));

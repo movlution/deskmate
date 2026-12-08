@@ -142,16 +142,6 @@ namespace Deskmate
             SkiaKit.DrawSquircleBox(G, r, radius, Ink.A(fill, Alpha), Ink.A(stroke, Alpha), width);
         }
 
-        public void StrokeRoundLinear(RectangleF r, float radius, PointF p0, PointF p1, Color[] colors, float[] positions, float width)
-        {
-            using (var gp = Ink.Round(r, radius))
-            {
-                var scaled = new Color[colors.Length];
-                for (int i = 0; i < colors.Length; i++) scaled[i] = Ink.A(colors[i], Alpha);
-                SkiaKit.DrawLinearStrokePath(G, gp, p0, p1, scaled, positions, width);
-            }
-        }
-
         public void Circle(float cx, float cy, float r, Color c)
         {
             SkiaKit.DrawEllipseBox(G, new RectangleF(cx - r, cy - r, r * 2, r * 2), Ink.A(c, Alpha));

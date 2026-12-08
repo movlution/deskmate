@@ -89,21 +89,34 @@ namespace Deskmate
                 var s2 = SettingsPages.Find("wifi", 6);
                 Assert(s1.Count > 0 && s2.Count > 0 && ReferenceEquals(s1[0], s2[0]), "SettingsPages should reuse cached AppEntry instances");
 
-                // 8. Speed benchmark: 1000 apps, 50 queries
+                var renamed = App("Tools");
+                var international = new List<AppEntry> { App("Éditeur Ñuage"), renamed, App("Paint") };
+                StartSearch.Search(international, null, null, "éñg", hits, 10);
+                Assert(hits.Count == 1 && hits[0].Kind == StartMatchKind.Fuzzy && hits[0].MatchMask == 0x901,
+                    "Unicode fuzzy match must retain its highlight");
+                renamed.Name = "Quartz Tools";
+                StartSearch.Search(international, null, null, "qrz", hits, 10);
+                Assert(hits.Count == 1 && hits[0].Entry == renamed && hits[0].Kind == StartMatchKind.Fuzzy,
+                    "Renaming an entry must refresh fuzzy search metadata");
+                StartSearch.Search(international, null, null, "mspaint", hits, 10);
+                Assert(hits.Count == 1 && hits[0].Kind == StartMatchKind.Alias,
+                    "Fuzzy rejection must not skip aliases");
+
+                // 8. Speed benchmark: 1014 apps, 1000 queries
                 var big = new List<AppEntry>(1000);
                 for (int i = 0; i < 1000; i++) big.Add(App("Application Studio Module " + i, "App." + i));
                 big.AddRange(cat);
                 StartSearch.Search(big, pins, usage, "vsc", hits, 36); // warm JIT
                 var sw = Stopwatch.StartNew();
                 string[] queries = { "v", "vs", "vsc", "chrm", "code studio", "calc", "ntpd", "disc", "spot", "photoshop" };
-                for (int r = 0; r < 5; r++)
+                for (int r = 0; r < 100; r++)
                     for (int q = 0; q < queries.Length; q++)
                         StartSearch.Search(big, pins, usage, queries[q], hits, 36);
                 sw.Stop();
-                double avgMs = sw.Elapsed.TotalMilliseconds / 50.0;
-                Assert(avgMs < 5.0, "Search too slow on 1014 apps: " + avgMs.ToString("0.00") + " ms/query");
+                double avgMs = sw.Elapsed.TotalMilliseconds / 1000.0;
+                Assert(avgMs < 5.0, "Search too slow on 1014 apps: " + avgMs.ToString("0.000") + " ms/query");
 
-                return "start search check passed: acronym, fuzzy, multi-token, alias, frecency, cache OK; avg " + avgMs.ToString("0.00") + " ms over 1014 apps";
+                return "start search check passed: acronym, fuzzy, multi-token, alias, frecency, cache OK; avg " + avgMs.ToString("0.000") + " ms over 1014 apps";
             }
         }
     }

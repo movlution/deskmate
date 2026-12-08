@@ -70,6 +70,7 @@ namespace Deskmate
             {
                 wallPoll.Start();
                 WallRead();
+                WallApply();
             }
             else
             {
@@ -90,43 +91,38 @@ namespace Deskmate
         void WallRead()
         {
             if (!WallWanted) return;
-            string path = WallpaperPath();
-            DateTime at = DateTime.MinValue;
-            long len = 0;
-            bool seen = path.Length > 0 && File.Exists(path);
-            if (seen)
+            if (Interlocked.CompareExchange(ref wallBusy, 1, 0) != 0)
+            {
+                wallDebounce.Stop();
+                wallDebounce.Start();
+                return;
+            }
+            if (!ThreadPool.QueueUserWorkItem(delegate
             {
                 try
                 {
-                    var info = new FileInfo(path);
-                    at = info.LastWriteTimeUtc;
-                    len = info.Length;
-                }
-                catch (Exception) { seen = false; }
-            }
-            // Spotlight swaps the file path; a still wallpaper can skip the decode
-            if (seen && wallSeen && path == wallSeenPath && at == wallSeenAt && len == wallSeenLen) return;
-            if (Interlocked.Exchange(ref wallBusy, 1) != 0) { wallDebounce.Stop(); wallDebounce.Start(); return; }
-            ThreadPool.QueueUserWorkItem(delegate
-            {
-                Color? pick = null;
-                bool read = false;
-                try { pick = WallPickNow(); read = true; }
-                catch (Exception ex) { Log.Write("wall sync: " + ex.Message); }
-                Post(delegate
-                {
-                    Interlocked.Exchange(ref wallBusy, 0);
-                    if (read && seen)
+                    string path = WallpaperPath();
+                    var info = path.Length == 0 ? null : new FileInfo(path);
+                    bool seen = info != null && info.Exists;
+                    DateTime at = seen ? info.LastWriteTimeUtc : DateTime.MinValue;
+                    long len = seen ? info.Length : 0;
+                    if (seen && wallSeen && path == wallSeenPath && at == wallSeenAt && len == wallSeenLen) return;
+
+                    Color? pick = WallPickNow(seen ? path : "");
+                    wallSeen = seen;
+                    wallSeenPath = path;
+                    wallSeenAt = at;
+                    wallSeenLen = len;
+                    Post(delegate
                     {
-                        wallSeen = true;
-                        wallSeenPath = path;
-                        wallSeenAt = at;
-                        wallSeenLen = len;
-                    }
-                    wallPick = pick;
-                    WallApply();
-                });
-            });
+                        if (!wallHooked) return;
+                        wallPick = pick;
+                        WallApply();
+                    });
+                }
+                catch (Exception ex) { Log.Write("wall sync: " + ex.Message); }
+                finally { Interlocked.Exchange(ref wallBusy, 0); }
+            })) Interlocked.Exchange(ref wallBusy, 0);
         }
 
         static string WallpaperPath()
@@ -142,9 +138,8 @@ namespace Deskmate
             return path;
         }
 
-        static Color? WallPickNow()
+        static Color? WallPickNow(string path)
         {
-            string path = WallpaperPath();
             if (path.Length > 0)
             {
                 using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))

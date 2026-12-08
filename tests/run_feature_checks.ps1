@@ -1,15 +1,12 @@
-# run_feature_checks.ps1
-# Compiles and runs passive feature checks against .NET 10 LTS in an isolated STA process.
-# Usage: .\tests\run_feature_checks.ps1
-
+# Builds the passive .NET checks once; each check still runs in an isolated STA process.
+# By default, run all checks. Use -CheckName to run one or more named checks.
 [CmdletBinding()]
-param()
+param([string[]] $CheckName = @())
 
 $ErrorActionPreference = "Stop"
 $projectRoot = Split-Path -Parent $PSScriptRoot
-$buildCmd = Join-Path $projectRoot "build.cmd"
-$pwsh = (Get-Command pwsh -ErrorAction SilentlyContinue).Source
-if (-not $pwsh) { $pwsh = (Get-Process -Id $PID).Path }
+$dotnet = (Get-Command dotnet -ErrorAction Stop).Source
+
 
 $checks = @(
     @{ Name = "Task note images"; Source = Join-Path $PSScriptRoot "checks\task_note_images_check.cs"; Type = "TaskNoteImagesCheck" },
@@ -46,88 +43,102 @@ $checks = @(
     @{ Name = "Lang.en completeness"; Source = Join-Path $PSScriptRoot "checks\lang_en_check.cs"; Type = "LangEnCheck" }
 )
 
-$temporary = New-Object System.Collections.Generic.List[string]
-$previousDir = $env:DESKMATE_DIR
-$previousRoot = $env:DESKMATE_ROOT
-$failure = $null
+if ($CheckName.Count -gt 0) {
+    $known = @($checks.Name)
+    $unknown = @($CheckName | Where-Object { $_ -notin $known })
+    if ($unknown.Count -gt 0) { throw "Unknown check: $($unknown -join ', ')" }
+    $checks = @($checks | Where-Object { $_.Name -in $CheckName })
+}
 
-function Invoke-Captured([string]$file, [string]$arguments) {
-    $psi = New-Object System.Diagnostics.ProcessStartInfo
-    $psi.FileName = $file
-    $psi.Arguments = $arguments
+function Invoke-Captured([string]$file, [string[]]$arguments, [string]$dataDir) {
+    $psi = [Diagnostics.ProcessStartInfo]::new($file)
+    $psi.WorkingDirectory = $projectRoot
+    foreach ($argument in $arguments) { $psi.ArgumentList.Add($argument) }
     $psi.UseShellExecute = $false
     $psi.CreateNoWindow = $true
     $psi.RedirectStandardOutput = $true
     $psi.RedirectStandardError = $true
-    $process = [System.Diagnostics.Process]::Start($psi)
-    $stdout = $process.StandardOutput.ReadToEnd()
-    $stderr = $process.StandardError.ReadToEnd()
-    $process.WaitForExit()
-    return @{ Output = ($stdout + $stderr).Trim(); ExitCode = $process.ExitCode }
+    if ($dataDir) {
+        $psi.Environment["DESKMATE_DIR"] = $dataDir
+        $psi.Environment["DESKMATE_ROOT"] = $projectRoot
+    }
+    $process = [Diagnostics.Process]::Start($psi)
+    try {
+        $stdout = $process.StandardOutput.ReadToEndAsync()
+        $stderr = $process.StandardError.ReadToEndAsync()
+        $process.WaitForExit()
+        return @{ Output = ($stdout.GetAwaiter().GetResult() + $stderr.GetAwaiter().GetResult()).Trim(); ExitCode = $process.ExitCode }
+    } finally {
+        $process.Dispose()
+    }
 }
 
-try {
-    if (-not (Test-Path -LiteralPath $buildCmd)) { throw "build.cmd not found: $buildCmd" }
+$tempBase = Join-Path ([IO.Path]::GetTempPath()) "Sentinel"
+New-Item -ItemType Directory -Path $tempBase -Force | Out-Null
+$tempItem = Get-Item -LiteralPath $tempBase
+if ($tempItem.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+    throw "The test temp directory must not be a reparse point."
+}
+$tempBase = $tempItem.FullName
+$runRoot = Join-Path $tempBase ("Deskmate-feature-" + [Guid]::NewGuid().ToString("N"))
+$outDir = Join-Path $runRoot "bin"
+$objDir = (Join-Path $runRoot "obj") + [IO.Path]::DirectorySeparatorChar
+$testExe = Join-Path $outDir "Deskmate.exe"
+$failure = $null
+$failedChecks = [System.Collections.Generic.List[string]]::new()
+$created = $false
 
+try {
     foreach ($check in $checks) {
         if (-not (Test-Path -LiteralPath $check.Source)) { throw "Check source not found: $($check.Source)" }
-        $stamp = [Guid]::NewGuid().ToString("N")
-        $outDir = Join-Path $env:TEMP ("Deskmate-feature-$stamp")
-        $exe = Join-Path $outDir "Deskmate.exe"
-        $dll = Join-Path $outDir "Deskmate.dll"
-        $data = Join-Path $env:TEMP ("Sentinel\feature-$stamp")
-        $runner = Join-Path $env:TEMP ("Deskmate-feature-$stamp.ps1")
-        $temporary.Add($outDir)
-        $temporary.Add($data)
-        $temporary.Add($runner)
-        New-Item -ItemType Directory -Path $outDir -Force | Out-Null
-        New-Item -ItemType Directory -Path $data -Force | Out-Null
+    }
+    New-Item -ItemType Directory -Path $runRoot | Out-Null
+    $created = $true
 
-        Write-Host "[BUILD] $($check.Name)" -ForegroundColor Cyan
-        $buildArgs = '/c ""{0}" "{1}" "{2}""' -f $buildCmd, $exe, $check.Source
-        $build = Invoke-Captured "cmd.exe" $buildArgs
-        if ($build.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $dll)) {
-            throw "Build failed for $($check.Name)`n$($build.Output)"
-        }
-        if ($build.Output -match 'warning CS|error CS') {
-            throw "Compiler diagnostics for $($check.Name)`n$($build.Output)"
-        }
+    Write-Host "[BUILD] Shared .NET feature checks ($($checks.Count) selected)" -ForegroundColor Cyan
+    $build = Invoke-Captured $dotnet @(
+        "build", (Join-Path $projectRoot "Deskmate.csproj"), "-c", "Release", "-o", $outDir,
+        "-p:CompileFeatureChecks=true", "-p:BaseIntermediateOutputPath=$objDir",
+        "-p:MSBuildProjectExtensionsPath=$objDir"
+    )
+    if ($build.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $testExe)) {
+        throw "Feature check build failed$([Environment]::NewLine)$($build.Output)"
+    }
+    if ($build.Output -match 'warning CS|error CS') {
+        throw "Compiler diagnostics$([Environment]::NewLine)$($build.Output)"
+    }
 
-        @'
-param([string]$AssemblyPath, [string]$TypeName)
-$ErrorActionPreference = "Stop"
-try {
-    $assembly = [Reflection.Assembly]::LoadFrom($AssemblyPath)
-    $type = $assembly.GetType("Deskmate." + $TypeName, $true)
-    $method = $type.GetMethod("Run", [Reflection.BindingFlags]::Public -bor [Reflection.BindingFlags]::Static)
-    if ($null -eq $method) { throw "Run method not found on $TypeName" }
-    $result = $method.Invoke($null, @())
-    if ($null -ne $result) { Write-Output ([string]$result) }
-    exit 0
-} catch {
-    Write-Error $_
-    exit 1
-}
-'@ | Set-Content -LiteralPath $runner -Encoding UTF8
+    for ($i = 0; $i -lt $checks.Count; $i++) {
+        $check = $checks[$i]
+        $data = Join-Path $runRoot ("profile-" + $i)
+        New-Item -ItemType Directory -Path $data | Out-Null
 
         Write-Host "[CHECK] $($check.Name)" -ForegroundColor Cyan
-        $env:DESKMATE_DIR = $data
-        $env:DESKMATE_ROOT = $projectRoot
-        $runArgs = '-NoProfile -STA -ExecutionPolicy Bypass -File "{0}" "{1}" "{2}"' -f $runner, $dll, $check.Type
-        $run = Invoke-Captured $pwsh $runArgs
-        if ($run.ExitCode -ne 0) { throw "$($check.Name) failed`n$($run.Output)" }
+        $run = Invoke-Captured $testExe @("--feature-check", $check.Type) $data
+        if ($run.ExitCode -ne 0) {
+            $failedChecks.Add($check.Name)
+            Write-Host "[FAIL] $($check.Name): $($run.Output)" -ForegroundColor Red
+            continue
+        }
         Write-Host "[PASS] $($run.Output)" -ForegroundColor Green
     }
 } catch {
     $failure = $_
 } finally {
-    $env:DESKMATE_DIR = $previousDir
-    $env:DESKMATE_ROOT = $previousRoot
-    foreach ($path in $temporary) { Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction SilentlyContinue }
+    if ($created -and (Test-Path -LiteralPath $runRoot)) {
+        $resolved = Get-Item -LiteralPath $runRoot
+        if ($resolved.Parent.FullName -eq $tempBase -and $resolved.Name -match '^Deskmate-feature-[a-f0-9]{32}$' -and -not ($resolved.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            Remove-Item -LiteralPath $resolved.FullName -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
 }
 
 if ($null -ne $failure) {
     Write-Host "[FAIL] $($failure.Exception.Message)" -ForegroundColor Red
     exit 1
 }
-Write-Host "[PASS] All feature checks passed." -ForegroundColor Green
+if ($failedChecks.Count -gt 0) {
+    Write-Host "[FAIL] $($failedChecks.Count) of $($checks.Count) checks failed: $($failedChecks -join ', ')" -ForegroundColor Red
+    exit 1
+}
+Write-Host "[PASS] All selected feature checks passed ($($checks.Count))." -ForegroundColor Green

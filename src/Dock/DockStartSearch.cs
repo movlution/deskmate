@@ -24,6 +24,7 @@ namespace Deskmate
             internal byte[] AcronymPos;
             internal string SearchTokens = "";
             internal ulong WordMask;
+            internal ulong SearchCharMask;
             internal string Monogram = "";
             internal int MonogramHue;
         }
@@ -127,6 +128,7 @@ namespace Deskmate
                 e.IndexedName = name;
                 string lower = name.ToLowerInvariant();
                 e.SearchLower = lower;
+                e.SearchCharMask = CharMask(lower);
 
                 ulong wordMask = 0;
                 var acro = new StringBuilder(8);
@@ -207,6 +209,13 @@ namespace Deskmate
                 if (string.IsNullOrEmpty(s)) return;
                 if (sb.Length > 0) sb.Append(' ');
                 sb.Append(s);
+            }
+
+            static ulong CharMask(string text)
+            {
+                ulong mask = 0;
+                for (int i = 0; i < text.Length; i++) mask |= 1UL << (text[i] & 63);
+                return mask;
             }
 
             public static int TodayDay()
@@ -302,7 +311,9 @@ namespace Deskmate
                 string q = rawQuery.Trim().ToLowerInvariant();
                 if (q.Length == 0) return;
 
-                string[] qTokens = q.IndexOf(' ') >= 0 ? SplitTokens(q) : null;
+                bool hasSpaces = q.Contains(' ');
+                string[] qTokens = hasSpaces ? SplitTokens(q) : null;
+                ulong fuzzyMask = !hasSpaces && q.Length >= 2 ? CharMask(q) : 0;
                 HashSet<string> pinSet = null;
                 if (pins != null && pins.Count > 0)
                 {
@@ -327,7 +338,7 @@ namespace Deskmate
 
                     ulong mask;
                     StartMatchKind kind;
-                    int score = ScoreEntry(e, q, qTokens, pinned, frec, out mask, out kind);
+                    int score = ScoreEntry(e, q, qTokens, fuzzyMask, pinned, frec, out mask, out kind);
                     if (score <= 0) continue;
 
                     output.Add(new StartSearchHit
@@ -366,10 +377,11 @@ namespace Deskmate
                 return list.Count > 1 ? list.ToArray() : null;
             }
 
-            public static int ScoreEntry(
+            static int ScoreEntry(
                 AppEntry e,
                 string q,
                 string[] qTokens,
+                ulong fuzzyMask,
                 bool pinned,
                 int frecencyBonus,
                 out ulong mask,
@@ -471,7 +483,7 @@ namespace Deskmate
                     }
 
                     // 6. Smart fuzzy subsequence match (e.g. "chrm" -> "Google Chrome", "ntpd" -> "Notepad")
-                    if (baseScore == 0 && qLen >= 2 && q.IndexOf(' ') < 0)
+                    if (baseScore == 0 && fuzzyMask != 0 && (e.SearchCharMask & fuzzyMask) == fuzzyMask)
                     {
                         ulong fMask;
                         int fScore = FuzzyScore(lower, e.WordMask, q, out fMask);

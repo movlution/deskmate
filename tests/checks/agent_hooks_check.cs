@@ -178,7 +178,8 @@ namespace Deskmate
                 // Codex hook timeout installation & legacy upgrade
                 string codexDir = Path.Combine(fakeHome, ".codex");
                 Directory.CreateDirectory(codexDir);
-                Assert(AgentSetup.Install("codex") == null, "Codex install failed");
+                string installError = AgentSetup.Install("codex");
+                Assert(installError == null, "Codex install failed: " + installError);
                 string codexFile = AgentSetup.ConfigFile("codex");
                 var codexHooks = Json.Obj(HookSetup.Load(codexFile), "hooks");
                 Assert(PermissionTimeout(codexHooks, "command", "--relay codex") == AgentHub.HookReplyTimeoutSeconds,

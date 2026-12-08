@@ -115,6 +115,7 @@ namespace Deskmate
         readonly Dictionary<string, string> values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         public readonly string FilePath = Path.Combine(Dir, "settings.ini");
         readonly object saveLock = new object();
+        readonly object writeLock = new object();
         System.Threading.Timer deferredSave;
         bool savePending;
 
@@ -200,19 +201,22 @@ namespace Deskmate
 
         void WriteNow()
         {
-            try
+            lock (writeLock)
             {
-                Directory.CreateDirectory(Dir);
-                var sb = new StringBuilder();
-                lock (values)
+                try
                 {
-                    var keys = new List<string>(values.Keys);
-                    keys.Sort(StringComparer.OrdinalIgnoreCase);
-                    foreach (var k in keys) sb.Append(k).Append('=').Append(values[k]).Append("\r\n");
+                    Directory.CreateDirectory(Dir);
+                    var sb = new StringBuilder();
+                    lock (values)
+                    {
+                        var keys = new List<string>(values.Keys);
+                        keys.Sort(StringComparer.OrdinalIgnoreCase);
+                        foreach (var k in keys) sb.Append(k).Append('=').Append(values[k]).Append("\r\n");
+                    }
+                    AtomicFile.Write(FilePath, new UTF8Encoding(false).GetBytes(sb.ToString()));
                 }
-                AtomicFile.Write(FilePath, new UTF8Encoding(false).GetBytes(sb.ToString()));
+                catch (Exception ex) { Log.Write("settings save: " + ex.Message); }
             }
-            catch (Exception ex) { Log.Write("settings save: " + ex.Message); }
         }
 
         public bool Has(string key) { string v; lock (values) return values.TryGetValue(key, out v) && v.Length > 0; }
@@ -436,8 +440,6 @@ namespace Deskmate
         public static float OutCubic(float t) { t = Clamp01(t); float u = 1 - t; return 1 - u * u * u; }
         public static float OutQuart(float t) { t = Clamp01(t); float u = 1 - t; float u2 = u * u; return 1 - u2 * u2; }
         public static float InOutCubic(float t) { t = Clamp01(t); return t < 0.5f ? 4 * t * t * t : 1 - (float)Math.Pow(-2 * t + 2, 3) / 2; }
-        public static float OutExpo(float t) { t = Clamp01(t); return t >= 1 ? 1 : 1 - (float)Math.Pow(2, -10 * t); }
-
         public static float OutBack(float t)
         {
             t = Clamp01(t);

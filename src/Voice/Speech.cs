@@ -258,9 +258,11 @@ namespace Deskmate
                 }
                 using (var p = Process.Start(psi))
                 {
-                    p.BeginErrorReadLine();
-                    string output = p.StandardOutput.ReadToEnd();
-                    if (!p.WaitForExit(600000)) { try { p.Kill(); } catch (Exception) { } res.Error = Lang.T("whisper.cpp terlalu lama"); return res; }
+                    if (!TryReadLocalOutput(p, 600000, out string output))
+                    {
+                        res.Error = Lang.T("whisper.cpp terlalu lama");
+                        return res;
+                    }
                     if (p.ExitCode != 0) { Log.Write("whisper-cli keluar " + p.ExitCode); res.Error = Lang.T("whisper.cpp gagal membaca rekaman"); return res; }
                     var text = new StringBuilder();
                     foreach (var raw in output.Split('\n'))
@@ -279,6 +281,31 @@ namespace Deskmate
             catch (Exception ex) { Log.Write("whisper lokal: " + ex.Message); res.Error = Lang.T("whisper.cpp tidak bisa dijalankan"); }
             finally { try { File.Delete(tmp); } catch (Exception) { } }
             return res;
+        }
+
+        internal static bool TryReadLocalOutput(Process process, int timeoutMs, out string output)
+        {
+            var elapsed = Stopwatch.StartNew();
+            var stdout = process.StandardOutput.ReadToEndAsync();
+            process.BeginErrorReadLine();
+            if (!process.WaitForExit(timeoutMs))
+            {
+                try { process.Kill(entireProcessTree: true); }
+                catch (InvalidOperationException) { }
+                catch (System.ComponentModel.Win32Exception ex) { Log.Write("whisper-cli stop: " + ex.Message); }
+                output = "";
+                return false;
+            }
+
+            int remaining = (int)Math.Max(0, timeoutMs - elapsed.ElapsedMilliseconds);
+            if (!stdout.Wait(remaining))
+            {
+                output = "";
+                return false;
+            }
+
+            output = stdout.GetAwaiter().GetResult();
+            return true;
         }
 
         static double Secs(Match m, int g)

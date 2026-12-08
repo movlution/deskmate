@@ -17,8 +17,14 @@
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
   </PropertyGroup>
 
+  <PropertyGroup Condition="'$(CompileFeatureChecks)' == 'true'">
+    <OutputType>Exe</OutputType>
+    <DefineConstants>$(DefineConstants);DESKMATE_FEATURE_CHECKS</DefineConstants>
+  </PropertyGroup>
+
   <ItemGroup>
     <Compile Include="src\**\*.cs" />
+    <Compile Include="tests\checks\*.cs" Condition="'$(CompileFeatureChecks)' == 'true'" />
     <Compile Include="$(ExtraCompile)" Condition="'$(ExtraCompile)' != ''" />
   </ItemGroup>
 

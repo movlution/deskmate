@@ -1724,28 +1724,6 @@ namespace Deskmate
             });
         }
 
-        public static void DrawRoundCorners(Graphics g, RectangleF rect, float tl, float tr, float br, float bl, Color fill, Color stroke = default, float strokeWidth = 1f)
-        {
-            if (rect.Width <= 0f || rect.Height <= 0f) return;
-            float pad = Math.Max(2f, strokeWidth + 1f);
-            var bounds = new RectangleF(rect.X - pad, rect.Y - pad, rect.Width + pad * 2f, rect.Height + pad * 2f);
-            RenderLogical(g, bounds, (ctx, w, h) =>
-            {
-                var c = (SKCanvas)ctx;
-                var lr = new SKRect(pad, pad, pad + rect.Width, pad + rect.Height);
-                using (var rr = new SKRoundRect())
-                {
-                    rr.SetRectRadii(lr, new[] { new SKPoint(tl, tl), new SKPoint(tr, tr), new SKPoint(br, br), new SKPoint(bl, bl) });
-                    if (fill.A > 0)
-                        using (var fp = new SKPaint { IsAntialias = true, Color = ToSK(fill) })
-                            c.DrawRoundRect(rr, fp);
-                    if (stroke.A > 0 && strokeWidth > 0f)
-                        using (var sp = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = strokeWidth, Color = ToSK(stroke) })
-                            c.DrawRoundRect(rr, sp);
-                }
-            });
-        }
-
         public static void DrawLinearGradientRect(Graphics g, RectangleF rect, PointF p0, PointF p1, Color[] colors, float[] positions = null, float radius = 0f)
         {
             if (rect.Width <= 0f || rect.Height <= 0f || colors == null || colors.Length < 2) return;
@@ -2049,27 +2027,6 @@ namespace Deskmate
                 using (var sh = SKShader.CreateLinearGradient(sp0, sp1, skCols, positions, SKShaderTileMode.Clamp))
                 using (var sp = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = width, StrokeCap = SKStrokeCap.Round, StrokeJoin = SKStrokeJoin.Round, Shader = sh })
                     c.DrawPath(sk, sp);
-            });
-        }
-
-        public static void DrawLinearLine(Graphics g, PointF a, PointF b, PointF g0, PointF g1, Color[] colors, float[] positions, float width)
-        {
-            if (colors == null || colors.Length < 2) return;
-            float minX = Math.Min(a.X, b.X), minY = Math.Min(a.Y, b.Y);
-            float maxX = Math.Max(a.X, b.X), maxY = Math.Max(a.Y, b.Y);
-            float pad = Math.Max(2f, width + 1f);
-            var outer = new RectangleF(minX - pad, minY - pad, (maxX - minX) + pad * 2f, (maxY - minY) + pad * 2f);
-            RenderLogical(g, outer, (ctx, w, h) =>
-            {
-                var c = (SKCanvas)ctx;
-                var skCols = new SKColor[colors.Length];
-                for (int i = 0; i < colors.Length; i++) skCols[i] = ToSK(colors[i]);
-                var sp0 = new SKPoint(g0.X - outer.X, g0.Y - outer.Y);
-                var sp1 = new SKPoint(g1.X - outer.X, g1.Y - outer.Y);
-                if (Math.Abs(sp1.X - sp0.X) < 0.01f && Math.Abs(sp1.Y - sp0.Y) < 0.01f) sp1.X += 1f;
-                using (var sh = SKShader.CreateLinearGradient(sp0, sp1, skCols, positions, SKShaderTileMode.Clamp))
-                using (var sp = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = width, StrokeCap = SKStrokeCap.Round, Shader = sh })
-                    c.DrawLine(a.X - outer.X, a.Y - outer.Y, b.X - outer.X, b.Y - outer.Y, sp);
             });
         }
 

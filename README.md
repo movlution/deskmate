@@ -25,7 +25,9 @@ Copot lewat **Settings → Apps** agar Deskmate juga membersihkan hook agent, st
 
 ## Build sendiri
 
-Butuh Windows 10/11 64-bit dan .NET 10 SDK. Jalankan `build.cmd` untuk menghasilkan `Deskmate.exe` (`.NET 10 LTS + SkiaSharp`). Untuk installer, pasang Inno Setup 6 (`winget install JRSoftware.InnoSetup`) lalu jalankan `build-installer.cmd`. Hasilnya ada di `release\Deskmate-Setup.exe`.
+Butuh Windows 10/11 64-bit dan .NET 10 SDK. Jalankan `build.cmd` untuk menghasilkan `Deskmate.exe` (`.NET 10 LTS + SkiaSharp`). Untuk installer, pasang Inno Setup 6 (`winget install JRSoftware.InnoSetup`) lalu jalankan `build-installer.cmd`. Hasilnya ada di `release\Deskmate-Setup.exe`. Gunakan `build-installer.cmd "path\Deskmate.exe" "path\kandidat"` untuk mengemas EXE yang sudah dibangun tanpa menimpa hasil rilis lokal.
+
+Untuk rilis publik, jalankan `build-signed-release.ps1` dengan sertifikat code signing di `CurrentUser\My`, path SignTool dan Inno Setup, serta URL timestamp RFC 3161 dari penerbit sertifikat. Skrip memverifikasi tanda tangan sebelum menyalin aplikasi, installer, dan checksum ke `release\signed`. Installer lokal biasa tetap tidak ditandatangani. Uji instalasi dan upgrade di Windows bersih sebelum publikasi.
 
 Untuk rilis pertama yang memakai runtime sistem, gunakan versi yang lebih baru dari 2.26.0. Unggah `Deskmate-Setup.exe` dan salinan EXE dengan nama `Deskmate-app.exe`. Pakai nama aset yang sama di `SHA256SUMS.txt`. Saat pengguna versi 2.26.0 atau sebelumnya memilih **Perbarui**, Deskmate membuka halaman rilis agar pengguna bisa memasang runtime lewat installer.
 
@@ -261,6 +263,8 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File .\tests\run_e2e.ps1 -TestFile .\te
 pwsh -NoProfile -ExecutionPolicy Bypass -File .\tests\run_feature_checks.ps1
 ```
 
-Suite tier 1–4 dijalankan dengan `pwsh -NoProfile -ExecutionPolicy Bypass -File .\tests\run_e2e.ps1 -Tier 1` sampai `-Tier 4` (atau tanpa `-Tier` untuk semua). Beberapa suite membuka jendela dan berinteraksi dengan desktop, jadi jalankan di sesi desktop. Tier 1–4 mencakup 39 suite fitur (`tests/tier1_features/`), 22 suite batas (`tests/tier2_boundaries/`), 8 suite interaksi (`tests/tier3_interactions/`), dan 13 skenario (`tests/tier4_scenarios/`, `S01`–`S13`), dilengkapi suite adversarial (`tests/adversarial/`), skrip stress (`tests/stress/`), dan 23 regression check terkompilasi di `tests/run_feature_checks.ps1`.
+Untuk iterasi cepat, pilih tes tertentu dengan -CheckName (contoh: -CheckName 'Tools tab'). Runner membangun satu executable tes, lalu menjalankan setiap cek dalam proses STA dan direktori data terpisah. Executable dan mode tes tidak masuk ke installer.
+
+Suite tier 1–4 dijalankan dengan `pwsh -NoProfile -ExecutionPolicy Bypass -File .\tests\run_e2e.ps1 -Tier 1` sampai `-Tier 4` (atau tanpa `-Tier` untuk semua). Beberapa suite membuka jendela dan berinteraksi dengan desktop, jadi jalankan di sesi desktop. Tier 1–4 mencakup 41 suite fitur (`tests/tier1_features/`), 22 suite batas (`tests/tier2_boundaries/`), 8 suite interaksi (`tests/tier3_interactions/`), dan 13 skenario (`tests/tier4_scenarios/`, `S01`–`S13`), dilengkapi suite adversarial (`tests/adversarial/`), skrip stress (`tests/stress/`), dan regression check terkompilasi di `tests/run_feature_checks.ps1`.
 
 Lisensi [MIT](LICENSE). Dibuat oleh [R. Revaldo Vabiansyah](https://github.com/odlaver), dikelola oleh [movlution](https://github.com/movlution).

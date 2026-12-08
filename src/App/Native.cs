@@ -198,12 +198,6 @@ namespace Deskmate
             try { DwmSetWindowAttribute(hwnd, attr, ref v, 4); } catch (Exception) { }
         }
 
-        public static bool HasPendingMessage()
-        {
-            MSG m;
-            return PeekMessage(out m, IntPtr.Zero, 0, 0, 0);
-        }
-
         public static bool IsFullscreenOn(IntPtr monitor) { return IsFullscreenForDisplay(monitor, false); }
 
         // Presentation mode is global; a fullscreen game can be isolated to its own display.

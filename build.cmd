@@ -10,10 +10,13 @@ for %%I in ("%DEST_FILE%") do set DEST_FILE=%%~fI
 for %%I in ("%DEST_FILE%") do set DEST_DIR=%%~dpI
 if not "%~2"=="" goto :extra
 
-dotnet build "%ROOT%Deskmate.csproj" -c Release || exit /b 1
-dotnet publish "%ROOT%Deskmate.csproj" -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o "%ROOT%obj\publish-net10" || exit /b 1
-if not exist "%DEST_DIR%" mkdir "%DEST_DIR%" >nul 2>&1
-copy /Y "%ROOT%obj\publish-net10\Deskmate.exe" "%DEST_FILE%" >nul || exit /b 1
+set PUBLISH_DIR=%ROOT%obj\publish-net10
+dotnet publish "%ROOT%Deskmate.csproj" -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o "%PUBLISH_DIR%" || exit /b 1
+if not exist "%PUBLISH_DIR%\Deskmate.exe" exit /b 1
+if /I not "%PUBLISH_DIR%\Deskmate.exe"=="%DEST_FILE%" (
+  if not exist "%DEST_DIR%" mkdir "%DEST_DIR%" >nul 2>&1
+  copy /Y "%PUBLISH_DIR%\Deskmate.exe" "%DEST_FILE%" >nul || exit /b 1
+) || exit /b 1
 echo Build OK: %DEST_FILE%
 exit /b 0
 

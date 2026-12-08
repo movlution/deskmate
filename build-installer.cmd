@@ -1,12 +1,17 @@
 @echo off
 rem Builds release\Deskmate-Setup.exe: the per-user installer around .NET 10 LTS + SkiaSharp Deskmate.exe, which downloads the .NET 10 Desktop Runtime when missing (Inno Setup 6)
-rem Optional: build-installer.cmd [Deskmate.exe to package]   (default: publishes .NET 10 LTS single-file, framework-dependent)
+rem Optional: build-installer.cmd [Deskmate.exe to package] [output directory]
 setlocal
 set ROOT=%~dp0
 set EXE=%~1
 if "%EXE%"=="" (
-  dotnet publish "%ROOT%Deskmate.csproj" -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o "%ROOT%obj\publish-net10" || exit /b 1
   set EXE=%ROOT%obj\publish-net10\Deskmate.exe
+  call "%ROOT%build.cmd" "%ROOT%obj\publish-net10\Deskmate.exe" || exit /b 1
+)
+for %%I in ("%EXE%") do set EXE=%%~fI
+if not exist "%EXE%" (
+  echo File build Deskmate tidak ditemukan: "%EXE%"
+  exit /b 1
 )
 
 set ISCC=
@@ -17,9 +22,12 @@ if not defined ISCC (
   exit /b 1
 )
 
-%ISCC% /Q "/DSourceExe=%EXE%" "%ROOT%installer\Deskmate.iss"
+set "OUT_DIR=%~f2"
+if not defined OUT_DIR set "OUT_DIR=%ROOT%release"
+if not exist "%OUT_DIR%" mkdir "%OUT_DIR%" || exit /b 1
+%ISCC% /Q "/O%OUT_DIR%" "/DSourceExe=%EXE%" "%ROOT%installer\Deskmate.iss"
 if errorlevel 1 (
   echo Installer gagal.
   exit /b 1
 )
-echo Installer OK: %ROOT%release\Deskmate-Setup.exe
+echo Installer OK: %OUT_DIR%\Deskmate-Setup.exe
