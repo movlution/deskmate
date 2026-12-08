@@ -620,7 +620,7 @@ namespace Deskmate
                 var victimRow = row;
                 AddHit(RectangleF.Intersect(x, area), del, delegate
                 {
-                    Vanish(new[] { CanvasRect(victimRow) }, false);
+                    VanishSlide(CanvasRect(victimRow));
                     Collapse("notif", idx, rowH);
                     RemoveNotifs(new List<NotifItem> { victim });
                 }, null, appMenu);

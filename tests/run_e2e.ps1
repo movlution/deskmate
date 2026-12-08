@@ -47,12 +47,19 @@ if ($Rebuild) {
     $pinfo.RedirectStandardError = $true
 
     $p = [System.Diagnostics.Process]::Start($pinfo)
-    $stdout = $p.StandardOutput.ReadToEnd()
-    $stderr = $p.StandardError.ReadToEnd()
-    $p.WaitForExit()
+    try {
+        $stdoutRead = $p.StandardOutput.ReadToEndAsync()
+        $stderrRead = $p.StandardError.ReadToEndAsync()
+        $p.WaitForExit()
+        $stdout = $stdoutRead.GetAwaiter().GetResult()
+        $stderr = $stderrRead.GetAwaiter().GetResult()
+        $buildExit = $p.ExitCode
+    } finally {
+        $p.Dispose()
+    }
 
-    if ($p.ExitCode -ne 0) {
-        Write-Host "[ERROR] Compilation failed with exit code $($p.ExitCode):" -ForegroundColor Red
+    if ($buildExit -ne 0) {
+        Write-Host "[ERROR] Compilation failed with exit code ${buildExit}:" -ForegroundColor Red
         Write-Host $stdout
         Write-Host $stderr -ForegroundColor DarkRed
         exit 1

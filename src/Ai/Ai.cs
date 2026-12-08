@@ -22,13 +22,13 @@ namespace Deskmate
         public static readonly AiProvider[] Providers =
         {
             new AiProvider { Id = "groq", Name = "Groq", Base = "https://api.groq.com/openai/v1/", KeyHint = "gsk_…", KeyUrl = "https://console.groq.com/keys", Stt = true, SttModel = "whisper-large-v3-turbo",
-                             Models = new[] { "openai/gpt-oss-120b", "llama-3.3-70b-versatile", "openai/gpt-oss-20b", "llama-3.1-8b-instant" } },
+                             Models = new[] { "openai/gpt-oss-120b", "openai/gpt-oss-20b" } },
             new AiProvider { Id = "openai", Name = "OpenAI", Base = "https://api.openai.com/v1/", KeyHint = "sk-…", KeyUrl = "https://platform.openai.com/api-keys", Stt = true, SttModel = "whisper-1",
                              Models = new[] { "gpt-5-mini", "gpt-4.1-mini", "gpt-4o-mini" } },
             new AiProvider { Id = "anthropic", Name = "Claude (Anthropic)", Base = "https://api.anthropic.com/v1/", KeyHint = "sk-ant-…", KeyUrl = "https://console.anthropic.com/settings/keys", Anthropic = true,
                              Models = new[] { "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5" } },
             new AiProvider { Id = "gemini", Name = "Gemini", Base = "https://generativelanguage.googleapis.com/v1beta/openai/", KeyHint = "AIza…", KeyUrl = "https://aistudio.google.com/apikey",
-                             Models = new[] { "gemini-2.5-flash", "gemini-2.0-flash" } },
+                             Models = new[] { "gemini-3.5-flash-lite", "gemini-3.8-flash" } },
             new AiProvider { Id = "openrouter", Name = "OpenRouter", Base = "https://openrouter.ai/api/v1/", KeyHint = "sk-or-…", KeyUrl = "https://openrouter.ai/keys",
                              Models = new[] { "openrouter/auto" } },
             new AiProvider { Id = "deepseek", Name = "DeepSeek", Base = "https://api.deepseek.com/", KeyHint = "sk-…", KeyUrl = "https://platform.deepseek.com/api_keys",
@@ -183,6 +183,22 @@ namespace Deskmate
             lock (models) models[p.Id] = have;
         }
 
+        internal static bool IsRetiredTextModel(AiProvider p, string id)
+        {
+            if (p.Id == "groq")
+                return id == "llama-3.1-8b-instant" || id == "llama-3.3-70b-versatile";
+            if (p.Id == "gemini")
+                return id == "gemini-2.0-flash" || id == "gemini-2.0-flash-001";
+            return false;
+        }
+
+        internal static string ModelAvailabilityError(AiProvider p, string id)
+        {
+            return IsRetiredTextModel(p, id)
+                ? Lang.F("Model {0} sudah dihentikan. Pilih model lain di Pengaturan.", id)
+                : null;
+        }
+
         // Typed in settings, else first known
         public static string Model(AiProvider p, string key)
         {
@@ -199,9 +215,10 @@ namespace Deskmate
             }
             if (have != null)
             {
-                foreach (var m in p.Models) if (have.Contains(m)) return m;
+                foreach (var m in p.Models) if (!IsRetiredTextModel(p, m) && have.Contains(m)) return m;
                 foreach (var m in have)
                 {
+                    if (IsRetiredTextModel(p, m)) continue;
                     string low = m.ToLowerInvariant();
                     if (low.Contains("whisper") || low.Contains("guard") || low.Contains("tts") || low.Contains("embed") || low.Contains("transcribe")) continue;
                     return m;
@@ -226,6 +243,7 @@ namespace Deskmate
             var list = new List<string>();
             foreach (var m in have ?? new List<string>())
             {
+                if (IsRetiredTextModel(p, m)) continue;
                 string low = m.ToLowerInvariant();
                 if (low.Contains("whisper") || low.Contains("guard") || low.Contains("tts") || low.Contains("embed") || low.Contains("transcribe") ||
                     low.Contains("dall-e") || low.Contains("moderation") || low.Contains("image") || low.Contains("realtime")) continue;
@@ -284,6 +302,8 @@ namespace Deskmate
             string key = Key(p);
             string model = Model(p, key);
             if (model.Length == 0) { error = Lang.F("Model {0} belum dipilih", Label(p)); return null; }
+            error = ModelAvailabilityError(p, model);
+            if (error != null) return null;
             return p.Anthropic ? AskAnthropic(p, key, model, system, turns, tools, out error) : AskOpenAi(p, key, model, system, turns, tools, out error);
         }
 

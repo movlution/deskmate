@@ -12,6 +12,10 @@
 #endif
 
 [Setup]
+#ifdef SignedRelease
+SignTool=deskmate
+SignedUninstaller=yes
+#endif
 AppId={{{#AppGuid}}
 AppName=Deskmate
 AppVersion={#AppVersion}

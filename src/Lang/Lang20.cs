@@ -896,7 +896,9 @@ namespace Deskmate
             en.Add("Mode berbagi layar", "Screen share mode");
             en.Add("Model suara", "Speech model");
             en.Add("Model tidak ada di {0}", "{0} doesn't have that model");
+            en.Add("Aktif hanya saat Mata ditampilkan", "Available only when eyes are displayed");
             en.Add("Model {0} belum dipilih", "No {0} model picked");
+            en.Add("Model {0} sudah dihentikan. Pilih model lain di Pengaturan.", "Model {0} has been retired. Choose another model in Settings.");
             en.Add("Offline, server suara tidak terjangkau", "Offline, speech server unreachable");
             en.Add("Pakai https, atau http untuk localhost", "Use https, or http for localhost");
             en.Add("Pengaturan › AI", "Settings › AI");

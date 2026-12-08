@@ -34,11 +34,6 @@ namespace Deskmate
 
         // All surfaces read the same material recipe. The Dock bar shares the
         // island's compact recipe, and the bar variant is no longer used by the Dock.
-        public static Color TintFor(Color veil, bool light, bool liquid, bool panelOrSheet, bool bar = false)
-        {
-            return GlassRecipe.Tint(liquid ? GlassKind.Liquid : GlassKind.Frost, veil, light, panelOrSheet, bar);
-        }
-
         public static GlassSpec Spec(GlassKind kind, bool panelOrSheet, float scale, float opacity, bool bar = false)
         {
             return new GlassSpec

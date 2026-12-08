@@ -43,6 +43,7 @@ Indeks panduan dan catatan teknis. Semua dokumen ditulis dalam bahasa Indonesia.
 
 | Dokumen | Isi |
 |---|---|
+| [`rilis-2.26.4.md`](rilis/rilis-2.26.4.md) | Catatan rilis 2.26.4. |
 | [`rilis-2.26.3.md`](rilis/rilis-2.26.3.md) | Catatan rilis 2.26.3. |
 | [`rilis-2.26.2.md`](rilis/rilis-2.26.2.md) | Catatan rilis 2.26.2. |
 | [`rilis-2.26.1.md`](rilis/rilis-2.26.1.md) | Catatan rilis 2.26.1. |

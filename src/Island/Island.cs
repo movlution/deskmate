@@ -452,6 +452,7 @@ namespace Deskmate
                 ClearClips(clips);
                 ClearClips(imageClips);
                 FreeCanvas();
+                DisposeFlyerResources();
                 DisposeControls();
                 if (p != null) { p.G = null; p.Dispose(); }
                 // Only the island that published it withdraws it; a newer island keeps its own

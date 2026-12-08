@@ -383,61 +383,66 @@ namespace Deskmate
         public static void RenderLogical(Graphics g, RectangleF bounds, Action<object, float, float> draw)
         {
             if (g == null || bounds.Width <= 0f || bounds.Height <= 0f) return;
-            float sx = 1f, sy = 1f;
             using (var m = g.Transform)
             {
                 var el = m.Elements;
-                sx = Math.Max(0.25f, (float)Math.Sqrt(el[0] * el[0] + el[1] * el[1]));
-                sy = Math.Max(0.25f, (float)Math.Sqrt(el[2] * el[2] + el[3] * el[3]));
-            }
-            if (Math.Abs(sx - 1f) < 0.002f && Math.Abs(sy - 1f) < 0.002f)
-            {
-                int ix = (int)Math.Floor(bounds.X), iy = (int)Math.Floor(bounds.Y);
-                float dx = bounds.X - ix, dy = bounds.Y - iy;
-                int pw = Math.Max(2, (int)Math.Ceiling(bounds.Width + dx + 1f));
-                int ph = Math.Max(2, (int)Math.Ceiling(bounds.Height + dy + 1f));
-                RenderBitmap(pw, ph, c =>
+                bool axisAligned = el[0] > 0.25f && el[3] > 0.25f && Math.Abs(el[1]) < 0.0005f && Math.Abs(el[2]) < 0.0005f;
+                if (axisAligned)
+                {
+                    float sx = el[0], sy = el[3], tx = el[4], ty = el[5];
+                    float devL = bounds.X * sx + tx;
+                    float devT = bounds.Y * sy + ty;
+                    float devR = bounds.Right * sx + tx;
+                    float devB = bounds.Bottom * sy + ty;
+                    int px0 = (int)Math.Floor(devL) - 1;
+                    int py0 = (int)Math.Floor(devT) - 1;
+                    int px1 = (int)Math.Ceiling(devR) + 1;
+                    int py1 = (int)Math.Ceiling(devB) + 1;
+                    int w = Math.Max(2, px1 - px0), h = Math.Max(2, py1 - py0);
+                    float offX = devL - px0, offY = devT - py0;
+                    RenderBitmap(w, h, c =>
+                    {
+                        c.Save();
+                        c.Translate(offX, offY);
+                        c.Scale(sx, sy);
+                        draw(c, bounds.Width, bounds.Height);
+                        c.Restore();
+                    }, bmp =>
+                    {
+                        g.ResetTransform();
+                        BlitSlice(g, bmp, new Rectangle(px0, py0, w, h), new Rectangle(0, 0, w, h));
+                        g.Transform = m;
+                    });
+                    return;
+                }
+
+                float gsX = Math.Max(0.25f, (float)Math.Sqrt(el[0] * el[0] + el[1] * el[1]));
+                float gsY = Math.Max(0.25f, (float)Math.Sqrt(el[2] * el[2] + el[3] * el[3]));
+                int gpx0 = (int)Math.Floor(bounds.X * gsX) - 1;
+                int gpy0 = (int)Math.Floor(bounds.Y * gsY) - 1;
+                int gpx1 = (int)Math.Ceiling(bounds.Right * gsX) + 1;
+                int gpy1 = (int)Math.Ceiling(bounds.Bottom * gsY) + 1;
+                int gw = Math.Max(2, gpx1 - gpx0), gh = Math.Max(2, gpy1 - gpy0);
+                float ox = gpx0 / gsX, oy = gpy0 / gsY;
+                float lw = gw / gsX, lh = gh / gsY;
+                RenderBitmap(gw, gh, c =>
                 {
                     c.Save();
-                    c.Translate(dx, dy);
+                    c.Scale(gsX, gsY);
+                    c.Translate(bounds.X - ox, bounds.Y - oy);
                     draw(c, bounds.Width, bounds.Height);
                     c.Restore();
                 }, bmp =>
                 {
                     var prevInterp = g.InterpolationMode;
                     var prevOffset = g.PixelOffsetMode;
-                    g.InterpolationMode = InterpolationMode.NearestNeighbor;
+                    g.InterpolationMode = InterpolationMode.Bilinear;
                     g.PixelOffsetMode = PixelOffsetMode.Half;
-                    g.DrawImage(bmp, new Rectangle(ix, iy, pw, ph), 0, 0, pw, ph, GraphicsUnit.Pixel);
+                    g.DrawImage(bmp, new RectangleF(ox, oy, lw, lh), new RectangleF(0, 0, gw, gh), GraphicsUnit.Pixel);
                     g.InterpolationMode = prevInterp;
                     g.PixelOffsetMode = prevOffset;
                 });
-                return;
             }
-            int px0 = (int)Math.Floor(bounds.X * sx) - 1;
-            int py0 = (int)Math.Floor(bounds.Y * sy) - 1;
-            int px1 = (int)Math.Ceiling(bounds.Right * sx) + 1;
-            int py1 = (int)Math.Ceiling(bounds.Bottom * sy) + 1;
-            int w = Math.Max(2, px1 - px0), h = Math.Max(2, py1 - py0);
-            float ox = px0 / sx, oy = py0 / sy;
-            float lw = w / sx, lh = h / sy;
-            RenderBitmap(w, h, c =>
-            {
-                c.Save();
-                c.Scale(sx, sy);
-                c.Translate(bounds.X - ox, bounds.Y - oy);
-                draw(c, bounds.Width, bounds.Height);
-                c.Restore();
-            }, bmp =>
-            {
-                var prevInterp = g.InterpolationMode;
-                var prevOffset = g.PixelOffsetMode;
-                g.InterpolationMode = InterpolationMode.Bilinear;
-                g.PixelOffsetMode = PixelOffsetMode.Half;
-                g.DrawImage(bmp, new RectangleF(ox, oy, lw, lh), new RectangleF(0, 0, w, h), GraphicsUnit.Pixel);
-                g.InterpolationMode = prevInterp;
-                g.PixelOffsetMode = prevOffset;
-            });
         }
 
         // Releases this thread's scratch buffers when idle (e.g. after a large sheet closes or on low-memory/session events).
@@ -1719,28 +1724,6 @@ namespace Deskmate
             });
         }
 
-        public static void DrawRoundCorners(Graphics g, RectangleF rect, float tl, float tr, float br, float bl, Color fill, Color stroke = default, float strokeWidth = 1f)
-        {
-            if (rect.Width <= 0f || rect.Height <= 0f) return;
-            float pad = Math.Max(2f, strokeWidth + 1f);
-            var bounds = new RectangleF(rect.X - pad, rect.Y - pad, rect.Width + pad * 2f, rect.Height + pad * 2f);
-            RenderLogical(g, bounds, (ctx, w, h) =>
-            {
-                var c = (SKCanvas)ctx;
-                var lr = new SKRect(pad, pad, pad + rect.Width, pad + rect.Height);
-                using (var rr = new SKRoundRect())
-                {
-                    rr.SetRectRadii(lr, new[] { new SKPoint(tl, tl), new SKPoint(tr, tr), new SKPoint(br, br), new SKPoint(bl, bl) });
-                    if (fill.A > 0)
-                        using (var fp = new SKPaint { IsAntialias = true, Color = ToSK(fill) })
-                            c.DrawRoundRect(rr, fp);
-                    if (stroke.A > 0 && strokeWidth > 0f)
-                        using (var sp = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = strokeWidth, Color = ToSK(stroke) })
-                            c.DrawRoundRect(rr, sp);
-                }
-            });
-        }
-
         public static void DrawLinearGradientRect(Graphics g, RectangleF rect, PointF p0, PointF p1, Color[] colors, float[] positions = null, float radius = 0f)
         {
             if (rect.Width <= 0f || rect.Height <= 0f || colors == null || colors.Length < 2) return;
@@ -2044,27 +2027,6 @@ namespace Deskmate
                 using (var sh = SKShader.CreateLinearGradient(sp0, sp1, skCols, positions, SKShaderTileMode.Clamp))
                 using (var sp = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = width, StrokeCap = SKStrokeCap.Round, StrokeJoin = SKStrokeJoin.Round, Shader = sh })
                     c.DrawPath(sk, sp);
-            });
-        }
-
-        public static void DrawLinearLine(Graphics g, PointF a, PointF b, PointF g0, PointF g1, Color[] colors, float[] positions, float width)
-        {
-            if (colors == null || colors.Length < 2) return;
-            float minX = Math.Min(a.X, b.X), minY = Math.Min(a.Y, b.Y);
-            float maxX = Math.Max(a.X, b.X), maxY = Math.Max(a.Y, b.Y);
-            float pad = Math.Max(2f, width + 1f);
-            var outer = new RectangleF(minX - pad, minY - pad, (maxX - minX) + pad * 2f, (maxY - minY) + pad * 2f);
-            RenderLogical(g, outer, (ctx, w, h) =>
-            {
-                var c = (SKCanvas)ctx;
-                var skCols = new SKColor[colors.Length];
-                for (int i = 0; i < colors.Length; i++) skCols[i] = ToSK(colors[i]);
-                var sp0 = new SKPoint(g0.X - outer.X, g0.Y - outer.Y);
-                var sp1 = new SKPoint(g1.X - outer.X, g1.Y - outer.Y);
-                if (Math.Abs(sp1.X - sp0.X) < 0.01f && Math.Abs(sp1.Y - sp0.Y) < 0.01f) sp1.X += 1f;
-                using (var sh = SKShader.CreateLinearGradient(sp0, sp1, skCols, positions, SKShaderTileMode.Clamp))
-                using (var sp = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = width, StrokeCap = SKStrokeCap.Round, Shader = sh })
-                    c.DrawLine(a.X - outer.X, a.Y - outer.Y, b.X - outer.X, b.Y - outer.Y, sp);
             });
         }
 

@@ -238,6 +238,18 @@ namespace Deskmate
             protected virtual void HoverMoved(string id) { }
             // Own motion; true while running
             protected virtual bool Animating(float dt) { return false; }
+            // Optional fast-path: composite own motion directly onto the DIB without repainting static sheet chrome
+            protected virtual bool CanCompositeOwnMotion() { return false; }
+            protected virtual bool CompositeOwnMotion() { return false; }
+            protected virtual void OnFullFrameDrawn() { }
+            protected virtual void OnCanvasFreed() { }
+            protected IntPtr CanvasBits { get { return canvasBits; } }
+            protected int CanvasWidth { get { return cw; } }
+            protected int CanvasHeight { get { return ch; } }
+            protected int CanvasPad { get { return canvasPad; } }
+            protected int CanvasFullWidth { get { return canvas != null ? canvas.Width : 0; } }
+            protected int CanvasFullHeight { get { return canvas != null ? canvas.Height : 0; } }
+            protected bool SheetSettled { get { return open.Settled && !arrive.Active && !leaving; } }
             // App icon whose dominant colour tints the arrival sheen and hairline
             protected virtual Image TintSource() { return null; }
 
@@ -358,6 +370,7 @@ namespace Deskmate
             public void GlassChanged()
             {
                 if (IsDisposed || !Visible || cw <= 0 || ch <= 0) return;
+                OnCanvasFreed();
                 if (sheetBackdrop != null) sheetBackdrop.HideBackdrop();
                 Render();
             }
@@ -464,10 +477,12 @@ namespace Deskmate
                     Finish();
                     return false;
                 }
-                bool more = !leaving && (Animating(dt) || moreSquish || moreFly);
+                bool ownMotion = !leaving && Animating(dt);
+                bool more = !leaving && (ownMotion || moreSquish || moreFly);
                 // Opened and still: one last paint at full quality, then ordinary renders take over
                 if (fadeOnly && !leaving && open.Settled) fadeOnly = false;
                 if (fadeOnly && !contentDirty && !more && !moreSquish && !moreFly) Present();
+                else if (ownMotion && open.Settled && !arrive.Active && !contentDirty && !moreSquish && !moreFly && CanCompositeOwnMotion() && CompositeOwnMotion()) Present();
                 else Render();
                 return !open.Settled || more || arriving || (leaving && open.Value >= 0.03f);
             }
@@ -644,6 +659,7 @@ namespace Deskmate
 
             void Free()
             {
+                OnCanvasFreed();
                 ClearSheetFlyers();
                 if (popLayer != null) { popLayer.Dispose(); popLayer = null; }
                 if (cardPath != null) { cardPath.Dispose(); cardPath = null; cardPathW = cardPathH = 0; }
@@ -673,7 +689,7 @@ namespace Deskmate
                 float fade = fadeOnly ? 1f : Ease.Clamp01(open.Value);
                 p.Alpha = fade;
                 g.ResetTransform();
-                bool moving = !open.Settled || arrive.Active;
+                bool moving = !open.Settled || arrive.Active || pacerActive;
                 g.InterpolationMode = moving ? InterpolationMode.Bilinear : InterpolationMode.HighQualityBilinear;
                 // The card is drawn where the pop puts it; at rest that is the canvas margin, so pixels match a plain canvas
                 float pop = stagePad > 0 && arrive.Active && !open.Settled ? ArriveScale() : 1f;
@@ -770,6 +786,7 @@ namespace Deskmate
                     }
                 }
                 fullFrame = fade >= 0.999f && !popped && !arrive.Active;
+                if (fullFrame && !leaving && canvasBits != IntPtr.Zero) OnFullFrameDrawn();
                 Present();
             }
 

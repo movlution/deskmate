@@ -11,6 +11,9 @@ namespace Deskmate
         [STAThread]
         static int Main(string[] args)
         {
+#if DESKMATE_FEATURE_CHECKS
+            if (args.Length > 0 && args[0] == "--feature-check") return FeatureCheckHost.Run(args);
+#endif
             // Agent hook bridge: no window, no mutex
             if (args.Length > 0 && args[0] == "--relay") return Relay.Run(args);
             if (args.Length > 0 && args[0] == "--notify") return NotifyCommand.Run(args);

@@ -477,6 +477,63 @@ Describe "Tier 1 Feature Suite: Feature 30 - Overhauled Settings & Notch Synchro
         }
     }
 
+    It "Keeps the Mini clock and cursor control in sync with the selected idle face" {
+        $isle = $null; $prefs = $null
+        try {
+            $isle = New-TestIsland
+            $settings = $islandType.GetField("settings", $flags).GetValue($isle)
+            $settings.Set("idle.face", "eyes")
+            $settings.Set("island.eyes", $true)
+            $prefs = [Activator]::CreateInstance($prefsType, $flags, $null, @($isle), $null)
+            Show-OffscreenPrefs $prefs
+            $prefs.Go("island")
+            $rows = [System.Collections.Generic.List[object]]::new()
+            $content = $prefsType.GetField("content", $flags).GetValue($prefs)
+            Collect-Rows $content $rows
+            $faceType = Get-DeskmateType "KitSegmented"
+            $face = @($rows | Where-Object Title -eq "Saat diam" | ForEach-Object Controls | Where-Object { $_ -is $faceType })[0]
+            $eyes = @($rows | Where-Object Title -eq "Mata" | ForEach-Object Controls | Where-Object { $_ -is $kitSwitchType })[0]
+            $follow = @($rows | Where-Object Title -eq "Ikuti kursor" | ForEach-Object Controls | Where-Object { $_ -is $kitSwitchType })[0]
+            $pick = $faceType.GetMethod("Pick", $flags)
+            $clock = $islandType.GetProperty("MiniClockOn", $flags)
+            Assert-True $follow.Enabled "Cursor tracking is available while displaying eyes"
+            [void]$pick.Invoke($face, @([int]1))
+            Assert-False $follow.Enabled "Cursor control disables immediately with the clock selected"
+            $eyes.Checked = $false
+            Assert-True ($clock.GetValue($isle)) "Disabling eyes must not suppress the selected Mini clock"
+            [void]$pick.Invoke($face, @([int]0))
+            Assert-False $follow.Enabled "Cursor control stays disabled with eyes switched off"
+            $eyes.Checked = $true
+            Assert-True $follow.Enabled "Re-enabling eyes restores cursor tracking controls"
+        }
+        finally {
+            if ($prefs) { $prefs.Dispose() }
+            if ($isle) { $isle.Dispose() }
+        }
+    }
+
+    It "Transfers top reserve and pin follow without exporting agent credentials" {
+        $isle = New-TestIsland
+        try {
+            $settings = $islandType.GetField("settings", $flags).GetValue($isle)
+            $settings.Set("reserve.top", $true)
+            $settings.Set("dockbar.pins.follow", $false)
+            $settings.Set("agent.token", "test-only")
+            $file = Join-Path $f30Tmp "settings-export.ini"
+            [void]$isle.ExportSettings($file)
+            $lines = Get-Content -LiteralPath $file
+            Assert-True ($lines -contains "reserve.top=1") "Export preserves top reserve"
+            Assert-True ($lines -contains "dockbar.pins.follow=0") "Export preserves pin follow"
+            Assert-False ([bool]($lines -match '^agent\.token=')) "Export excludes agent tokens"
+            $settings.Remove("reserve.top")
+            $settings.Remove("dockbar.pins.follow")
+            [void]$isle.ImportSettings($file)
+            Assert-True ($settings.GetBool("reserve.top", $false)) "Import restores top reserve"
+            Assert-False ($settings.GetBool("dockbar.pins.follow", $true)) "Import restores pin follow"
+        }
+        finally { $isle.Dispose() }
+    }
+
     It "8. Island.OpenPrefsForPage maps Notch pages to Settings sections and Lang.T translates new headers and titles" {
         $isle = $null
         try {

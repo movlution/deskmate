@@ -174,11 +174,11 @@ namespace Deskmate
 
         Color Rim(int alpha) { return Color.FromArgb(Math.Max(0, Math.Min(255, (int)(alpha * p.Alpha))), 255, 255, 255); }
 
-        // Cached surface is valid; the panel may still be changing height
+        // Cached surface mask is valid only once shell dimensions settle; keep cheap GPU pills while morphing
         bool SurfaceSteady()
         {
-            return flip < 0.001f && sw.Settled && sr.Settled && topGap.Settled &&
-                   (DateTime.UtcNow - switchedUtc).TotalSeconds > 0.5 && (current == View.Panel || sh.Settled);
+            return flip < 0.001f && sw.Settled && sh.Settled && sr.Settled && topGap.Settled &&
+                   (DateTime.UtcNow - switchedUtc).TotalSeconds > 0.5;
         }
 
         // DESKMATE_DUMP: frames, since glass skips screenshots

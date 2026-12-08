@@ -263,11 +263,39 @@ namespace Deskmate
                 Assert(!File.ReadAllText(Path.Combine(root, "TEST_INFRA.md")).Contains("\u2014"), "TEST_INFRA.md must contain 0 em dashes");
             }
 
+            static void CheckSettingsArtCache()
+            {
+                var type = typeof(SettingsArt).GetNestedType("ScaledCache", BindingFlags.NonPublic);
+                Assert(type != null, "Settings artwork needs a bounded bitmap cache");
+                object cache = Activator.CreateInstance(type, new object[] { 800L });
+                var keep = type.GetMethod("Keep");
+                var find = type.GetMethod("Find");
+                var bytes = type.GetProperty("Bytes");
+                using (var a = new Bitmap(10, 10))
+                using (var b = new Bitmap(10, 10))
+                using (var c = new Bitmap(10, 10))
+                using (var costly = new Bitmap(20, 20))
+                {
+                    Assert((bool)keep.Invoke(cache, new object[] { 1L, a }), "First tile is retained");
+                    Assert((bool)keep.Invoke(cache, new object[] { 2L, b }), "Second tile is retained");
+                    Assert(ReferenceEquals(a, find.Invoke(cache, new object[] { 1L })), "Cache hits reuse the exact bitmap");
+                    Assert((bool)keep.Invoke(cache, new object[] { 3L, c }), "A new tile can replace a cold tile");
+                    Assert(find.Invoke(cache, new object[] { 2L }) == null && ReferenceEquals(a, find.Invoke(cache, new object[] { 1L })),
+                        "The least recently used bitmap must be evicted first");
+                    bool disposed = false;
+                    try { _ = b.Width; } catch (ArgumentException) { disposed = true; }
+                    Assert(disposed, "Evicting a bitmap must release its native backing");
+                    Assert(!(bool)keep.Invoke(cache, new object[] { 4L, costly }), "An oversized bitmap must not be retained");
+                    Assert((long)bytes.GetValue(cache) == 800L, "Cache must remain within its byte budget");
+                }
+            }
+
             public static string Run()
             {
                 CheckInkFontsAndMenus();
                 CheckThreadLocalGlyphFormat();
                 CheckSkiaSpareAndTrim();
+                CheckSettingsArtCache();
                 CheckOutlineTokenColors();
                 CheckNotifWatcherDisposable();
                 CheckStaticGuards();

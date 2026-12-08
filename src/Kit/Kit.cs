@@ -39,7 +39,6 @@ namespace Deskmate
         // Tactile crisp ink border and hard offset shadow (0 blur); falls back to Line in Calm
         public static Color InkEdge { get { return HC ? SystemColors.WindowText : Ink.Tactile ? (Ink.Light ? Tone.TactilePlumInk : Tone.TactileNightInk) : Line; } }
         public static Color HardShadow { get { return HC ? Color.Transparent : Ink.Light ? Tone.TactilePlumInk : Tone.TactileNightShadow; } }
-        public static Color CardTint(Color tile, float amount) { return HC ? Window : Ink.Mix(Group, tile, Ink.Tactile ? (Ink.Light ? amount * 1.45f : amount * 1.25f) : amount); }
         // Labels of disabled controls: Faint (still >= 4.5:1), but GrayText in High Contrast so
         // a disabled row never reads as enabled. Tertiary text that is not disabled stays Faint.
         public static Color DisabledText { get { return HC ? SystemColors.GrayText : Faint; } }

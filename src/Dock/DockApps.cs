@@ -390,9 +390,6 @@ namespace Deskmate
             return pa.Name.Length > 0 && string.Equals(pa.Name, pb.Name, StringComparison.OrdinalIgnoreCase);
         }
 
-        // A pin reads again next time, after its file changed
-        public void ForgetPin(string target) { pinInfo.Remove(target); }
-
         static bool Matches(PinInfo p, DockWin w)
         {
             if (p.AppId.Length > 0 && w.AppId.Length > 0) return string.Equals(p.AppId, w.AppId, StringComparison.OrdinalIgnoreCase);

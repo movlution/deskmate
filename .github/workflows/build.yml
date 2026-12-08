@@ -33,6 +33,9 @@ jobs:
       - name: Build Deskmate.exe from source (.NET 10 LTS)
         shell: cmd
         run: build.cmd
+      - name: Build managed assembly for desktop tests
+        shell: pwsh
+        run: dotnet build Deskmate.csproj -c Release
       - name: Smoke test
         shell: pwsh
         run: .\tests\run_e2e.ps1 -TestFile .\tests\smoke_test.ps1

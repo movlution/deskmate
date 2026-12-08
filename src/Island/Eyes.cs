@@ -58,8 +58,7 @@ namespace Deskmate
         int EyesSense()
         {
             Native.POINT c;
-            bool down;
-            ReadPointer(out c, out down);
+            ReadPointerPosition(out c, out _);
             return SenseAt(c);
         }
 
@@ -84,8 +83,7 @@ namespace Deskmate
         bool EyesAim(out float tx, out float ty)
         {
             Native.POINT c;
-            bool down;
-            ReadPointer(out c, out down);
+            ReadPointerPosition(out c, out _);
             return AimAt(c, out tx, out ty);
         }
 

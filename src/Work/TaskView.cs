@@ -284,8 +284,6 @@ namespace Deskmate
             Invalidate();
         }
 
-        public bool IsCompleting(string id) { return id != null && completing.Contains(id); }
-
         public void PopStar(string id)
         {
             if (id == null || !Animating) return;

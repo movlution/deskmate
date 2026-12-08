@@ -5,7 +5,9 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
+using SkiaSharp;
 
 namespace Deskmate
 {
@@ -54,7 +56,10 @@ namespace Deskmate
             {
                 W = 360;
                 isle.ControlActs();
-                refresh.Tick += delegate { RequestRender(); };
+                refresh.Tick += delegate
+                {
+                    if (isle.otherNotifs.Count > 0 || DateTime.Today != cachedToday) RequestRender();
+                };
             }
 
             public bool Pressed(string id) { return Down(id); }
@@ -86,6 +91,7 @@ namespace Deskmate
                 shifts.Clear();
                 cheered = false;
                 cheerT0 = clearBtnT0 = -10;
+                ReleaseAnimBuffers();
                 isle.otherUnread = 0;
                 var list = isle.otherNotifs;
                 rows = isle.NotifOn ? (int)Math.Min(MaxRows, Math.Max(1, list.Count)) : 0;
@@ -106,9 +112,22 @@ namespace Deskmate
                 shifts.Clear();
                 cheered = false;
                 cheerT0 = clearBtnT0 = -10;
+                ReleaseAnimBuffers();
             }
 
-            protected override void Teardown() { refresh.Stop(); refresh.Dispose(); }
+            protected override void Teardown()
+            {
+                refresh.Stop();
+                refresh.Dispose();
+                ReleaseAnimBuffers();
+                DisposeSkiaTools();
+            }
+
+            protected override void OnCanvasFreed()
+            {
+                bandValid = false;
+                ReleaseAnimBuffers();
+            }
 
             protected override void Backdrop(RectangleF r) { Shelf(r, Foot); }
 
@@ -159,43 +178,269 @@ namespace Deskmate
                 return any;
             }
 
-            // Clearing motion: rows fly off, the rest close the gap, an all-clear check pops
-            sealed class Ghost { public NotifItem Item; public float Y; public double T0; public bool Lit; }
+            // Clearing motion: rows glide out cleanly, remaining rows close the gap, a crisp check confirms all-clear
+            sealed class Ghost { public NotifItem Item; public float Y; public double T0; public bool Lit; public int Slot = -1; }
             sealed class Shift { public float From; public double T0; }
             readonly List<Ghost> ghosts = new List<Ghost>();
             readonly Dictionary<uint, Shift> shifts = new Dictionary<uint, Shift>();
+            readonly Dictionary<uint, int> shiftSlots = new Dictionary<uint, int>();
             readonly System.Diagnostics.Stopwatch fx = System.Diagnostics.Stopwatch.StartNew();
             double cheerT0 = -10, clearBtnT0 = -10;
-            bool cheered;
-            const float FlySecs = 0.46f, ShiftSecs = 0.36f, CheerSecs = 0.95f, BtnSecs = 0.2f, Stagger = 0.065f;
+            bool cheered, wasNotifAnim;
+            const float FlySecs = 0.20f, ShiftSecs = 0.20f, CheerSecs = 0.36f, BtnSecs = 0.14f, Stagger = 0.025f;
+
+            // Reusable native band cache + pre-baked row atlas for sub-millisecond clear animation frames
+            sealed class NativeBand : IDisposable
+            {
+                public IntPtr Bits;
+                public int Stride, Rows, Capacity;
+
+                public unsafe void Capture(IntPtr src, int stride, int rows)
+                {
+                    int bytes = stride * rows;
+                    if (bytes <= 0 || src == IntPtr.Zero) return;
+                    if (bytes > Capacity || Bits == IntPtr.Zero)
+                    {
+                        Free();
+                        Bits = (IntPtr)NativeMemory.Alloc((nuint)bytes);
+                        Capacity = bytes;
+                    }
+                    Stride = stride;
+                    Rows = rows;
+                    Buffer.MemoryCopy((void*)src, (void*)Bits, bytes, bytes);
+                }
+
+                public unsafe void Restore(IntPtr dst, int dstStride, int dstHeight)
+                {
+                    if (Bits == IntPtr.Zero || dst == IntPtr.Zero || Stride != dstStride || Rows <= 0 || Rows > dstHeight) return;
+                    int bytes = Stride * Rows;
+                    Buffer.MemoryCopy((void*)Bits, (void*)dst, bytes, bytes);
+                }
+
+                unsafe void Free()
+                {
+                    if (Bits != IntPtr.Zero) { NativeMemory.Free((void*)Bits); Bits = IntPtr.Zero; }
+                    Stride = Rows = Capacity = 0;
+                }
+
+                public void Dispose() { Free(); GC.SuppressFinalize(this); }
+                ~NativeBand() { Free(); }
+            }
+
+            sealed class RowAtlas : IDisposable
+            {
+                public IntPtr Bits;
+                public Bitmap Bmp;
+                public Graphics G;
+                public Painter P;
+                public int W, H, SlotW, SlotH, UsedH;
+                public float Scale;
+
+                public unsafe bool Prepare(int slotW, int slotH, int slots, float sc)
+                {
+                    int needW = Math.Max(4, slotW);
+                    int needH = Math.Max(4, slotH * Math.Max(1, slots));
+                    if (Bits == IntPtr.Zero || W < needW || H < needH)
+                    {
+                        Dispose();
+                        W = needW;
+                        H = needH;
+                        int stride = W * 4;
+                        Bits = (IntPtr)NativeMemory.AllocZeroed((nuint)(stride * H));
+                        Bmp = new Bitmap(W, H, stride, PixelFormat.Format32bppPArgb, Bits);
+                        G = Graphics.FromImage(Bmp);
+                        G.SmoothingMode = SmoothingMode.AntiAlias;
+                        G.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                        G.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                        G.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                        P = new Painter { G = G };
+                    }
+                    else
+                    {
+                        G.Flush(FlushIntention.Sync);
+                        NativeMemory.Clear((void*)Bits, (nuint)(W * 4 * needH));
+                    }
+                    SlotW = needW;
+                    SlotH = slotH;
+                    UsedH = needH;
+                    Scale = sc;
+                    return true;
+                }
+
+                public void Dispose()
+                {
+                    if (P != null) { P.Dispose(); P = null; }
+                    if (G != null) { G.Dispose(); G = null; }
+                    if (Bmp != null) { Bmp.Dispose(); Bmp = null; }
+                    FreeBits();
+                    W = H = SlotW = SlotH = UsedH = 0;
+                    GC.SuppressFinalize(this);
+                }
+
+                unsafe void FreeBits()
+                {
+                    if (Bits != IntPtr.Zero) { NativeMemory.Free((void*)Bits); Bits = IntPtr.Zero; }
+                }
+
+                ~RowAtlas() { FreeBits(); }
+            }
+
+            NativeBand baseBand;
+            RowAtlas rowAtlas;
+            bool bandValid, deferOverlay;
+            int bandNotifCount, bandMonth, clearBtnSlot = -1;
+            RectangleF clearBtnRect;
+            string bandHotId, bandPressId;
+            DateTime? bandSelectedDay;
+            bool bandQuiet;
+            SKPaint skImgPaint, skFillPaint, skStrokePaint;
+            SKFont skCheerFont;
+
+            void ReleaseAnimBuffers()
+            {
+                bandValid = false;
+                deferOverlay = false;
+                clearBtnSlot = -1;
+                shiftSlots.Clear();
+                if (baseBand != null) { baseBand.Dispose(); baseBand = null; }
+                if (rowAtlas != null) { rowAtlas.Dispose(); rowAtlas = null; }
+            }
+
+            void DisposeSkiaTools()
+            {
+                if (skImgPaint != null) { skImgPaint.Dispose(); skImgPaint = null; }
+                if (skFillPaint != null) { skFillPaint.Dispose(); skFillPaint = null; }
+                if (skStrokePaint != null) { skStrokePaint.Dispose(); skStrokePaint = null; }
+                if (skCheerFont != null) { skCheerFont.Dispose(); skCheerFont = null; }
+            }
+
+            void EnsureSkiaTools()
+            {
+                if (skImgPaint == null) skImgPaint = new SKPaint { IsAntialias = true };
+                if (skFillPaint == null) skFillPaint = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Fill };
+                if (skStrokePaint == null) skStrokePaint = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeCap = SKStrokeCap.Round, StrokeJoin = SKStrokeJoin.Round };
+                if (skCheerFont == null) skCheerFont = new SKFont(SkiaKit.InterTypeface(medium: true), 12f) { Subpixel = true, Edging = SKFontEdging.Antialias };
+            }
 
             double Now { get { return fx.Elapsed.TotalSeconds; } }
+            static float Dur(float secs) { return Math.Max(0.05f, Anim.Response(secs)); }
+            float FlyDuration() { return Anim.JuiceScale <= 0f || Ink.HighContrast ? Dur(0.14f) : Dur(FlySecs); }
+            float ShiftDuration() { return Dur(ShiftSecs); }
+            float CheerDuration() { return Anim.JuiceScale <= 0f || Ink.HighContrast ? Dur(0.20f) : Dur(CheerSecs); }
+            float BtnDuration() { return Dur(BtnSecs); }
 
-            // Anticipation: a small pull back, then away
-            static float InBack(float t)
+            bool HasActiveNotifAnim(double now)
             {
-                t = Ease.Clamp01(t);
-                const float c1 = 1.70158f, c3 = c1 + 1;
-                return c3 * t * t * t - c1 * t * t;
+                return ghosts.Count > 0 || shifts.Count > 0 ||
+                    (cheered && now - cheerT0 < CheerDuration()) ||
+                    (now - clearBtnT0 < BtnDuration());
             }
 
             float ShiftOf(uint id, double now)
             {
                 Shift s;
                 if (!shifts.TryGetValue(id, out s)) return 0;
-                float t = (float)((now - s.T0) / ShiftSecs);
-                return s.From * (1 - Ease.OutBack(t));
+                float t = (float)((now - s.T0) / ShiftDuration());
+                return s.From * (1 - Ease.OutCubic(t));
             }
 
             protected override bool Animating(float dt)
             {
                 double now = Now;
-                ghosts.RemoveAll(gh => now - gh.T0 >= FlySecs);
+                float fly = FlyDuration();
+                float shift = ShiftDuration();
+                ghosts.RemoveAll(gh => now - gh.T0 >= fly);
                 List<uint> done = null;
                 foreach (var kv in shifts)
-                    if (now - kv.Value.T0 >= ShiftSecs) { if (done == null) done = new List<uint>(); done.Add(kv.Key); }
+                    if (now - kv.Value.T0 >= shift) { if (done == null) done = new List<uint>(); done.Add(kv.Key); }
                 if (done != null) foreach (var k in done) shifts.Remove(k);
-                return ghosts.Count > 0 || shifts.Count > 0 || now - cheerT0 < CheerSecs || now - clearBtnT0 < BtnSecs;
+                bool running = HasActiveNotifAnim(now);
+                if (wasNotifAnim && !running)
+                {
+                    wasNotifAnim = false;
+                    // Drop cached band so the final resting frame paints crisp with live hit boxes
+                    ReleaseAnimBuffers();
+                }
+                else if (running)
+                {
+                    wasNotifAnim = true;
+                }
+                return running;
+            }
+
+            void BakeNotifAtlas(bool includeClearBtn)
+            {
+                if (scale <= 0f) return;
+                var list = isle.otherNotifs;
+                int shiftCount = shifts.Count > 0 ? Math.Min(rows, Math.Max(0, list.Count - first)) : 0;
+                int totalSlots = ghosts.Count + shiftCount + (includeClearBtn ? 1 : 0);
+                clearBtnSlot = -1;
+                shiftSlots.Clear();
+                if (totalSlots <= 0) return;
+
+                float rowW = W - Pad * 2 + 16;
+                float rowH = RowH - 4;
+                int slotW = (int)Math.Ceiling(rowW * scale) + 2;
+                int slotH = (int)Math.Ceiling(rowH * scale) + 2;
+                if (rowAtlas == null) rowAtlas = new RowAtlas();
+                rowAtlas.Prepare(slotW, slotH, totalSlots, scale);
+
+                var ap = rowAtlas.P;
+                var ag = rowAtlas.G;
+                ap.T = dock.Glass ? Ink.Base.OnGlass() : Ink.Base;
+                ap.Shadow = dock.Glass && isle != null && GlassRecipe.NeedsShadow(isle.Kind);
+                ap.HalfPx = 0.5f / scale;
+                ap.Alpha = 1f;
+
+                using (new Ink.LayoutText(true))
+                {
+                    int slot = 0;
+                    for (int i = 0; i < ghosts.Count; i++)
+                    {
+                        var gh = ghosts[i];
+                        gh.Slot = slot;
+                        ag.ResetTransform();
+                        ag.TranslateTransform(1f, slot * slotH + 1f);
+                        ag.ScaleTransform(scale, scale);
+                        var local = new RectangleF(0, 0, rowW, rowH);
+                        ap.Alpha = 1f;
+                        ap.FillRound(local, 14, ap.T.Fill);
+                        DrawRowFace(ap, gh.Item, local, !gh.Lit);
+                        slot++;
+                    }
+
+                    for (int i = 0; i < shiftCount; i++)
+                    {
+                        int idx = first + i;
+                        var item = list[idx];
+                        shiftSlots[item.Id] = slot;
+                        ag.ResetTransform();
+                        ag.TranslateTransform(1f, slot * slotH + 1f);
+                        ag.ScaleTransform(scale, scale);
+                        var local = new RectangleF(0, 0, rowW, rowH);
+                        ap.Alpha = 1f;
+                        DrawRowFace(ap, item, local, true);
+                        slot++;
+                    }
+
+                    if (includeClearBtn)
+                    {
+                        var f = Ink.Small(12f);
+                        string label = Lang.T("Hapus semua");
+                        float bw = ap.Measure(label, f) + 24;
+                        clearBtnRect = new RectangleF(W - Pad - bw, 13, bw, 26);
+                        clearBtnSlot = slot;
+                        ag.ResetTransform();
+                        ag.TranslateTransform(1f, slot * slotH + 1f);
+                        ag.ScaleTransform(scale, scale);
+                        var b = new RectangleF(0, 0, bw, 26);
+                        ap.Alpha = 1f;
+                        ap.FillRound(b, 8, ap.T.Fill);
+                        ap.TextCenter(label, f, ap.T.Text, bw / 2, 13);
+                    }
+                }
+
+                ag.Flush(FlushIntention.Sync);
             }
 
             void ClearAllFx()
@@ -204,16 +449,29 @@ namespace Deskmate
                 double now = Now;
                 cheered = true;
                 shifts.Clear();
-                if (Anim.Reduced) { cheerT0 = now - CheerSecs; return; }
-                int shown = Math.Min(rows, list.Count - first);
+                shiftSlots.Clear();
+                bandValid = false;
+                if (Anim.Reduced)
+                {
+                    ghosts.Clear();
+                    ReleaseAnimBuffers();
+                    cheerT0 = now - CheerDuration();
+                    return;
+                }
+                ghosts.Clear();
+                int shown = Math.Min(rows, Math.Max(0, list.Count - first));
+                float stagger = Anim.JuiceScale <= 0f || Ink.HighContrast ? 0f : Dur(Stagger);
                 for (int i = 0; i < shown; i++)
                 {
                     int k = first + i;
-                    ghosts.Add(new Ghost { Item = list[k], Y = 46 + i * RowH, T0 = now + i * Stagger, Lit = hotId == "n" + k || hotId == "x" + k });
+                    ghosts.Add(new Ghost { Item = list[k], Y = 46 + i * RowH, T0 = now + i * stagger, Lit = hotId == "n" + k || hotId == "x" + k });
                 }
                 clearBtnT0 = now;
-                cheerT0 = now + Math.Max(0, shown - 1) * Stagger + FlySecs * 0.6f;
+                cheerT0 = now + Math.Max(0, shown - 1) * stagger + FlyDuration() * 0.35f;
                 first = 0;
+                EnsureSkiaTools();
+                BakeNotifAtlas(true);
+                wasNotifAnim = true;
                 Animate();
             }
 
@@ -223,44 +481,203 @@ namespace Deskmate
                 var item = list[x];
                 int oldFirst = first;
                 isle.RemoveNotifs(new List<NotifItem> { item });
-                if (Anim.Reduced) { if (list.Count == 0) { cheered = true; cheerT0 = Now - CheerSecs; } return; }
+                bandValid = false;
+                if (Anim.Reduced)
+                {
+                    if (list.Count == 0) { cheered = true; cheerT0 = Now - CheerDuration(); }
+                    return;
+                }
                 double now = Now;
                 ghosts.Add(new Ghost { Item = item, Y = 46 + (x - oldFirst) * RowH, T0 = now, Lit = true });
                 int newFirst = Math.Max(0, Math.Min(oldFirst, list.Count - rows));
                 first = newFirst;
-                // Everyone below (or above, when the window slid back) closes the gap
+                // Everyone below (or above, when the window slid back) closes the gap right away
                 for (int j = 0; j < list.Count; j++)
                 {
                     int was = j < x ? j : j + 1;
                     float delta = ((was - oldFirst) - (j - newFirst)) * RowH;
                     if (delta == 0) continue;
                     uint id = list[j].Id;
-                    shifts[id] = new Shift { From = ShiftOf(id, now) + delta, T0 = now + 0.08 };
+                    shifts[id] = new Shift { From = ShiftOf(id, now) + delta, T0 = now };
                 }
-                if (list.Count == 0) { cheered = true; cheerT0 = now + FlySecs * 0.55f; clearBtnT0 = now; }
+                bool clearedLast = list.Count == 0;
+                if (clearedLast) { cheered = true; cheerT0 = now + FlyDuration() * 0.35f; clearBtnT0 = now; }
+                BakeNotifAtlas(clearedLast);
+                wasNotifAnim = true;
                 Animate();
             }
 
-            void DrawLogo(Image img, RectangleF r)
+            protected override bool CanCompositeOwnMotion()
             {
-                p.DrawImageAlpha(img, r);
+                if (!bandValid || baseBand == null || CanvasBits == IntPtr.Zero || !isle.NotifOn) return false;
+                if (bandNotifCount != isle.otherNotifs.Count || bandHotId != hotId || bandPressId != pressId ||
+                    bandMonth != month || bandSelectedDay != _selectedDay || bandQuiet != isle.QuietSwitch)
+                    return false;
+                return HasActiveNotifAnim(Now);
+            }
+
+            protected override bool CompositeOwnMotion()
+            {
+                if (!CanCompositeOwnMotion()) return false;
+                int stride = CanvasFullWidth * 4;
+                baseBand.Restore(CanvasBits, stride, CanvasFullHeight);
+                CompositeNotifOverlay(Now);
+                return true;
+            }
+
+            protected override void OnFullFrameDrawn()
+            {
+                if (!deferOverlay) return;
+                deferOverlay = false;
+                int stride = CanvasFullWidth * 4;
+                int rowsPx = Math.Min(CanvasFullHeight, CanvasPad + (int)Math.Ceiling(notifH * scale) + 2);
+                if (stride <= 0 || rowsPx <= 0 || CanvasBits == IntPtr.Zero) return;
+                g.Flush(FlushIntention.Sync);
+                if (baseBand == null) baseBand = new NativeBand();
+                baseBand.Capture(CanvasBits, stride, rowsPx);
+                bandNotifCount = isle.otherNotifs.Count;
+                bandHotId = hotId;
+                bandPressId = pressId;
+                bandMonth = month;
+                bandSelectedDay = _selectedDay;
+                bandQuiet = isle.QuietSwitch;
+                bandValid = true;
+                CompositeNotifOverlay(Now);
+            }
+
+            void CompositeNotifOverlay(double now)
+            {
+                if (CanvasBits == IntPtr.Zero || CanvasFullWidth <= 0 || CanvasFullHeight <= 0) return;
+                EnsureSkiaTools();
+                var dstInfo = new SKImageInfo(CanvasFullWidth, CanvasFullHeight, SKColorType.Bgra8888, SKAlphaType.Premul);
+                using (var surface = SKSurface.Create(dstInfo, CanvasBits, CanvasFullWidth * 4))
+                {
+                    if (surface == null) return;
+                    var c = surface.Canvas;
+                    c.Save();
+                    c.Translate(CanvasPad, CanvasPad);
+                    c.Scale(scale, scale);
+
+                    SKImage atlasImg = null;
+                    SKPixmap atlasPix = null;
+                    if (rowAtlas != null && rowAtlas.Bits != IntPtr.Zero && rowAtlas.UsedH > 0)
+                    {
+                        var srcInfo = new SKImageInfo(rowAtlas.W, rowAtlas.UsedH, SKColorType.Bgra8888, SKAlphaType.Premul);
+                        atlasPix = new SKPixmap(srcInfo, rowAtlas.Bits, rowAtlas.W * 4);
+                        atlasImg = SKImage.FromPixels(atlasPix, null);
+                    }
+                    try
+                    {
+                        var sampling = new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.None);
+
+                        // Fading "Hapus semua" button
+                        if (isle.otherNotifs.Count == 0 && clearBtnSlot >= 0 && atlasImg != null)
+                        {
+                            float btnDur = BtnDuration();
+                            float bt = (float)((now - clearBtnT0) / btnDur);
+                            if (bt >= 0f && bt < 1f)
+                            {
+                                float a = 1f - Ease.OutCubic(bt);
+                                float s = 0.90f + 0.10f * a;
+                                float bw = clearBtnRect.Width, bh = clearBtnRect.Height;
+                                float cx = clearBtnRect.X + bw * 0.5f, cy = clearBtnRect.Y + bh * 0.5f;
+                                var srcR = new SKRect(1f, clearBtnSlot * rowAtlas.SlotH + 1f, 1f + bw * scale, clearBtnSlot * rowAtlas.SlotH + 1f + bh * scale);
+                                var dstR = new SKRect(cx - bw * s * 0.5f, cy - bh * s * 0.5f, cx + bw * s * 0.5f, cy + bh * s * 0.5f);
+                                skImgPaint.Color = new SKColor(255, 255, 255, (byte)Math.Max(0, Math.Min(255, (int)Math.Round(a * 255f))));
+                                c.DrawImage(atlasImg, srcR, dstR, sampling, skImgPaint);
+                            }
+                        }
+
+                        var clipArea = new SKRect(1.5f, 44f, W - 1.5f, Math.Max(44f, notifH - 4f));
+                        c.Save();
+                        c.ClipRect(clipArea);
+
+                        // Shifting remaining rows (RemoveOneFx)
+                        if (shifts.Count > 0 && atlasImg != null && isle.otherNotifs.Count > 0)
+                        {
+                            var list = isle.otherNotifs;
+                            float rowW = W - Pad * 2 + 16, rowH = RowH - 4;
+                            skImgPaint.Color = SKColors.White;
+                            for (int i = 0; i < rows && first + i < list.Count; i++)
+                            {
+                                var item = list[first + i];
+                                int slot;
+                                if (!shiftSlots.TryGetValue(item.Id, out slot)) continue;
+                                float y = 46 + i * RowH + ShiftOf(item.Id, now);
+                                var srcR = new SKRect(1f, slot * rowAtlas.SlotH + 1f, 1f + rowW * scale, slot * rowAtlas.SlotH + 1f + rowH * scale);
+                                var dstR = new SKRect(Pad - 8, y, Pad - 8 + rowW, y + rowH);
+                                c.DrawImage(atlasImg, srcR, dstR, sampling, skImgPaint);
+                            }
+                        }
+
+                        // Gliding departing ghosts
+                        if (ghosts.Count > 0 && atlasImg != null)
+                        {
+                            float fly = FlyDuration();
+                            float rowW = W - Pad * 2 + 16, rowH = RowH - 4;
+                            bool calmFx = Anim.JuiceScale <= 0f || Ink.HighContrast;
+                            for (int i = 0; i < ghosts.Count; i++)
+                            {
+                                var gh = ghosts[i];
+                                if (gh.Slot < 0) continue;
+                                float t = (float)((now - gh.T0) / fly);
+                                if (t >= 1f) continue;
+                                t = Math.Max(0f, t);
+                                float e = Ease.OutCubic(t);
+                                float dx = calmFx ? e * 18f : e * (W * 0.42f);
+                                float s = calmFx ? 1f : 1f - 0.03f * e;
+                                float fade = (1f - e) * (1f - 0.25f * e);
+                                if (fade <= 0.005f) continue;
+                                float cx = (Pad - 8) + rowW * 0.5f + dx;
+                                float cy = gh.Y + rowH * 0.5f;
+                                var srcR = new SKRect(1f, gh.Slot * rowAtlas.SlotH + 1f, 1f + rowW * scale, gh.Slot * rowAtlas.SlotH + 1f + rowH * scale);
+                                var dstR = new SKRect(cx - rowW * s * 0.5f, cy - rowH * s * 0.5f, cx + rowW * s * 0.5f, cy + rowH * s * 0.5f);
+                                skImgPaint.Color = new SKColor(255, 255, 255, (byte)Math.Max(0, Math.Min(255, (int)Math.Round(fade * 255f))));
+                                c.DrawImage(atlasImg, srcR, dstR, sampling, skImgPaint);
+                            }
+                        }
+
+                        c.Restore();
+
+                        // All-clear check confirmation
+                        if (isle.otherNotifs.Count == 0 && cheered)
+                            DrawCheerOnCanvas(c, now, 1f);
+                    }
+                    finally
+                    {
+                        if (atlasImg != null) atlasImg.Dispose();
+                        if (atlasPix != null) atlasPix.Dispose();
+                    }
+
+                    c.Restore();
+                }
+            }
+
+            static void DrawLogo(Painter pt, Image img, RectangleF r)
+            {
+                pt.DrawImageAlpha(img, r);
             }
 
             void DrawRowFace(NotifItem item, RectangleF row, bool showTime)
             {
+                DrawRowFace(p, item, row, showTime);
+            }
+
+            void DrawRowFace(Painter pt, NotifItem item, RectangleF row, bool showTime)
+            {
                 float cy = row.Y + row.Height / 2;
                 var logo = new RectangleF(row.X + 10, cy - 16, 32, 32);
-                if (item.Logo != null) DrawLogo(item.Logo, logo);
+                if (item.Logo != null) DrawLogo(pt, item.Logo, logo);
                 else
                 {
-                    p.FillRound(logo, 9, p.T.FillHover);
+                    pt.FillRound(logo, 9, pt.T.FillHover);
                     char ch = item.AppName.Length > 0 ? char.ToUpperInvariant(item.AppName[0]) : '?';
-                    p.TextCenter(Ink.Str(ch), Ink.Semi(13f), p.T.Text, logo.X + 16, cy);
+                    pt.TextCenter(Ink.Str(ch), Ink.Semi(13f), pt.T.Text, logo.X + 16, cy);
                 }
                 float tx = row.X + 52;
-                p.NotifText(isle.NotifTitle(item), Ink.Semi(12.5f), p.T.Text, tx, cy - 9, row.Right - tx - 74, StringAlignment.Near);
-                p.NotifText(isle.NotifBody(item), Ink.Text(11.5f), p.T.Sub, tx, cy + 9, row.Right - tx - 40, StringAlignment.Near);
-                if (showTime) p.TextRight(Fmt.Ago(item.Time), Ink.Small(11f), p.T.Sub, row.Right - 12, cy - 9);
+                pt.NotifText(isle.NotifTitle(item), Ink.Semi(12.5f), pt.T.Text, tx, cy - 9, row.Right - tx - 74, StringAlignment.Near);
+                pt.NotifText(isle.NotifBody(item), Ink.Text(11.5f), pt.T.Sub, tx, cy + 9, row.Right - tx - 40, StringAlignment.Near);
+                if (showTime) pt.TextRight(Fmt.Ago(item.Time), Ink.Small(11f), pt.T.Sub, row.Right - 12, cy - 9);
             }
 
             void DrawClearButton(float a, bool live)
@@ -274,8 +691,7 @@ namespace Deskmate
                 if (live) Hit(b, "clear");
                 else
                 {
-                    // Sinks into itself as the list goes
-                    float s = 0.82f + 0.18f * a;
+                    float s = 0.90f + 0.10f * a;
                     g.TranslateTransform(b.X + w / 2, b.Y + 13);
                     g.ScaleTransform(s, s);
                     g.TranslateTransform(-(b.X + w / 2), -(b.Y + 13));
@@ -289,92 +705,130 @@ namespace Deskmate
                 p.Alpha = keep;
             }
 
+            // Fallback path when Draw() runs outside the cached-band fast path (e.g. during arrival pop or direct unit tests)
             void DrawGhost(Ghost gh, double now)
             {
-                float t = (float)((now - gh.T0) / FlySecs);
+                float t = (float)((now - gh.T0) / FlyDuration());
                 if (t >= 1) return;
                 t = Math.Max(0, t);
+                float e = Ease.OutCubic(t);
+                bool calmFx = Anim.JuiceScale <= 0f || Ink.HighContrast;
                 var row = new RectangleF(Pad - 8, gh.Y, W - Pad * 2 + 16, RowH - 4);
-                float dx = InBack(t) * (W * 0.95f);
-                float s = 1 - 0.07f * Ease.OutCubic(t);
+                float dx = calmFx ? e * 18f : e * (W * 0.42f);
+                float fade = (1f - e) * (1f - 0.25f * e);
                 float keep = p.Alpha;
-                var st = g.Save();
-                g.TranslateTransform(row.X + row.Width / 2 + dx, row.Y + row.Height / 2);
-                g.RotateTransform(2.5f * InBack(t));
-                g.ScaleTransform(s, s);
-                g.TranslateTransform(-(row.X + row.Width / 2), -(row.Y + row.Height / 2));
-                float fade = 1 - t * t;
-                // The card lifts before it leaves
-                float lift = gh.Lit ? 1 : Math.Min(1, t * 6);
-                p.Alpha = keep * fade * lift;
-                p.FillRound(row, 14, p.T.Fill);
+                row.Offset(dx, 0);
                 p.Alpha = keep * fade;
+                p.FillRound(row, 14, p.T.Fill);
                 DrawRowFace(gh.Item, row, !gh.Lit);
-                g.Restore(st);
                 p.Alpha = keep;
             }
 
-            // All clear: badge pops, ripple, a burst of sparks, then the words
-            void DrawCheer(double now)
+            static SKColor ToSk(Color c, float alpha)
             {
-                float t = (float)((now - cheerT0) / CheerSecs);
+                byte a = (byte)Math.Max(0, Math.Min(255, (int)Math.Round(c.A * alpha)));
+                return new SKColor(c.R, c.G, c.B, a);
+            }
+
+            // All clear: crisp accent check + optional light ripple/sparks + label in one Skia pass
+            void DrawCheerOnCanvas(SKCanvas c, double now, float baseAlpha)
+            {
+                float dur = CheerDuration();
+                float t = (float)((now - cheerT0) / dur);
                 if (t <= 0) return;
-                t = Math.Min(1, t);
-                var f = Ink.Small(12f);
+                t = Math.Min(1f, t);
+                EnsureSkiaTools();
+
                 string txt = Lang.T("Tidak ada notifikasi baru");
-                float tw = p.Measure(txt, f);
-                const float R = 11, Gap = 10;
+                float tw = skCheerFont.MeasureText(txt);
+                const float R = 10.5f, Gap = 9f;
                 float areaBottom = notifH - 8;
                 float cy = 46 + (areaBottom - 46) / 2;
                 float x0 = (W - (R * 2 + Gap + tw)) / 2, cx = x0 + R;
-                float keep = p.Alpha;
+                bool rich = !Ink.HighContrast && Anim.JuiceScale > 0f;
 
-                float ru = Ease.Clamp01((t - 0.08f) / 0.6f);
-                if (ru > 0 && ru < 1)
+                if (rich && t < 0.72f)
                 {
-                    p.Alpha = keep * (1 - ru) * 0.55f;
-                    float rr = R + 18 * Ease.OutCubic(ru);
-                    g.DrawEllipse(p.P(p.T.Accent, 1.6f * (1 - ru) + 0.4f), cx - rr, cy - rr, rr * 2, rr * 2);
-                }
-                float su = Ease.Clamp01((t - 0.12f) / 0.55f);
-                if (su > 0 && su < 1)
-                {
-                    p.Alpha = keep * (1 - su * su);
-                    for (int k = 0; k < 8; k++)
+                    float ru = Ease.Clamp01((t - 0.05f) / 0.55f);
+                    if (ru > 0f && ru < 1f)
                     {
-                        double ang = (k * 45 + 22.5) * Math.PI / 180;
-                        float dist = R + 5 + (k % 2 == 0 ? 17 : 12) * Ease.OutCubic(su);
-                        float sz = (k % 2 == 0 ? 2.2f : 1.6f) * (1 - su * 0.6f);
-                        p.Circle(cx + (float)Math.Cos(ang) * dist, cy + (float)Math.Sin(ang) * dist, sz, p.T.Accent);
+                        float rr = R + 13f * Ease.OutCubic(ru);
+                        skStrokePaint.Color = ToSk(p.T.Accent, baseAlpha * (1f - ru) * 0.45f);
+                        skStrokePaint.StrokeWidth = 1.4f * (1f - ru) + 0.4f;
+                        c.DrawCircle(cx, cy, rr, skStrokePaint);
+                    }
+                    float su = Ease.Clamp01((t - 0.08f) / 0.50f);
+                    if (su > 0f && su < 1f)
+                    {
+                        float sparkGain = Math.Min(1.25f, Anim.JuiceScale);
+                        skFillPaint.Color = ToSk(p.T.Accent, baseAlpha * (1f - su * su) * 0.85f);
+                        float easeSu = Ease.OutCubic(su);
+                        for (int k = 0; k < 6; k++)
+                        {
+                            double ang = (k * 60 + 30) * Math.PI / 180;
+                            float dist = R + 4f + (k % 2 == 0 ? 12f : 9f) * sparkGain * easeSu;
+                            float sz = (k % 2 == 0 ? 1.8f : 1.3f) * (1f - su * 0.65f);
+                            c.DrawCircle(cx + (float)Math.Cos(ang) * dist, cy + (float)Math.Sin(ang) * dist, sz, skFillPaint);
+                        }
                     }
                 }
-                p.Alpha = keep;
-                float pop = Ease.OutBack(t / 0.42f);
-                if (pop > 0.01f) p.Circle(cx, cy, R * pop, p.T.Accent);
-                float cu = Ease.OutCubic(Ease.Clamp01((t - 0.22f) / 0.32f));
-                if (cu > 0)
+
+                float pop = t >= 1f ? 1f : (rich ? Ease.OutBack(t / 0.45f) : Ease.OutCubic(t / 0.45f));
+                if (pop > 0.01f)
                 {
-                    // Two strokes drawn in order: short leg, then the long one
-                    var a = new PointF(cx - 4.6f, cy + 0.2f);
-                    var b = new PointF(cx - 1.4f, cy + 3.4f);
-                    var c = new PointF(cx + 4.8f, cy - 3.4f);
-                    const float l1 = 0.32f;
-                    var pen = p.P(p.T.OnAccent, 1.9f);
-                    float u1 = Math.Min(1, cu / l1);
-                    g.DrawLine(pen, a, new PointF(a.X + (b.X - a.X) * u1, a.Y + (b.Y - a.Y) * u1));
+                    skFillPaint.Color = ToSk(p.T.Accent, baseAlpha);
+                    c.DrawCircle(cx, cy, R * pop, skFillPaint);
+                }
+
+                float cu = t >= 1f ? 1f : Ease.OutCubic(Ease.Clamp01((t - 0.16f) / 0.40f));
+                if (cu > 0f)
+                {
+                    var a = new SKPoint(cx - 4.4f, cy + 0.2f);
+                    var b = new SKPoint(cx - 1.3f, cy + 3.2f);
+                    var d = new SKPoint(cx + 4.6f, cy - 3.2f);
+                    const float l1 = 0.34f;
+                    skStrokePaint.Color = ToSk(p.T.OnAccent, baseAlpha);
+                    skStrokePaint.StrokeWidth = 1.85f;
+                    float u1 = Math.Min(1f, cu / l1);
+                    c.DrawLine(a.X, a.Y, a.X + (b.X - a.X) * u1, a.Y + (b.Y - a.Y) * u1, skStrokePaint);
                     if (cu > l1)
                     {
-                        float u2 = (cu - l1) / (1 - l1);
-                        g.DrawLine(pen, b, new PointF(b.X + (c.X - b.X) * u2, b.Y + (c.Y - b.Y) * u2));
+                        float u2 = (cu - l1) / (1f - l1);
+                        c.DrawLine(b.X, b.Y, b.X + (d.X - b.X) * u2, b.Y + (d.Y - b.Y) * u2, skStrokePaint);
                     }
                 }
-                float tu = Ease.OutCubic(Ease.Clamp01((t - 0.3f) / 0.45f));
-                if (tu > 0)
+
+                float tu = t >= 1f ? 1f : Ease.OutCubic(Ease.Clamp01((t - 0.20f) / 0.48f));
+                if (tu > 0f)
                 {
-                    p.Alpha = keep * tu;
-                    p.Text(txt, f, p.T.Sub, x0 + R * 2 + Gap - 8 * (1 - tu), cy, tw + 4, StringAlignment.Near);
+                    float tx = x0 + R * 2 + Gap - (rich ? 5f * (1f - tu) : 0f);
+                    var metrics = skCheerFont.Metrics;
+                    float baseline = cy - (metrics.Ascent + metrics.Descent) * 0.5f;
+                    if (p.Shadow && p.T.Sub.A > 60)
+                    {
+                        bool lightInk = p.T.Sub.R > 128;
+                        byte sa = (byte)Math.Max(0, Math.Min(255, (int)((lightInk ? 165 : 140) * p.T.Sub.A / 255f * baseAlpha * tu)));
+                        skFillPaint.Color = lightInk ? new SKColor(0, 0, 0, sa) : new SKColor(255, 255, 255, sa);
+                        c.DrawText(txt, tx, baseline + 1f, SKTextAlign.Left, skCheerFont, skFillPaint);
+                    }
+                    skFillPaint.Color = ToSk(p.T.Sub, baseAlpha * tu);
+                    c.DrawText(txt, tx, baseline, SKTextAlign.Left, skCheerFont, skFillPaint);
                 }
-                p.Alpha = keep;
+            }
+
+            void DrawCheer(double now)
+            {
+                float areaH = Math.Max(24f, notifH - 4 - 44);
+                var bounds = new RectangleF(0, 44, W, areaH);
+                float alpha = p.Alpha;
+                SkiaKit.RenderLogical(g, bounds, (ctx, w, h) =>
+                {
+                    var c = (SKCanvas)ctx;
+                    c.Save();
+                    c.Translate(0, -44f);
+                    DrawCheerOnCanvas(c, now, alpha);
+                    c.Restore();
+                });
             }
 
             void DrawNotifs()
@@ -382,11 +836,14 @@ namespace Deskmate
                 if (isle.otherUnread > 0) isle.otherUnread = 0;
                 var list = isle.otherNotifs;
                 double now = Now;
+                bool useFastOverlay = SheetSettled && CanvasBits != IntPtr.Zero && HasActiveNotifAnim(now);
+                deferOverlay = useFastOverlay;
                 Caption(Lang.T("Notifikasi"), Pad + 4, 26);
                 if (list.Count > 0) { cheered = false; DrawClearButton(1, true); }
-                else if (now - clearBtnT0 < BtnSecs) DrawClearButton(1 - Ease.OutCubic((float)((now - clearBtnT0) / BtnSecs)), false);
+                else if (!useFastOverlay && now - clearBtnT0 < BtnDuration())
+                    DrawClearButton(1 - Ease.OutCubic((float)((now - clearBtnT0) / BtnDuration())), false);
                 var area = new RectangleF(0, 44, W, Math.Max(0, notifH - 4 - 44));
-                if (ghosts.Count > 0 || list.Count == 0)
+                if (!useFastOverlay && (ghosts.Count > 0 || list.Count == 0))
                 {
                     var st = g.Save();
                     g.SetClip(area, CombineMode.Intersect);
@@ -395,13 +852,17 @@ namespace Deskmate
                 }
                 if (list.Count == 0)
                 {
-                    if (cheered) DrawCheer(now);
-                    else p.Text(Lang.T("Tidak ada notifikasi baru"), Ink.Small(12f), p.T.Sub, Pad + 4, 68, W - Pad * 2, StringAlignment.Near);
+                    if (!useFastOverlay)
+                    {
+                        if (cheered) DrawCheer(now);
+                        else p.Text(Lang.T("Tidak ada notifikasi baru"), Ink.Small(12f), p.T.Sub, Pad + 4, 68, W - Pad * 2, StringAlignment.Near);
+                    }
                     return;
                 }
                 first = Math.Max(0, Math.Min(first, list.Count - rows));
+                bool deferShiftedRows = useFastOverlay && shifts.Count > 0 && rowAtlas != null;
                 var clip = g.Save();
-                if (shifts.Count > 0) g.SetClip(area, CombineMode.Intersect);
+                if (shifts.Count > 0 && !deferShiftedRows) g.SetClip(area, CombineMode.Intersect);
                 for (int i = 0; i < rows && first + i < list.Count; i++)
                 {
                     int idx = first + i;
@@ -410,13 +871,14 @@ namespace Deskmate
                     string id = NotifId(idx), del = DelId(idx);
                     bool hover = hotId == id || hotId == del;
                     Hit(row, id);
-                    if (hover) p.FillRound(row, 14, pressId == id ? p.T.FillPressed : p.T.Fill);
-                    DrawRowFace(item, row, !hover);
                     float cy = row.Y + row.Height / 2;
                     var x = new RectangleF(row.Right - 36, cy - 14, 28, 28);
+                    if (hover) Hit(x, del);
+                    if (deferShiftedRows) continue;
+                    if (hover) p.FillRound(row, 14, pressId == id ? p.T.FillPressed : p.T.Fill);
+                    DrawRowFace(item, row, !hover);
                     if (hover)
                     {
-                        Hit(x, del);
                         bool xdown = Down(del);
                         float xcy = x.Y + 14 + (xdown ? 0.75f : 0);
                         p.Circle(x.X + 14, xcy, 12, xdown ? p.T.FillPressed : hotId == del ? p.T.FillHover : p.T.Fill);

@@ -80,6 +80,29 @@ namespace Deskmate
                     try { Directory.Delete(tmpDir, true); } catch (Exception) { }
                 }
 
+                var edits = new Thread[4];
+                for (int i = 0; i < edits.Length; i++)
+                {
+                    int index = i;
+                    edits[i] = new Thread(() =>
+                    {
+                        for (int n = 0; n < 12; n++)
+                        {
+                            s.Set("p1.concurrent." + index, n);
+                            if ((n & 1) == 0) s.SaveDeferred(); else s.Save();
+                        }
+                    });
+                    edits[i].Start();
+                }
+                foreach (var edit in edits) edit.Join();
+                s.Set("p1.concurrent.deferred", "last edit");
+                s.SaveDeferred(60000);
+                s.FlushSave();
+                var concurrentRead = new Settings();
+                for (int i = 0; i < edits.Length; i++)
+                    Assert(concurrentRead.GetInt("p1.concurrent." + i, -1) == 11, "Concurrent saves lost the final edit for writer " + i);
+                Assert(concurrentRead.Get("p1.concurrent.deferred", "") == "last edit", "FlushSave must persist a pending edit");
+
                 // 3. Settings.Shared lifecycle with multiple Islands (CompareExchange safe)
                 var first = new Island();
                 try
@@ -381,13 +404,73 @@ namespace Deskmate
                 }
             }
 
+            static Process SpeechChild(string body)
+            {
+                var start = new ProcessStartInfo("pwsh")
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    ArgumentList = { "-NoProfile", "-NonInteractive", "-Command", body }
+                };
+                return Process.Start(start);
+            }
+
+            static void CheckOfflineSpeechDeadline()
+            {
+                using (var chatty = SpeechChild("[Console]::Error.Write(('x' * 131072)); [Console]::Write('transcript')"))
+                    Assert(Speech.TryReadLocalOutput(chatty, 10000, out string output) && output == "transcript",
+                        "Whisper runner must drain stderr and keep the transcript");
+
+                using (var stalled = SpeechChild("Start-Sleep -Seconds 15"))
+                {
+                    try
+                    {
+                        Assert(!Speech.TryReadLocalOutput(stalled, 500, out _),
+                            "A subprocess holding stdout open must time out");
+                        Assert(stalled.WaitForExit(4000), "Timed-out subprocess must exit");
+                    }
+                    finally
+                    {
+                        if (!stalled.HasExited) stalled.Kill(entireProcessTree: true);
+                    }
+                }
+            }
+
+            static void CheckRetiredModels()
+            {
+                var local = new Settings();
+                var groq = Ai.Find("groq");
+                var gemini = Ai.Find("gemini");
+                Assert(Ai.DefaultModel(groq) == "openai/gpt-oss-120b", "Groq text default must be current");
+                Assert(Ai.DefaultModel(gemini) == "gemini-3.5-flash-lite", "Gemini text default must be current");
+                local.Set("ai.groq.model", "llama-3.1-8b-instant");
+                Ai.Bind(local);
+                try
+                {
+                    string saved = Ai.Model(groq, "");
+                    Assert(saved == "llama-3.1-8b-instant" && Ai.ModelAvailabilityError(groq, saved) != null,
+                        "A retired Groq selection must stay saved and report the problem");
+                    Assert(Ai.ModelAvailabilityError(gemini, "gemini-2.0-flash-001") != null,
+                        "The versioned Gemini 2.0 alias is also retired");
+                    Assert(Ai.ModelAvailabilityError(gemini, "gemini-2.5-flash") == null,
+                        "Existing Gemini 2.5 selections may still resolve through Google's alias");
+                    Assert(Ai.ModelAvailabilityError(Ai.Find("custom"), saved) == null,
+                        "A custom server may still serve one of these model names");
+                }
+                finally { Ai.Bind(null); }
+            }
+
             public static string Run()
             {
                 CheckSettingsAndAtomicFile();
                 CheckPrivacyAndSuruhRedaction();
                 CheckAgentRiskAndHooks();
+                CheckOfflineSpeechDeadline();
                 CheckNotifOpenAndPetHost();
                 CheckPhoneLinkStop();
+                CheckRetiredModels();
                 return "P1 hardening check passed: AtomicFile/Settings, Suruh/Ingat privacy, AgentRisk/HookSetup/Speech, NotifOpen/PetHost CSWSH, PhoneLink Stop OK";
             }
         }

@@ -23,13 +23,6 @@ namespace Deskmate
             return glass ? GlassKind.Liquid : GlassKind.Solid;
         }
 
-        public static GlassKind FromFlags(bool liquid, bool clear)
-        {
-            return clear ? GlassKind.Clear : liquid ? GlassKind.Liquid : GlassKind.Frost;
-        }
-
-        public static bool IsGlass(GlassKind kind) { return kind != GlassKind.Solid; }
-
         // Denser frost, thinner liquid, and a very thin clear pane. The Dock bar
         // shares the island's compact recipe; the bar variant is no longer used by the Dock.
         public static int TintAlpha(GlassKind kind, bool light, bool panelOrSheet, bool bar)

@@ -8,6 +8,10 @@ namespace Deskmate
     {
         static void AddWhatsNew(Dictionary<string, string> en)
         {
+            AddOnce(en, "Pengaturan lebih hemat memori", "Settings uses less memory");
+            AddOnce(en, "Ilustrasi Pengaturan tidak lagi menahan semua ukuran lama. Tampilan tetap sama, dan pilihan ruang atas serta pin taskbar ikut ekspor dan impor.", "Settings no longer keeps every previous artwork size. It looks the same, and top edge spacing and taskbar pin following now carry over when you export or import settings.");
+            AddOnce(en, "Start lebih ringan", "Lighter Start search");
+            AddOnce(en, "Pencarian Start melakukan lebih sedikit pekerjaan tanpa mengubah urutan hasil.", "Start search does less work without changing the order of results.");
             // What's new 2.26.3
             AddOnce(en, "Start bawaan Windows tidak ikut muncul", "Windows Start no longer pops up");
             AddOnce(en, "Menekan tombol Windows dengan cepat atau berulang kini tetap membuka Start Deskmate tanpa Start bawaan Windows ikut muncul.", "Pressing the Windows key quickly or repeatedly now opens Deskmate Start without the Windows Start menu appearing too.");

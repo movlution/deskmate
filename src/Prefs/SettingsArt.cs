@@ -23,8 +23,50 @@ namespace Deskmate
         static readonly object loadLock = new object();
         static Bitmap icons, scenes;
         static volatile bool loaded;
-        static readonly Dictionary<long, Bitmap> tileCache = new Dictionary<long, Bitmap>();
-        static readonly Dictionary<long, Bitmap> sceneCache = new Dictionary<long, Bitmap>();
+        static readonly object cacheLock = new object();
+        static readonly ScaledCache tileCache = new ScaledCache(2 * 1024 * 1024);
+        static readonly ScaledCache sceneCache = new ScaledCache(12 * 1024 * 1024);
+
+        sealed class ScaledCache
+        {
+            readonly long budget;
+            readonly Dictionary<long, LinkedListNode<(long key, Bitmap image, long bytes)>> entries =
+                new Dictionary<long, LinkedListNode<(long key, Bitmap image, long bytes)>>();
+            readonly LinkedList<(long key, Bitmap image, long bytes)> order =
+                new LinkedList<(long key, Bitmap image, long bytes)>();
+            public long Bytes { get; private set; }
+            public int Count { get { return entries.Count; } }
+
+            public ScaledCache(long budget) { this.budget = budget; }
+
+            public Bitmap Find(long key)
+            {
+                if (!entries.TryGetValue(key, out var node)) return null;
+                if (node != order.First)
+                {
+                    order.Remove(node);
+                    order.AddFirst(node);
+                }
+                return node.Value.image;
+            }
+
+            public bool Keep(long key, Bitmap image)
+            {
+                long bytes = 4L * image.Width * image.Height;
+                if (bytes > budget) return false;
+                while (Bytes + bytes > budget)
+                {
+                    var node = order.Last;
+                    order.RemoveLast();
+                    entries.Remove(node.Value.key);
+                    Bytes -= node.Value.bytes;
+                    node.Value.image.Dispose();
+                }
+                entries.Add(key, order.AddFirst((key, image, bytes)));
+                Bytes += bytes;
+                return true;
+            }
+        }
 
         static int IndexOf(string id)
         {
@@ -87,14 +129,22 @@ namespace Deskmate
             if (icons == null) return false;
             int px = Math.Max(8, (int)Math.Round(Math.Min(r.Width, r.Height)));
             long key = ((long)idx << 32) | (uint)px;
-            Bitmap bmp;
-            if (!tileCache.TryGetValue(key, out bmp))
+            lock (cacheLock)
             {
-                var src = new Rectangle((idx % IconCols) * IconCell, (idx / IconCols) * IconCell, IconCell, IconCell);
-                bmp = Scale(icons, src, px, px);
-                tileCache[key] = bmp;
+                Bitmap bmp = tileCache.Find(key);
+                bool keep = true;
+                if (bmp == null)
+                {
+                    var src = new Rectangle((idx % IconCols) * IconCell, (idx / IconCols) * IconCell, IconCell, IconCell);
+                    bmp = Scale(icons, src, px, px);
+                    keep = tileCache.Keep(key, bmp);
+                }
+                try
+                {
+                    SkiaKit.BlitUnscaled(g, bmp, (int)Math.Round(r.X + (r.Width - px) / 2f), (int)Math.Round(r.Y + (r.Height - px) / 2f));
+                }
+                finally { if (!keep) bmp.Dispose(); }
             }
-            SkiaKit.BlitUnscaled(g, bmp, (int)Math.Round(r.X + (r.Width - px) / 2f), (int)Math.Round(r.Y + (r.Height - px) / 2f));
             return true;
         }
 
@@ -121,19 +171,30 @@ namespace Deskmate
             int w = (int)Math.Round(h * (SceneW / (float)SceneH));
             int alpha = Ink.Light ? 92 : 100;
             long key = ((long)idx << 40) | ((long)(w & 0xFFFF) << 24) | ((long)(h & 0xFFFF) << 8) | (uint)alpha;
-            Bitmap bmp;
-            if (!sceneCache.TryGetValue(key, out bmp))
+            lock (cacheLock)
             {
-                var src = new Rectangle((idx % SceneCols) * SceneW, (idx / SceneCols) * SceneH, SceneW, SceneH);
-                bmp = Scale(scenes, src, w, h, alpha / 100f);
-                sceneCache[key] = bmp;
+                Bitmap bmp = sceneCache.Find(key);
+                bool keep = true;
+                if (bmp == null)
+                {
+                    var src = new Rectangle((idx % SceneCols) * SceneW, (idx / SceneCols) * SceneH, SceneW, SceneH);
+                    bmp = Scale(scenes, src, w, h, alpha / 100f);
+                    keep = sceneCache.Keep(key, bmp);
+                }
+                var state = g.Save();
+                try
+                {
+                    g.SetClip(KitInk.Shape(card, radius), CombineMode.Intersect);
+                    int x = (int)Math.Round(card.Right - w + h * 0.06f);
+                    int y = (int)Math.Round(card.Bottom - h + h * 0.02f);
+                    SkiaKit.BlitUnscaled(g, bmp, x, y);
+                }
+                finally
+                {
+                    g.Restore(state);
+                    if (!keep) bmp.Dispose();
+                }
             }
-            var state = g.Save();
-            g.SetClip(KitInk.Shape(card, radius), CombineMode.Intersect);
-            int x = (int)Math.Round(card.Right - w + h * 0.06f);
-            int y = (int)Math.Round(card.Bottom - h + h * 0.02f);
-            SkiaKit.BlitUnscaled(g, bmp, x, y);
-            g.Restore(state);
         }
 
         static Bitmap Scale(Bitmap atlas, Rectangle src, int w, int h, float opacity = 1f)

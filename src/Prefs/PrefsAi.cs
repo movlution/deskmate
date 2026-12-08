@@ -92,13 +92,23 @@ namespace Deskmate
                     ThreadPool.QueueUserWorkItem(delegate
                     {
                         string err;
-                        try { err = Ai.Check(p, Ai.Key(p)); }
+                        string model = "";
+                        try
+                        {
+                            string key = Ai.Key(p);
+                            err = Ai.Check(p, key);
+                            if (err == null)
+                            {
+                                model = Ai.Model(p, key);
+                                err = Ai.ModelAvailabilityError(p, model);
+                            }
+                        }
                         catch (Exception ex) { err = Lang.F("Tidak tersambung ke {0}", Ai.Label(p)); Log.Write("ai tes: " + ex.GetType().Name); }
                         island.Post(delegate
                         {
                             if (b.IsDisposed) return;
                             b.Enabled = true;
-                            Say(row(), err ?? Lang.F("Tersambung, model {0}", Ai.Model(p, Ai.Key(p))));
+                            Say(row(), err ?? Lang.F("Tersambung, model {0}", model));
                         });
                     });
                 });

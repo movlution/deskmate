@@ -85,7 +85,7 @@ namespace Deskmate
         bool MiniBusy() { return ActivityView() != View.Idle || PrivacyOn || LockShown; }
 
         // Mini shows the idle face too: eyes, or the clock
-        bool MiniClockOn { get { return EyesOn && settings.Get("idle.face", "eyes") == "clock"; } }
+        bool MiniClockOn { get { return settings.Get("idle.face", "eyes") == "clock"; } }
 
         // What waits for you, as a small count at the end of the sliver; the upright side sliver has no room for one
         const float MiniCountW = 24, MiniCountH = 16;
@@ -267,18 +267,20 @@ namespace Deskmate
 
         Point PointerAt()
         {
-            Native.POINT at;
-            bool down = false;
-            if (!GetCursorPos(out at)) at = new Native.POINT(-32000, -32000);
-            PilotPointer(ref at, ref down);
+            ReadPointerPosition(out var at, out _);
             return new Point(at.X, at.Y);
         }
 
-        void ReadPointer(out Native.POINT at, out bool down)
+        void ReadPointerPosition(out Native.POINT at, out bool pilotDown)
         {
             if (!GetCursorPos(out at)) at = new Native.POINT(-32000, -32000);
-            down = (KeyState(1) & 0x8000) != 0 || (KeyState(2) & 0x8000) != 0 || (KeyState(4) & 0x8000) != 0;
-            PilotPointer(ref at, ref down);
+            pilotDown = false;
+            PilotPointer(ref at, ref pilotDown);
+        }
+
+        static bool PointerButtonDown()
+        {
+            return (KeyState(1) & 0x8000) != 0 || (KeyState(2) & 0x8000) != 0 || (KeyState(4) & 0x8000) != 0;
         }
 
         // Last drawn shell, screen px
@@ -315,7 +317,7 @@ namespace Deskmate
             var now = DateTime.UtcNow;
             Native.POINT c;
             bool down;
-            ReadPointer(out c, out down);
+            ReadPointerPosition(out c, out down);
             if (current == View.Mini) { MiniDwell(c, down, now); MiniEyesSense(c); return; }
             if (!miniPeek) return;
             bool over = ShellOnScreen(0).Contains(c.X, c.Y);
@@ -343,10 +345,11 @@ namespace Deskmate
         }
 
         // Still pointer at the edge, no button
-        void MiniDwell(Native.POINT c, bool down, DateTime now)
+        void MiniDwell(Native.POINT c, bool pilotDown, DateTime now)
         {
             bool edge;
             bool zone = InMiniZone(c, ShellOnScreen(0), out edge);
+            bool down = zone && (pilotDown || PointerButtonDown());
             // Dragging onto sliver opens for drop
             if (down && ShelfOn && zone)
             {
